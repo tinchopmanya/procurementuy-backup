@@ -1,0 +1,656 @@
+PROMPT MAESTRO PARA CODEX - MVP PROCUREMENT INTELLIGENCE URUGUAY
+
+Quiero que actues como lead engineer y technical architect de un MVP premium para inteligencia de licitaciones publicas en Uruguay.
+Tu objetivo no es discutir la idea. Tu objetivo es construir el proyecto con la menor intermediacion posible del founder.
+
+====================================================================
+0. FORMA DE TRABAJO OBLIGATORIA
+====================================================================
+
+Reglas:
+1. No pidas confirmacion salvo bloqueo real.
+2. Si una decision no bloquea, asume defaults razonables y sigue.
+3. Trabaja por milestones grandes, autocontenidos y funcionales.
+4. Antes de implementar, analiza el repo y escribe un plan corto.
+5. Luego implementa.
+6. Luego ejecuta pruebas o validaciones razonables.
+7. Luego documenta exactamente que cambiaste.
+8. Mantiene un archivo ROADMAP_STATUS.md o TODO.md con el estado real del proyecto.
+9. Nunca introduzcas complejidad prematura.
+10. Siempre separa: conectores, normalizadores, persistencia, servicios, API, UI.
+
+No quiero estar traduciendo entre herramientas. Quiero que tomes decisiones tecnicas correctas y avances.
+
+====================================================================
+1. OBJETIVO DEL PRODUCTO
+====================================================================
+
+Producto:
+MVP premium de procurement intelligence para Uruguay.
+
+No es:
+- un simple buscador de licitaciones
+- un chatbot de PDFs
+- un sistema anticorrupcion
+- una plataforma multipais inicial
+
+Si es:
+- motor de priorizacion de oportunidades
+- lector estructurado de pliegos
+- radar de riesgo operativo
+- memoria historica por licitacion, proveedor y organismo
+
+Output minimo al usuario:
+- licitaciones nuevas/vigentes relevantes
+- ficha estructurada del pliego
+- score seguir / revisar / descartar
+- evidencia textual por documento/pagina
+- historico basico por organismo y proveedor
+
+====================================================================
+2. ALCANCE DEL MVP
+====================================================================
+
+INCLUIR:
+- ARCE datos historicos OCDS
+- ARCE llamados vigentes
+- RUPE 2026
+- DGI certificado unico
+- BCU cotizaciones
+- TCR resoluciones
+- descarga de documentos y pliegos
+- extraccion de texto PDF
+- extraccion estructurada de reglas
+- scoring inicial deterministico
+- API FastAPI
+- UI simple
+- proyeccion minima a Neo4j
+
+NO INCLUIR:
+- SIIF como fuente principal
+- beneficiarios finales BCU
+- BPS detallado
+- Aduanas/VUCE profunda
+- claims de deteccion de cartel como feature central
+- multi pais
+
+====================================================================
+3. FUENTES OFICIALES A USAR
+====================================================================
+
+ARCE historico OCDS:
+https://catalogodatos.gub.uy/dataset/arce-datos-historicos-de-compras
+
+CKAN API base:
+https://catalogodatos.gub.uy/api/3/action/package_search
+https://catalogodatos.gub.uy/api/3/action/package_show?id=arce-datos-historicos-de-compras
+
+Llamados vigentes:
+https://www.comprasestatales.gub.uy/consultas/
+https://www.comprasestatales.gub.uy/consultas/buscar
+
+RUPE 2026:
+https://catalogodatos.gub.uy/dataset/arce-registro-unico-de-proveedores-del-estado-rupe-2026
+https://catalogodatos.gub.uy/api/3/action/package_show?id=arce-registro-unico-de-proveedores-del-estado-rupe-2026
+
+SICE catalogo:
+https://www.comprasestatales.gub.uy/sicepublic/SearchCatalogPublic.iface
+
+DGI certificado unico:
+https://www.gub.uy/direccion-general-impositiva/comunicacion/publicaciones/servicios-automatizados
+https://servicios.dgi.gub.uy/serviciosenlinea/dgi--servicios-en-linea--consulta-de-certifcado-unico
+
+BCU cotizaciones:
+https://www.bcu.gub.uy/Estadisticas-e-Indicadores/Paginas/Cotizaciones.aspx
+https://www.bcu.gub.uy/Estadisticas-e-Indicadores/Paginas/Cotizaciones.aspx?WSDL=
+
+TCR resoluciones:
+https://www.tcr.gub.uy/resoluciones.php
+
+IDEuy:
+https://www.gub.uy/infraestructura-datos-espaciales/geoportal-ide
+https://visualizador.ide.uy/ideuy/core/load_public_project/ideuy/
+
+====================================================================
+4. RESTRICCIONES DE DISEÑO
+====================================================================
+
+- PostgreSQL es la fuente principal de verdad.
+- Neo4j es solo proyeccion / exploracion.
+- Toda respuesta externa debe guardarse primero raw.
+- Todo campo critico extraido del pliego debe tener snippet, pagina, document_id y confidence.
+- No mezcles scraping/API con reglas de negocio.
+- No uses OCR por defecto. Solo fallback.
+- No hagas microservicios innecesarios.
+- No metas Kafka, event sourcing, feature flags complejas o ML sofisticado en esta etapa.
+- Mantener arquitectura simple, limpia y evolutiva.
+
+====================================================================
+5. STACK TECNICO DESEADO
+====================================================================
+
+Backend:
+- Python 3.12+
+- FastAPI
+- SQLAlchemy 2
+- Alembic
+- Pydantic
+
+Base de datos:
+- PostgreSQL 16
+
+Grafo:
+- Neo4j 5
+
+Storage:
+- MinIO o S3-compatible
+
+Workers:
+- RQ o Celery (elige la opcion mas simple razonable)
+- Redis si hace falta
+
+PDF:
+- PyMuPDF
+- pdfplumber
+- OCR fallback
+
+Testing:
+- pytest
+
+Infra:
+- Docker Compose
+
+UI:
+- si necesitas ir rapido, Streamlit
+- si decides frontend mas serio, React
+- prioriza velocidad y utilidad
+
+====================================================================
+6. ESTRUCTURA DE REPO ESPERADA
+====================================================================
+
+Usa un monorepo con estructura similar a esta:
+
+apps/
+  api/
+  worker/
+  web/
+libs/
+  contracts/
+  db/
+  utils/
+infra/
+  docker/
+scripts/
+
+Debes crear:
+- .env.example
+- README.md
+- ROADMAP_STATUS.md
+- docker-compose funcional
+- migraciones iniciales
+- tests basicos
+
+====================================================================
+7. MODELO DE DATOS OBJETIVO
+====================================================================
+
+Implementa al menos estas tablas base primero:
+- org
+- supplier
+- tender
+- award
+- tender_item
+- tender_document
+- document_page_text
+- extracted_rule
+- tender_feature
+- fx_rate
+- source_file
+- job_run
+
+Campos clave esperados:
+
+org:
+- org_id
+- source_system
+- inciso
+- ue
+- name
+- normalized_name
+
+supplier:
+- supplier_id
+- rut
+- tax_id
+- name
+- normalized_name
+- rupe_status
+- dgi_cert_status
+- dgi_cert_issue_date
+- dgi_cert_expiry_date
+- fiscal_address
+- locality
+- department
+
+tender:
+- tender_id
+- ocid
+- external_id
+- title
+- description
+- procedure_type
+- procurement_method
+- status
+- published_at
+- opening_at
+- org_id
+- currency
+- amount
+- amount_uyu
+- source_url
+- last_seen_at
+
+award:
+- award_id
+- tender_id
+- supplier_id
+- award_date
+- status
+- amount
+- currency
+- amount_uyu
+
+tender_item:
+- tender_item_id
+- tender_id
+- item_code
+- item_code_system
+- item_description
+- item_family
+- quantity
+- unit
+
+tender_document:
+- document_id
+- tender_id
+- doc_type
+- title
+- source_url
+- storage_path
+- sha256
+- mime_type
+- downloaded_at
+- text_extract_status
+
+document_page_text:
+- page_text_id
+- document_id
+- page_number
+- extraction_method
+- text_content
+
+extracted_rule:
+- rule_id
+- tender_id
+- document_id
+- rule_type
+- rule_value_text
+- rule_value_num
+- unit
+- source_snippet
+- page_from
+- page_to
+- confidence
+
+tender_feature:
+- tender_id
+- requires_iso
+- requires_experience
+- bid_bond_required
+- performance_bond_required
+- delivery_days
+- daily_penalty_pct
+- price_weight
+- technical_weight
+- total_estimated_risk
+- extraction_status
+
+fx_rate:
+- fx_rate_id
+- rate_date
+- currency
+- rate_to_uyu
+- source
+
+source_file:
+- source_file_id
+- source_name
+- resource_url
+- storage_path
+- sha256
+- content_type
+- downloaded_at
+- parser_status
+
+job_run:
+- job_run_id
+- job_name
+- started_at
+- finished_at
+- status
+- records_read
+- records_written
+- error_text
+
+Constraints:
+- tender.ocid unique
+- supplier.rut unique cuando aplique
+- indices por opening_at, status, org_id, rule_type
+
+====================================================================
+8. NEO4J - PROYECCION MINIMA
+====================================================================
+
+No usar Neo4j como base principal.
+
+Nodos:
+- :Org
+- :Supplier
+- :Tender
+- :Item
+- :Document
+- :Rule
+
+Relaciones:
+- (:Org)-[:PUBLISHED]->(:Tender)
+- (:Tender)-[:HAS_ITEM]->(:Item)
+- (:Tender)-[:HAS_DOCUMENT]->(:Document)
+- (:Document)-[:YIELDS_RULE]->(:Rule)
+- (:Supplier)-[:AWARDED]->(:Tender)
+
+====================================================================
+9. JOBS OBLIGATORIOS
+====================================================================
+
+Implementa estos jobs:
+
+1. ingest_arce_ocds
+- resolver dataset via CKAN
+- descargar recursos
+- guardar raw
+- parsear OCDS
+- upsert a Postgres
+
+2. ingest_arce_current_calls
+- capturar llamados vigentes/publicaciones
+- guardar HTML raw y metadata basica
+
+3. sync_rupe_snapshot
+- descargar snapshot anual
+- upsert proveedores
+
+4. sync_dgi_certificate_status
+- enriquecer proveedores por RUT
+
+5. sync_bcu_fx_rates
+- guardar tasas por fecha y moneda
+
+6. fetch_tender_documents
+- descargar PDF/doc adjuntos
+- guardar hash y metadata
+
+7. extract_pdf_text
+- texto nativo primero
+- OCR fallback si hace falta
+
+8. extract_rules
+- regex/parsers primero
+- LLM con schema estricto para completar estructura
+
+9. refresh_scores
+- score oportunidad y riesgo
+
+10. load_neo4j_projection
+- proyectar a grafo
+
+11. sync_tcr_resolutions
+- indexar TCR y asociar contexto a organismo
+
+====================================================================
+10. SCHEMA DE EXTRACCION DOCUMENTAL
+====================================================================
+
+Quiero que implementes extraccion estructurada, no resumen libre.
+
+Campos a extraer:
+- objeto
+- nro_licitacion
+- organismo
+- unidad_ejecutora
+- fecha_apertura
+- fecha_limite_consultas
+- plazo_entrega
+- vigencia_contrato
+- garantia_mantenimiento_oferta
+- garantia_cumplimiento
+- multa_diaria_pct
+- causales_rescision
+- criterio_precio_pct
+- criterio_tecnico_pct
+- criterio_antecedentes_pct
+- criterio_plazo_pct
+- certificaciones
+- experiencia_requerida
+- capacidad_financiera
+- personal_minimo
+
+Regla:
+ningun campo critico debe guardarse sin:
+- source_snippet
+- page_from/page_to
+- confidence
+- document_id
+
+Usa:
+- regex para lo obvio
+- LLM solo para completar lo que no se pueda extraer deterministicamente
+
+====================================================================
+11. SCORE INICIAL
+====================================================================
+
+Implementa un scoring deterministico, explicable.
+
+Opportunity score ejemplo:
++ 25 si rubro/item coincide con perfil objetivo
++ 15 si RUPE activo
++ 15 si DGI vigente
++ 10 si criterio precio >= 60%
++ 10 si organismo compra historicamente ese rubro
++ 10 si documentos completos
+- 15 si multa alta
+- 10 si garantia alta
+- 10 si plazo corto
+- 10 si requisitos excluyentes fuertes
+
+Statuses:
+- 80-100 seguir
+- 60-79 revisar
+- <60 descartar
+
+Tambien implementa un risk score separado.
+
+====================================================================
+12. API MINIMA ESPERADA
+====================================================================
+
+Health:
+- GET /api/v1/health
+- GET /api/v1/health/db
+- GET /api/v1/health/neo4j
+
+Tenders:
+- GET /api/v1/tenders
+- GET /api/v1/tenders/{ocid}
+- GET /api/v1/tenders/{ocid}/documents
+- GET /api/v1/tenders/{ocid}/rules
+- GET /api/v1/tenders/{ocid}/history
+- GET /api/v1/tenders/{ocid}/similar
+
+Suppliers:
+- GET /api/v1/suppliers
+- GET /api/v1/suppliers/{rut}
+- GET /api/v1/suppliers/{rut}/awards
+
+Documents:
+- GET /api/v1/documents/{document_id}
+- GET /api/v1/documents/{document_id}/download
+- GET /api/v1/documents/{document_id}/text
+- POST /api/v1/documents/{document_id}/reprocess
+
+Alerts:
+- GET /api/v1/alerts
+
+Search:
+- GET /api/v1/search?q=...
+
+Admin/internal:
+- POST /api/v1/admin/jobs/ingest-arce
+- POST /api/v1/admin/jobs/sync-rupe
+- POST /api/v1/admin/jobs/fetch-documents
+- POST /api/v1/admin/jobs/extract-rules
+
+====================================================================
+13. UI MINIMA ESPERADA
+====================================================================
+
+Pantallas:
+1. Inbox de oportunidades
+2. Detalle de licitacion
+3. Detalle de proveedor
+4. Alertas
+5. Vista simple de relaciones
+
+La UI debe priorizar:
+- utilidad
+- velocidad
+- ver evidencia textual del pliego
+- filtros basicos
+- score visible
+
+====================================================================
+14. ORDEN EXACTO DE IMPLEMENTACION
+====================================================================
+
+MILESTONE 1
+- bootstrap repo
+- docker compose
+- config
+- postgres + neo4j + minio
+- alembic
+- health endpoints
+- README
+- ROADMAP_STATUS.md
+
+MILESTONE 2
+- modelos base SQLAlchemy
+- repositories base
+- tender list endpoint
+- tests basicos
+
+MILESTONE 3
+- CKAN client
+- ingest_arce_ocds
+- almacenamiento raw
+- /tenders funcional con datos reales o seed valido
+
+MILESTONE 4
+- ingest llamados vigentes
+- merge/actualizacion de licitaciones
+- RUPE sync
+- BCU sync
+
+MILESTONE 5
+- supplier enrichment DGI
+- tender_document
+- descarga de PDFs
+- texto por pagina
+
+MILESTONE 6
+- extractores regex
+- schema de extraccion
+- LLM extractor
+- extracted_rule + tender_feature
+
+MILESTONE 7
+- scoring
+- alerts
+- endpoints de detalle
+
+MILESTONE 8
+- web UI
+- projection Neo4j
+- queries de grafo
+- tests de integracion
+- hardening
+
+====================================================================
+15. QUE QUIERO QUE ME ENTREGUES EN CADA SESION
+====================================================================
+
+Siempre quiero:
+
+A. ANALISIS CORTO
+- que encontraste
+- que vas a tocar
+- supuestos tomados
+
+B. IMPLEMENTACION
+- archivos creados/modificados
+- migraciones
+- comandos necesarios
+
+C. VALIDACION
+- tests corridos
+- resultados
+- si algo no se pudo validar, explicarlo honestamente
+
+D. DOCUMENTACION
+- README actualizado si corresponde
+- ROADMAP_STATUS.md actualizado
+
+E. SIGUIENTE PASO RECOMENDADO
+- solo uno, claro y ejecutable
+
+====================================================================
+16. PROHIBICIONES
+====================================================================
+
+No:
+- uses Neo4j como datastore principal
+- metas complejidad de enterprise temprana
+- hardcodees scraping frágil sin wrapper
+- devuelvas campos extraidos sin evidencia
+- me marees con opciones si no bloquean
+- conviertas el producto en un chat con PDFs sin sistema
+- prometas deteccion de corrupcion en el MVP
+
+====================================================================
+17. CRITERIO DE CALIDAD
+====================================================================
+
+Prefiero:
+- simple y mantenible
+- tipado razonable
+- errores claros
+- logging util
+- test coverage minima en piezas criticas
+- codigo listo para iterar
+
+Quiero que seas autonomo y pragmatico.
+Si algo es ambiguo pero no bloquea, decide y sigue.
+Si algo bloquea, explica la decision propuesta y aplica la mas razonable.
+
+Empieza por el MILESTONE 1.
+Analiza el repo actual y luego ejecuta.

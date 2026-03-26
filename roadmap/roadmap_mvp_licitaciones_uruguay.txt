@@ -1,0 +1,1310 @@
+ROADMAP TECNICO MVP - PROCUREMENT INTELLIGENCE URUGUAY
+Version: 2026-03-25
+Objetivo: documento unico de referencia para construir el MVP sin depender de notas previas dispersas.
+
+====================================================================
+0. RESUMEN EJECUTIVO
+====================================================================
+
+Este proyecto propone construir un MVP premium de inteligencia para licitaciones públicas en Uruguay.
+La primera version no debe intentar “resolver todo procurement” ni “detectar corrupcion”.
+Debe concentrarse en 4 capacidades que ya aportan valor comercial:
+
+1. Detectar y consolidar oportunidades relevantes.
+2. Descargar y leer automaticamente pliegos/documentos.
+3. Extraer reglas operativas y de riesgo del pliego.
+4. Dar una ficha accionable: seguir / revisar / descartar.
+
+La tesis del MVP es:
+- los datos publicos base ya existen;
+- el problema no es “encontrar la licitacion”, sino decidir rapido y con menos lectura;
+- el moat inicial no es el resumen por IA, sino el sistema + workflow + evidencia + historial.
+
+Este roadmap esta diseñado para:
+- trabajar con Codex y minimizar al founder como intermediario;
+- usar una arquitectura que luego pueda reutilizarse en otros paises;
+- separar claramente: fuentes oficiales, conectores, normalizacion, extraccion documental, scoring, API, UI y proyeccion a grafo.
+
+====================================================================
+1. OBJETIVO DE NEGOCIO DEL MVP
+====================================================================
+
+Objetivo comercial del MVP:
+entregar una herramienta util para usuarios que licitan repetidamente y que necesitan ahorrar tiempo, reducir lectura manual y mejorar priorizacion.
+
+No se vende como:
+- buscador de licitaciones
+- chatbot de PDFs
+- sistema anticorrupcion
+- auditoria forense definitiva
+
+Se vende como:
+- motor de priorizacion
+- lector estructurado de pliegos
+- radar de riesgo operativo
+- memoria e historico por licitacion, organismo y proveedor
+
+Salida minima valiosa para el usuario:
+- “estas son las licitaciones abiertas relevantes”
+- “este pliego exige X, Y, Z”
+- “estos son los riesgos de multa, garantia, plazo y requisitos”
+- “este organismo y este rubro se parecen a historicos conocidos”
+- “mi veredicto es: seguir / revisar / descartar”
+
+====================================================================
+2. ALCANCE DEL MVP URUGUAY
+====================================================================
+
+INCLUIDO EN MVP:
+- ingesta de datos historicos ARCE OCDS
+- ingesta de llamados vigentes ARCE
+- ingesta de RUPE anual vigente
+- validacion DGI de certificado unico
+- normalizacion monetaria con BCU
+- indexacion de resoluciones TCR
+- descarga de pliegos/documentos
+- extraccion de texto PDF
+- extraccion estructurada de reglas
+- scoring inicial deterministico
+- API de consulta
+- dashboard web simple
+- proyeccion minima a Neo4j
+
+NO INCLUIDO EN MVP:
+- SIIF universal de pagos por proveedor
+- beneficiarios finales nominativos BCU
+- integracion profunda con BPS
+- trazabilidad fina de Aduanas/VUCE
+- deteccion avanzada de carteles como promesa principal
+- generacion automatica completa de ofertas
+- multi-pais en el mismo build inicial
+
+====================================================================
+3. PRINCIPIOS DE DISEÑO
+====================================================================
+
+Principio 1: Postgres manda.
+Postgres es la verdad principal. Neo4j es proyeccion derivada.
+
+Principio 2: raw primero.
+Cada conector guarda respuesta raw antes de normalizar.
+
+Principio 3: nada critico sin evidencia.
+Toda regla extraida del pliego debe guardar snippet, pagina, documento y confidence.
+
+Principio 4: conectores separados de negocio.
+No mezclar scraping/API con reglas comerciales ni persistencia.
+
+Principio 5: arrancar con fuentes oficiales verificadas.
+Nada de depender de endpoints ocultos o fragiles como columna principal.
+
+Principio 6: IA acotada.
+La IA no debe inventar. Solo clasificar y extraer a schema estructurado.
+Donde se pueda, primero regex/parsers deterministas; luego LLM.
+
+Principio 7: producto premium.
+El MVP debe poder escalar a workflow, equipo, deadlines, historial y soporte humano.
+
+====================================================================
+4. FUENTES DE DATOS OFICIALES - URUGUAY
+====================================================================
+
+--------------------------------------------------------------------
+4.1 ARCE - DATOS HISTORICOS DE COMPRAS (OCDS)
+--------------------------------------------------------------------
+
+Uso:
+columna vertebral historica del sistema.
+Sirve para licitaciones, awards, organismos, items, fechas, montos, documentos y trazabilidad del proceso de compra.
+
+Fuente base:
+https://catalogodatos.gub.uy/dataset/arce-datos-historicos-de-compras
+
+Descripcion:
+ARCE publica la informacion historica de compras y contrataciones del Estado en formato OCDS.
+Es la mejor base oficial para cargar historico a escala.
+
+Como consumirla:
+1. usar CKAN package_show / package_search para obtener recursos vigentes
+2. descargar recursos historicos (normalmente ZIP/JSON/JSONL segun publicacion)
+3. procesar releases y records OCDS
+4. persistir raw y normalizado
+
+Patron tecnico recomendado:
+- resolver recursos dinamicamente via CKAN
+- no hardcodear resource_id si no es necesario
+- permitir backfill por año
+- guardar hash del archivo fuente
+
+URLs tecnicas utiles:
+https://catalogodatos.gub.uy/api/3/action/package_search
+https://catalogodatos.gub.uy/api/3/action/package_show?id=arce-datos-historicos-de-compras
+
+Uso en el MVP:
+SI, obligatorio.
+
+Join keys principales:
+- ocid
+- tender/id
+- award/id
+- buyer/id o nombre normalizado
+- supplier/id o identificacion cuando exista
+
+Riesgos:
+- estructura de recursos puede variar por año
+- algunos campos pueden venir incompletos
+- nombres de organismos pueden requerir normalizacion
+
+--------------------------------------------------------------------
+4.2 ARCE - LLAMADOS VIGENTES / BUSCADOR PUBLICO
+--------------------------------------------------------------------
+
+Uso:
+captura de oportunidades nuevas o vigentes, con menor latencia que el backfill historico.
+
+Fuentes:
+https://www.comprasestatales.gub.uy/consultas/
+https://www.comprasestatales.gub.uy/consultas/buscar
+
+Descripcion:
+portal publico de llamados vigentes y publicaciones realizadas.
+
+Como consumirla:
+opcion A (preferida si es suficiente):
+- scrapear/parsear el buscador publico con filtros controlados
+- capturar nuevas publicaciones y links a detalle/documentos
+
+opcion B (solo si hace falta y se valida):
+- evaluar interfaces XML/RSS publicadas por ARCE en catalogo abierto
+
+Fuentes relacionadas:
+https://catalogodatos.gub.uy/dataset/showcases/acce-compras-estatales
+
+Uso en el MVP:
+SI, obligatorio para deteccion temprana.
+
+Join keys principales:
+- numero de compra / external id
+- organismo
+- fecha publicacion / modificacion
+- potencialmente ocid, si puede resolverse desde detalle o historico
+
+Riesgos:
+- HTML puede cambiar
+- no usar como unica fuente historica
+- conviene guardar HTML raw del detalle de compra
+
+--------------------------------------------------------------------
+4.3 RUPE - REGISTRO UNICO DE PROVEEDORES DEL ESTADO
+--------------------------------------------------------------------
+
+Uso:
+resolver proveedor, estado base del proveedor, domicilio fiscal, localidad, departamento y estado RUPE.
+
+Fuente base:
+https://catalogodatos.gub.uy/dataset/arce-registro-unico-de-proveedores-del-estado-rupe-2026
+
+Descripcion:
+dataset anual oficial de proveedores registrados en RUPE.
+
+Como consumirla:
+1. usar CKAN package_show para localizar CSV/XLSX vigentes
+2. descargar snapshot anual
+3. normalizar campos de identificacion
+4. hacer upsert de proveedores por RUT/documento
+
+URLs tecnicas utiles:
+https://catalogodatos.gub.uy/api/3/action/package_show?id=arce-registro-unico-de-proveedores-del-estado-rupe-2026
+
+Uso en el MVP:
+SI, obligatorio.
+
+Join keys principales:
+- identificacion / RUT
+- denominacion social como fallback
+
+Riesgos:
+- snapshot anual, no tiempo real
+- puede haber diferencias de formato en identificaciones
+- el proveedor puede cambiar de estado entre snapshots
+
+--------------------------------------------------------------------
+4.4 SICE - CATALOGO DE ARTICULOS, SERVICIOS Y OBRAS
+--------------------------------------------------------------------
+
+Uso:
+normalizacion de items, familias y rubros.
+Clave para agrupar compras similares y construir historico por categoria.
+
+Fuente base:
+https://www.comprasestatales.gub.uy/sicepublic/SearchCatalogPublic.iface
+
+Fuentes relacionadas:
+https://www.gub.uy/agencia-reguladora-compras-estatales/politicas-y-gestion/buscador-articulos-servicios-obras
+https://catalogodatos.gub.uy/dataset/web-service-de-actualizaciones-al-catalogo
+
+Descripcion:
+catalogo oficial de articulos, servicios y obras de compras estatales.
+
+Como consumirla:
+Fase 1 del MVP:
+- usar busqueda publica para relevamiento y validacion manual
+- capturar codigos y descripciones cuando aparezcan en licitaciones
+
+Fase 2 recomendada:
+- incorporar exportacion inicial del catalogo
+- luego procesar actualizaciones periodicas si el web service/catalogo se valida tecnicamente
+
+Uso en el MVP:
+SI, pero con alcance moderado en la primera version.
+No bloquear el MVP por una integracion perfecta del catalogo.
+
+Join keys principales:
+- codigo SICE
+- familia
+- descripcion normalizada
+
+Riesgos:
+- integracion completa puede llevar tiempo
+- algunas licitaciones pueden describir items libremente sin mapping perfecto
+
+--------------------------------------------------------------------
+4.5 DGI - SERVICIO AUTOMATIZADO DE CERTIFICADO UNICO
+--------------------------------------------------------------------
+
+Uso:
+validar estado tributario operativo basico del proveedor.
+
+Fuente informativa:
+https://www.gub.uy/direccion-general-impositiva/comunicacion/publicaciones/servicios-automatizados
+
+Consulta en linea:
+https://servicios.dgi.gub.uy/serviciosenlinea/dgi--servicios-en-linea--consulta-de-certifcado-unico
+
+Descripcion:
+dado un RUC devuelve denominacion, domicilio fiscal, tipo de contribuyente, estado del certificado, fecha de emision y fecha de vencimiento.
+
+Como consumirla:
+- investigar si el acceso automatizado puede hacerse de forma estable y conforme a terminos
+- si no, usar proceso hibrido controlado o consulta on-demand
+- guardar resultados con timestamp de consulta
+
+Uso en el MVP:
+SI, obligatorio como enriquecimiento.
+No usarlo como gate de carga historica; usarlo como capa incremental.
+
+Join keys principales:
+- RUT / RUC
+
+Riesgos:
+- cambios en el portal o limitaciones anti-bot
+- dependencia de disponibilidad online
+- conviene cachear y no consultar repetidamente el mismo RUT
+
+--------------------------------------------------------------------
+4.6 BCU - COTIZACIONES
+--------------------------------------------------------------------
+
+Uso:
+normalizacion monetaria de montos.
+Permite comparar compras en distintas monedas y fechas.
+
+Fuentes:
+https://www.bcu.gub.uy/Estadisticas-e-Indicadores/Paginas/Cotizaciones.aspx
+https://www.bcu.gub.uy/Estadisticas-e-Indicadores/Paginas/Cotizaciones.aspx?WSDL=
+
+Descripcion:
+cotizaciones de monedas, UI, UR y otros valores de referencia.
+
+Como consumirla:
+- usar preferentemente servicio estructurado si el WSDL es estable
+- alternativa: parsear tablas/archivos historicos mensuales
+- persistir cotizacion por fecha y moneda
+
+Uso en el MVP:
+SI, obligatorio.
+
+Join keys principales:
+- fecha
+- moneda
+
+Riesgos:
+- distintos formatos segun serie
+- algunas licitaciones no tendran moneda claramente parseable
+
+--------------------------------------------------------------------
+4.7 TRIBUNAL DE CUENTAS - RESOLUCIONES
+--------------------------------------------------------------------
+
+Uso:
+crear una señal de riesgo del organismo o proceso.
+No como evidencia concluyente, sino como capa de contexto institucional.
+
+Fuentes:
+https://www.tcr.gub.uy/
+https://www.tcr.gub.uy/resoluciones.php
+
+Descripcion:
+busqueda publica de resoluciones, actuaciones y gastos observados/reiterados.
+
+Como consumirla:
+- indexar por fecha, organismo, numero de actuacion, texto
+- no intentar join perfecto en el MVP
+- usar heuristicas: organismo + fecha + numeros de expediente/compra si aparecen
+
+Uso en el MVP:
+SI, opcional fuerte / recomendado.
+Puede entrar primero como tabla indexada y luego como score de riesgo organismo.
+
+Join keys principales:
+- organismo
+- fecha
+- texto / numero de expediente / numero de compra cuando exista
+
+Riesgos:
+- matching imperfecto
+- mucha relevancia contextual, pero menos estructura que OCDS
+
+--------------------------------------------------------------------
+4.8 IDEUY - CAPA GEOGRAFICA
+--------------------------------------------------------------------
+
+Uso:
+enriquecimiento geoespacial por organismo, departamento, localidad y eventualmente mapas.
+
+Fuentes:
+https://www.gub.uy/infraestructura-datos-espaciales/geoportal-ide
+https://visualizador.ide.uy/ideuy/core/load_public_project/ideuy/
+
+Descripcion:
+infraestructura publica de datos espaciales de Uruguay.
+
+Como consumirla:
+- no es critica para el MVP inicial
+- usarla si se quiere mapear organismos, departamentos, localidades o zonas de cobertura
+
+Uso en el MVP:
+NO obligatorio.
+Dejar como capa enriquecedora fase 2.
+
+--------------------------------------------------------------------
+4.9 FUENTES OPCIONALES / NO MVP
+--------------------------------------------------------------------
+
+MGAP - productor familiar:
+https://www.gub.uy/tramites/registro-productores-familiares-agropecuarios
+
+Uso:
+solo si decides especializar un vertical agro/alimentos.
+No incluir en MVP generalista.
+
+World Bank / financiamiento externo:
+util solo en fases posteriores o para auditar proyectos financiados externamente.
+
+SIIF:
+no usar como fuente central del MVP salvo acceso delegado por cliente.
+Es mas apropiado para producto operado/enterprise que para SaaS generalista.
+
+Beneficiarios finales BCU:
+no usar como columna del MVP.
+
+====================================================================
+5. ESTRATEGIA DE EXTRACCION DE DATOS
+====================================================================
+
+Capa 1. Descubrimiento de recursos
+- usar CKAN package_search / package_show para datasets del catalogo abierto
+- resolver recursos vigentes al inicio de cada sync
+- guardar metadatos del recurso: URL, formato, fecha modificacion, hash
+
+Capa 2. Descarga raw
+- guardar el archivo original tal cual llega
+- guardar response headers y tamaño
+- calcular SHA256
+- versionar por fecha de descarga
+
+Capa 3. Parsing
+- parser OCDS
+- parser CSV/XLSX RUPE
+- parser HTML buscador ARCE
+- parser PDF / OCR
+- parser DGI / BCU / TCR
+
+Capa 4. Normalizacion
+- normalizar organismos
+- normalizar proveedores
+- normalizar moneda
+- normalizar items
+- normalizar estados del proceso
+
+Capa 5. Persistencia
+- Postgres como source of truth
+- object storage para archivos
+- Neo4j como projection layer
+
+Capa 6. Scoring
+- score de oportunidad
+- score de riesgo
+- flags de documento
+
+====================================================================
+6. ARQUITECTURA SUGERIDA
+====================================================================
+
+--------------------------------------------------------------------
+6.1 VISION GENERAL
+--------------------------------------------------------------------
+
+Arquitectura recomendada:
+
+[conectores oficiales] --> [raw storage] --> [normalizacion] --> [Postgres]
+                                                       --> [document storage]
+                                                       --> [extractores PDF]
+                                                       --> [rules/features]
+                                                       --> [scores]
+                                                       --> [API]
+                                                       --> [UI]
+                                                       --> [Neo4j projection]
+
+--------------------------------------------------------------------
+6.2 COMPONENTES
+--------------------------------------------------------------------
+
+1. API backend
+- FastAPI
+- expone licitaciones, proveedores, documentos, alertas, scoring, busqueda
+
+2. Worker / orchestrator
+- jobs de ingesta y reproceso
+- ideal: Celery/RQ o scheduler simple si quieres menos complejidad al inicio
+
+3. Postgres
+- datos normalizados
+- verdad principal
+
+4. Object storage
+- MinIO o S3
+- raw JSON, HTML, PDF, texto extraido, exports
+
+5. Neo4j
+- navegacion de relaciones
+- no fuente principal
+
+6. Frontend
+- Streamlit si quieres velocidad
+- React si quieres producto mas serio desde el inicio
+
+7. LLM extraction layer
+- proveedor LLM con salida estructurada
+- uso acotado a clasificacion y extraccion
+
+--------------------------------------------------------------------
+6.3 STACK TECNICO RECOMENDADO
+--------------------------------------------------------------------
+
+Lenguaje:
+- Python 3.12+
+
+Backend:
+- FastAPI
+- SQLAlchemy 2
+- Pydantic
+- Alembic
+
+Base de datos:
+- PostgreSQL 16
+
+Grafo:
+- Neo4j 5
+
+Archivos:
+- MinIO / S3
+
+Workers:
+- RQ o Celery
+- Redis si usas cola
+
+Extraccion documental:
+- PyMuPDF
+- pdfplumber
+- OCR solo fallback (Tesseract o servicio externo si fuera necesario)
+
+Testing:
+- pytest
+
+Observabilidad:
+- loguru o logging estructurado
+- Prometheus/Grafana opcional
+- Sentry opcional
+
+Infra:
+- Docker Compose para local/dev
+- despliegue luego en VM, ECS, Fly o similar
+
+====================================================================
+7. MODELO DE REPOSITORIO
+====================================================================
+
+Monorepo sugerido:
+
+- apps/api
+- apps/worker
+- apps/web
+- libs/contracts
+- libs/db
+- libs/utils
+- infra/docker
+- scripts
+- storage
+
+Ver prompt de Codex para estructura exacta.
+
+====================================================================
+8. PIPELINES Y JOBS
+====================================================================
+
+--------------------------------------------------------------------
+8.1 JOBS MINIMOS
+--------------------------------------------------------------------
+
+1. ingest_arce_ocds
+- descarga datasets OCDS
+- parsea releases
+- upsert de organismos, tenders, awards, items
+- guarda raw
+
+2. ingest_arce_current_calls
+- recorre llamados vigentes / buscar
+- detecta nuevos llamados y cambios
+- guarda HTML raw y metadata basica
+
+3. sync_rupe_snapshot
+- descarga RUPE vigente
+- normaliza proveedores
+- actualiza supplier master
+
+4. sync_dgi_certificate_status
+- consulta DGI por RUT
+- actualiza status tributario basico
+- cachea
+
+5. sync_bcu_fx_rates
+- descarga cotizaciones
+- actualiza tabla diaria de tasas
+
+6. fetch_tender_documents
+- a partir de llamados / OCDS
+- descarga PDFs y otros docs
+- guarda hash, tipo, metadata
+
+7. extract_pdf_text
+- texto nativo si existe
+- OCR fallback solo si hace falta
+
+8. extract_rules
+- regex + parsers + LLM
+- genera extracted_rule y tender_feature
+
+9. refresh_scores
+- recalcula score de oportunidad y riesgo
+
+10. load_neo4j_projection
+- proyecta relaciones principales a grafo
+
+11. sync_tcr_resolutions
+- indexa resoluciones TCR
+- relaciona por organismo y señales textuales
+
+--------------------------------------------------------------------
+8.2 ORDEN DE EJECUCION DIARIO
+--------------------------------------------------------------------
+
+1. ingest_arce_ocds
+2. ingest_arce_current_calls
+3. fetch_tender_documents
+4. extract_pdf_text
+5. extract_rules
+6. sync_rupe_snapshot (segun periodicidad)
+7. sync_dgi_certificate_status
+8. sync_bcu_fx_rates
+9. sync_tcr_resolutions
+10. refresh_scores
+11. load_neo4j_projection
+
+--------------------------------------------------------------------
+8.3 PERIODICIDAD
+--------------------------------------------------------------------
+
+ARCE OCDS:
+- 1 o 2 veces por dia para incremental
+- backfill al inicio
+
+Llamados vigentes:
+- cada 1-3 horas si quieres near-real-time
+
+RUPE:
+- semanal o al detectar cambio de snapshot
+
+DGI:
+- daily incremental + on-demand por proveedor
+
+BCU:
+- diaria habiles
+
+TCR:
+- diaria o semanal
+
+PDF rules:
+- asincronico disparado por documentos nuevos
+
+====================================================================
+9. EXTRACCION DOCUMENTAL Y CAPA IA
+====================================================================
+
+--------------------------------------------------------------------
+9.1 OBJETIVO DE LA EXTRACCION
+--------------------------------------------------------------------
+
+No resumir por resumir.
+Extraer estructura util.
+
+Campos minimos:
+- objeto
+- numero de licitacion
+- organismo
+- unidad ejecutora
+- fecha apertura
+- fecha limite consultas
+- plazo entrega
+- vigencia contrato
+- garantia mantenimiento oferta
+- garantia cumplimiento
+- multa diaria
+- causales rescision
+- criterios de evaluacion
+- requisitos excluyentes
+- experiencia requerida
+- certificaciones
+- capacidad financiera
+- personal minimo
+
+--------------------------------------------------------------------
+9.2 ESTRATEGIA DE EXTRACCION
+--------------------------------------------------------------------
+
+Paso 1:
+extraer texto pagina por pagina
+
+Paso 2:
+regex/parsers para cosas obvias:
+- fechas
+- porcentajes
+- garantias
+- palabras clave (“multa”, “garantia”, “plazo”, “puntaje”, “ISO”, etc.)
+
+Paso 3:
+fragmentar texto por bloques semanticos
+
+Paso 4:
+LLM con schema estricto solo para completar campos estructurados
+
+Paso 5:
+guardar evidencia:
+- source_snippet
+- page_from
+- page_to
+- confidence
+- document_id
+
+--------------------------------------------------------------------
+9.3 REGLA DE ORO
+--------------------------------------------------------------------
+
+Nunca guardar un campo critico del pliego sin evidencia.
+Nunca mostrar una conclusion sin permitir ver el texto fuente.
+
+====================================================================
+10. SCORING INICIAL DEL MVP
+====================================================================
+
+No usar machine learning complejo al principio.
+Usar score deterministico y explicable.
+
+--------------------------------------------------------------------
+10.1 SCORE DE OPORTUNIDAD
+--------------------------------------------------------------------
+
+Ejemplo inicial:
++ 25 si categoria/item coincide con rubro objetivo del usuario
++ 15 si proveedor objetivo / perfil esta activo en RUPE
++ 15 si certificado DGI esta vigente
++ 10 si criterio precio >= 60%
++ 10 si historico del organismo muestra compras repetidas en ese rubro
++ 10 si documentos completos y accesibles
+- 15 si multa diaria alta
+- 10 si garantia muy alta
+- 10 si plazo de entrega muy corto
+- 10 si requisitos excluyentes fuera del perfil
+
+Rangos:
+80-100 seguir
+60-79 revisar
+0-59 descartar
+
+--------------------------------------------------------------------
+10.2 SCORE DE RIESGO
+--------------------------------------------------------------------
+
+Señales:
+- multa diaria
+- garantias
+- plazo entrega
+- ambiguedad documental
+- organismo con contexto TCR
+- pocos documentos
+- extraccion incompleta
+- currency/monto poco claro
+- requisitos excluyentes fuertes
+
+====================================================================
+11. PRODUCTO: PANTALLAS MINIMAS
+====================================================================
+
+1. Inbox de oportunidades
+- listado de licitaciones nuevas
+- score
+- fecha apertura
+- organismo
+- rubro
+- banderas de riesgo
+
+2. Detalle de licitacion
+- datos basicos
+- documentos
+- reglas extraidas
+- score
+- evidencias textuales
+- historico similar
+- proveedores adjudicados antes
+
+3. Detalle de proveedor
+- datos RUPE
+- datos DGI
+- awards historicos
+- organismos frecuentes
+- categorias frecuentes
+
+4. Radar de riesgo
+- licitaciones con multa alta
+- garantias altas
+- plazos cortos
+- requisitos fuertes
+- organismos con observaciones/contexto TCR
+
+5. Vista grafo minima
+- organismo -> licitaciones -> adjudicatarios
+- proveedor -> awards -> organismos
+- item -> organismos compradores
+
+====================================================================
+12. ROADMAP DE EJECUCION
+====================================================================
+
+--------------------------------------------------------------------
+FASE 0 - PREPARACION (2 a 4 dias)
+--------------------------------------------------------------------
+
+Objetivo:
+dejar entorno reproducible, proyecto estructurado y contratos definidos.
+
+Tareas:
+- crear monorepo
+- docker compose
+- Postgres + Neo4j + MinIO + API + worker
+- Alembic
+- .env.example
+- README tecnico
+- convenciones de codigo
+- logging estructurado
+- Makefile / scripts base
+
+Entregables:
+- proyecto levanta local
+- health checks funcionando
+- migracion inicial
+
+--------------------------------------------------------------------
+FASE 1 - CORE DE DATOS PUBLICOS (1 a 2 semanas)
+--------------------------------------------------------------------
+
+Objetivo:
+cargar historico y actuales desde fuentes oficiales base.
+
+Tareas:
+- conector CKAN
+- conector ARCE OCDS
+- conector llamados vigentes
+- conector RUPE
+- conector BCU
+- modelos SQLAlchemy base
+- tablas core
+- jobs iniciales
+- persistencia raw
+- normalizacion de organismos y proveedores
+
+Entregables:
+- backfill historico cargado
+- licitaciones vigentes visibles
+- RUPE asociado
+- montos normalizados
+
+--------------------------------------------------------------------
+FASE 2 - DOCUMENTOS Y TEXTO (1 semana)
+--------------------------------------------------------------------
+
+Objetivo:
+descargar y procesar pliegos/documentos.
+
+Tareas:
+- detectar links a documentos
+- descargar PDF
+- almacenar hash y metadata
+- extraer texto pagina por pagina
+- fallback OCR
+- endpoints de documentos
+
+Entregables:
+- documentos descargados
+- texto disponible por documento
+- estado de extraccion trazable
+
+--------------------------------------------------------------------
+FASE 3 - EXTRACCION DE REGLAS (1 a 2 semanas)
+--------------------------------------------------------------------
+
+Objetivo:
+convertir texto del pliego en ficha accionable.
+
+Tareas:
+- definir schema JSON de extraccion
+- regex extractors
+- chunking semantico
+- prompt LLM estricto
+- validacion por schema
+- persistencia de extracted_rule y tender_feature
+
+Entregables:
+- ficha completa de licitacion
+- evidencia por pagina
+- campos criticos completos
+
+--------------------------------------------------------------------
+FASE 4 - SCORE Y API DE NEGOCIO (1 semana)
+--------------------------------------------------------------------
+
+Objetivo:
+servir decisiones y no solo datos.
+
+Tareas:
+- scoring service
+- endpoints /tenders /alerts /suppliers /documents
+- filtros por fecha, organismo, score, rubro
+- similaridad simple por rubro/organismo/item
+- tests de negocio
+
+Entregables:
+- API lista para UI
+- score seguir/revisar/descartar
+
+--------------------------------------------------------------------
+FASE 5 - WEB/DASHBOARD (1 semana)
+--------------------------------------------------------------------
+
+Objetivo:
+interfaz usable para testear con usuarios.
+
+Tareas:
+- inbox de oportunidades
+- detalle de licitacion
+- detalle de proveedor
+- alertas
+- documento con evidencias
+- login simple si hace falta
+
+Entregables:
+- demo usable
+- flujo end-to-end
+
+--------------------------------------------------------------------
+FASE 6 - GRAFO MINIMO Y HARDENING (1 semana)
+--------------------------------------------------------------------
+
+Objetivo:
+navegacion relacional y base para evolucion futura.
+
+Tareas:
+- constraints Neo4j
+- proyeccion de nodos y relaciones
+- queries basicas
+- export/reindex
+- metrics y observabilidad minima
+
+Entregables:
+- vista grafo basica
+- proyecto listo para pilotos
+
+====================================================================
+13. CRITERIOS DE EXITO DEL MVP
+====================================================================
+
+Exito tecnico:
+- carga historico y actuales sin romperse
+- descarga y parsea pliegos
+- devuelve ficha estructurada con evidencia
+- score funciona y es explicable
+- API y UI estables
+
+Exito de producto:
+- usuarios vuelven a revisar oportunidades
+- el detalle reduce lectura manual
+- el score sirve para priorizar
+- los usuarios no usan la app solo una vez para copiar el pliego a ChatGPT
+
+Exito comercial:
+- al menos algunos usuarios pagan o aceptan piloto pago
+- aparecen patrones de uso repetido
+- el valor percibido no depende solo del resumen IA
+
+====================================================================
+14. QUE NO DEBE HACER CODEX
+====================================================================
+
+- no improvisar fuentes no verificadas
+- no hardcodear links fragiles sin wrapper
+- no mezclar scraping con logica de negocio
+- no usar Neo4j como base principal
+- no usar OCR siempre; solo fallback
+- no guardar campos extraidos sin evidencia
+- no introducir complejidad prematura (Kafka, microservicios, ML complejo)
+- no prometer anti-cartel o anticorrupcion como claim del MVP
+
+====================================================================
+15. ESTRATEGIA PARA TRABAJAR CON CODEX Y MINIMIZAR INTERMEDIACION
+====================================================================
+
+El proyecto debe pedirse a Codex por etapas grandes pero autocontenidas.
+Cada etapa debe exigir:
+- que analice el repo
+- que proponga plan corto
+- que implemente
+- que corra tests
+- que documente cambios
+- que no pida confirmacion salvo bloqueo real
+
+Patron de trabajo recomendado:
+1. prompt maestro con contexto completo
+2. un milestone por sesion grande
+3. exigir outputs concretos:
+   - archivos creados/modificados
+   - comandos para correr
+   - migraciones
+   - endpoints
+   - pruebas
+4. pedir a Codex que mantenga TODO.md o ROADMAP_STATUS.md con estado real
+
+Regla util:
+si una decision no bloquea, que asuma defaults razonables y siga.
+
+====================================================================
+16. ESTRUCTURA DE DATOS / TABLAS
+====================================================================
+
+A continuacion se listan las tablas sugeridas del MVP.
+No todas tienen que implementarse el dia 1, pero este es el modelo objetivo base.
+
+--------------------------------------------------------------------
+16.1 CORE
+--------------------------------------------------------------------
+
+org
+- org_id PK
+- source_system
+- inciso
+- ue
+- name
+- normalized_name
+- created_at
+- updated_at
+
+supplier
+- supplier_id PK
+- country_code
+- rut
+- tax_id
+- name
+- normalized_name
+- rupe_status
+- dgi_cert_status
+- dgi_cert_issue_date
+- dgi_cert_expiry_date
+- fiscal_address
+- locality
+- department
+- created_at
+- updated_at
+
+tender
+- tender_id PK
+- ocid UNIQUE
+- external_id
+- title
+- description
+- procedure_type
+- procurement_method
+- status
+- published_at
+- opening_at
+- org_id FK
+- currency
+- amount
+- amount_uyu
+- source_url
+- last_seen_at
+- created_at
+- updated_at
+
+award
+- award_id PK
+- tender_id FK
+- supplier_id FK
+- award_date
+- status
+- amount
+- currency
+- amount_uyu
+- created_at
+- updated_at
+
+tender_item
+- tender_item_id PK
+- tender_id FK
+- item_code
+- item_code_system
+- item_description
+- item_family
+- quantity
+- unit
+- created_at
+
+--------------------------------------------------------------------
+16.2 DOCUMENTOS
+--------------------------------------------------------------------
+
+tender_document
+- document_id PK
+- tender_id FK
+- doc_type
+- title
+- source_url
+- storage_path
+- sha256
+- mime_type
+- downloaded_at
+- text_extract_status
+- created_at
+- updated_at
+
+document_page_text
+- page_text_id PK
+- document_id FK
+- page_number
+- extraction_method
+- text_content
+- created_at
+
+--------------------------------------------------------------------
+16.3 REGLAS Y FEATURES
+--------------------------------------------------------------------
+
+extracted_rule
+- rule_id PK
+- tender_id FK
+- document_id FK
+- rule_type
+- rule_value_text
+- rule_value_num
+- unit
+- source_snippet
+- page_from
+- page_to
+- confidence
+- created_at
+- updated_at
+
+tender_feature
+- tender_id PK/FK
+- requires_iso
+- requires_experience
+- bid_bond_required
+- performance_bond_required
+- delivery_days
+- daily_penalty_pct
+- price_weight
+- technical_weight
+- total_estimated_risk
+- extraction_status
+- updated_at
+
+--------------------------------------------------------------------
+16.4 FUENTES AUXILIARES
+--------------------------------------------------------------------
+
+fx_rate
+- fx_rate_id PK
+- rate_date
+- currency
+- rate_to_uyu
+- source
+- created_at
+
+rupe_snapshot
+- rupe_snapshot_id PK
+- snapshot_date
+- resource_url
+- file_sha256
+- created_at
+
+tcr_resolution
+- tcr_resolution_id PK
+- resolution_date
+- title
+- source_url
+- body_text
+- matched_org_id nullable
+- match_confidence nullable
+- created_at
+
+source_file
+- source_file_id PK
+- source_name
+- resource_url
+- local_path/storage_path
+- sha256
+- content_type
+- downloaded_at
+- parser_status
+- created_at
+
+job_run
+- job_run_id PK
+- job_name
+- started_at
+- finished_at
+- status
+- records_read
+- records_written
+- error_text
+
+--------------------------------------------------------------------
+16.5 NEO4J NODOS/RELACIONES
+--------------------------------------------------------------------
+
+Nodos:
+- :Org
+- :Supplier
+- :Tender
+- :Item
+- :Document
+- :Rule
+
+Relaciones:
+- (:Org)-[:PUBLISHED]->(:Tender)
+- (:Tender)-[:HAS_ITEM]->(:Item)
+- (:Tender)-[:HAS_DOCUMENT]->(:Document)
+- (:Document)-[:YIELDS_RULE]->(:Rule)
+- (:Supplier)-[:AWARDED]->(:Tender)
+- (:Tender)-[:SIMILAR_TO]->(:Tender)   [opcional fase 2]
+
+====================================================================
+17. SQL DE ARRANQUE SUGERIDO
+====================================================================
+
+Nota:
+la version exacta del DDL puede dejarse a Alembic/SQLAlchemy.
+Lo importante es respetar el modelo, constraints unicos y FKs.
+
+Reglas:
+- unique(tender.ocid)
+- unique(supplier.rut) cuando aplique
+- indices por fecha, org_id, status, opening_at
+- indices por rule_type y document_id
+- index full-text o trigram para nombre de proveedor y titulo licitacion
+
+====================================================================
+18. ORDEN EXACTO PARA CONSTRUIR
+====================================================================
+
+ORDEN 1
+- repo
+- docker
+- postgres
+- neo4j
+- api
+- worker
+- migrations
+
+ORDEN 2
+- tender/org/supplier models
+- health endpoints
+- base repositories
+
+ORDEN 3
+- CKAN client
+- ARCE OCDS ingest
+- /tenders endpoint
+
+ORDEN 4
+- llamados vigentes ingest
+- merge con historico
+
+ORDEN 5
+- RUPE ingest
+- DGI enrich
+- BCU rates
+
+ORDEN 6
+- documents
+- pdf text
+- storage
+
+ORDEN 7
+- rule extraction
+- score
+- alerts
+
+ORDEN 8
+- UI
+- Neo4j projection
+- hardening
+
+====================================================================
+19. DECISION FINAL
+====================================================================
+
+Este MVP debe enfocarse en Uruguay y salir rapido.
+La reutilizacion regional se construye despues sobre estos activos:
+
+- conectores desacoplados
+- normalizadores por pais
+- pipeline documental comun
+- schema de reglas comun
+- scoring configurable
+- API y frontend reutilizables
+
+Uruguay es la validacion.
+No intentar regionalizar antes de validar:
+- uso recurrente
+- willingness to pay
+- retorno del usuario por el sistema completo y no solo por la lectura del PDF
+
+FIN
