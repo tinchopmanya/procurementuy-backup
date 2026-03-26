@@ -8,6 +8,26 @@ from procurement_utils.neo4j import neo4j_client
 from procurement_utils.settings import get_settings
 
 
+def verify_neo4j_with_retry(logger: logging.Logger, attempts: int = 5, delay_seconds: int = 3) -> bool:
+    for attempt in range(1, attempts + 1):
+        try:
+            neo4j_client.verify_connectivity()
+            return True
+        except Exception as exc:
+            if attempt == attempts:
+                logger.exception("Neo4j health check failed after %s attempts: %s", attempts, exc)
+                return False
+
+            logger.warning(
+                "Neo4j health check attempt %s/%s failed: %s. Retrying in %ss",
+                attempt,
+                attempts,
+                exc,
+                delay_seconds,
+            )
+            time.sleep(delay_seconds)
+
+
 def main() -> None:
     settings = get_settings()
     logging.basicConfig(
@@ -24,11 +44,8 @@ def main() -> None:
     except Exception as exc:
         logger.exception("PostgreSQL health check failed: %s", exc)
 
-    try:
-        neo4j_client.verify_connectivity()
+    if verify_neo4j_with_retry(logger):
         logger.info("Neo4j health check succeeded")
-    except Exception as exc:
-        logger.exception("Neo4j health check failed: %s", exc)
 
     logger.info("Worker is idle and ready for future jobs")
     while True:
@@ -37,4 +54,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

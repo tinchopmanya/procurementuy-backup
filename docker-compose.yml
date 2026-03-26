@@ -21,11 +21,23 @@ services:
     container_name: procurementuy-neo4j
     environment:
       NEO4J_AUTH: ${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:-procurementneo4j}
+      NEO4J_USER: ${NEO4J_USER:-neo4j}
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:-procurementneo4j}
     ports:
       - "7474:7474"
       - "7687:7687"
     volumes:
       - neo4j_data:/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "cypher-shell -a bolt://localhost:7687 -u $${NEO4J_USER} -p $${NEO4J_PASSWORD} 'RETURN 1;'",
+        ]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
 
   minio:
     image: minio/minio:latest
@@ -58,7 +70,7 @@ services:
       postgres:
         condition: service_healthy
       neo4j:
-        condition: service_started
+        condition: service_healthy
       minio:
         condition: service_started
     ports:
@@ -83,7 +95,7 @@ services:
       postgres:
         condition: service_healthy
       neo4j:
-        condition: service_started
+        condition: service_healthy
     command: python -m worker.main
 
 volumes:

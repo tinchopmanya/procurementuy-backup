@@ -110,7 +110,8 @@ docker compose run --rm api pytest
 
 El worker de este milestone es deliberadamente simple: inicia dependencias compartidas, valida conectividad base y queda listo para absorber tareas asincronas futuras sin introducir complejidad prematura.
 
+En Docker Compose local, el worker espera a que PostgreSQL y Neo4j esten `healthy` antes de arrancar. PostgreSQL sigue siendo la fuente principal de verdad y Neo4j se trata como una proyeccion; por eso el bootstrap del worker hace un retry corto de conectividad a Neo4j para absorber la ventana de arranque del contenedor sin agregar orquestacion extra.
+
 ## Web
 
 `apps/web` queda como placeholder minimo para el siguiente milestone.
-
