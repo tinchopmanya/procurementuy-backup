@@ -1,4 +1,4 @@
-services:
+﻿services:
   postgres:
     image: postgres:16
     container_name: procurementuy-postgres
@@ -15,25 +15,15 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
-
   neo4j:
     image: neo4j:5
     container_name: procurementuy-neo4j
     environment:
       NEO4J_AUTH: ${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:-procurementneo4j}
-      NEO4J_USER: ${NEO4J_USER:-neo4j}
-      NEO4J_PASSWORD: ${NEO4J_PASSWORD:-procurementneo4j}
-    ports:
-      - "7474:7474"
-      - "7687:7687"
-    volumes:
-      - neo4j_data:/data
     healthcheck:
       test:
-        [
-          "CMD-SHELL",
-          "cypher-shell -a bolt://localhost:7687 -u $${NEO4J_USER} -p $${NEO4J_PASSWORD} 'RETURN 1;'",
-        ]
+        - CMD-SHELL
+        - cypher-shell -a bolt://localhost:7687 -u ${NEO4J_USER:-neo4j} -p ${NEO4J_PASSWORD:-procurementneo4j} 'RETURN 1;'
       interval: 10s
       timeout: 10s
       retries: 10
@@ -102,3 +92,4 @@ volumes:
   postgres_data:
   neo4j_data:
   minio_data:
+
