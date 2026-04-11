@@ -12,11 +12,21 @@ dependencies = [
     "alembic>=1.13,<2.0",
     "fastapi>=0.115,<1.0",
     "neo4j>=5.28,<6.0",
+    "pypdf>=6.9,<7.0",
     "pydantic-settings>=2.7,<3.0",
     "psycopg[binary]>=3.2,<4.0",
     "sqlalchemy>=2.0.36,<3.0",
     "uvicorn[standard]>=0.32,<1.0",
 ]
+
+[project.scripts]
+ingest_arce_current_calls = "worker.jobs.ingest_arce_current_calls:main"
+fetch_tender_documents = "worker.jobs.fetch_tender_documents:main"
+extract_document_text = "worker.jobs.extract_document_text:main"
+extract_structured_facts = "worker.jobs.extract_structured_facts:main"
+score_tenders = "worker.jobs.score_tenders:main"
+refresh_alerts = "worker.jobs.refresh_alerts:main"
+refresh_workflow_tasks = "worker.jobs.refresh_workflow_tasks:main"
 
 [project.optional-dependencies]
 dev = [
@@ -48,4 +58,3 @@ pythonpath = [
 
 [tool.alembic]
 script_location = "alembic"
-

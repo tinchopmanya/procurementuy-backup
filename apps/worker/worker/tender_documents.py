@@ -1,0 +1,563 @@
+from __future__ import annotations
+
+import hashlib
+import logging
+import mimetypes
+import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Protocol
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+from xml.etree import ElementTree as ET
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from procurement_db.models import Document, IngestionRun, RawRecord, SourceSystem, Tender
+
+
+ARCE_PLIEGOS_BASE_URL = "https://www.comprasestatales.gub.uy/Pliegos"
+ARCE_ACLARACIONES_BASE_URL = "https://www.comprasestatales.gub.uy/Aclaraciones"
+ARCE_DOCUMENT_FETCH_SOURCE_CODE = "arce_tender_documents"
+ARCE_DOCUMENT_FETCH_SOURCE_NAME = "ARCE tender documents"
+ARCE_DOCUMENT_REQUEST_TIMEOUT_SECONDS = 20
+PROGRESS_LOG_EVERY_TENDERS = 10
+PROGRESS_LOG_EVERY_DOCUMENTS = 25
+
+logger = logging.getLogger("worker.tender_documents")
+
+
+@dataclass(slots=True)
+class TenderDocumentCandidate:
+    tender_external_id: str
+    source_record_id: str
+    document_type: str
+    file_name: str
+    title: str | None
+    source_url: str
+    storage_path: str
+
+
+@dataclass(slots=True)
+class DownloadedDocument:
+    source_url: str
+    mime_type: str | None
+    body: bytes
+    downloaded_at: datetime
+
+
+@dataclass(slots=True)
+class FetchTenderDocumentsResult:
+    ingestion_run_id: str
+    tenders_seen: int
+    documents_detected: int
+    documents_written: int
+
+
+class DocumentDownloader(Protocol):
+    def download(self, source_url: str) -> DownloadedDocument: ...
+
+
+class HttpDocumentDownloader:
+    def __init__(
+        self,
+        user_agent: str = "procurementuy/0.1",
+        timeout_seconds: int = ARCE_DOCUMENT_REQUEST_TIMEOUT_SECONDS,
+        chunk_size: int = 64 * 1024,
+        clock=time.monotonic,
+    ) -> None:
+        self._user_agent = user_agent
+        self._timeout_seconds = timeout_seconds
+        self._chunk_size = chunk_size
+        self._clock = clock
+
+    def download(self, source_url: str) -> DownloadedDocument:
+        request = Request(source_url, headers={"User-Agent": self._user_agent})
+        with urlopen(request, timeout=self._timeout_seconds) as response:
+            return DownloadedDocument(
+                source_url=source_url,
+                mime_type=response.headers.get_content_type(),
+                body=self._read_body(response),
+                downloaded_at=datetime.now(UTC),
+            )
+
+    def _read_body(self, response) -> bytes:
+        started_at = self._clock()
+        chunks: list[bytes] = []
+        while True:
+            if self._clock() - started_at > self._timeout_seconds:
+                raise TimeoutError(f"document download exceeded {self._timeout_seconds}s wall-clock timeout")
+            chunk = response.read(self._chunk_size)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks)
+
+
+def build_arce_document_url(document_type: str, file_name: str) -> str:
+    base_url = ARCE_PLIEGOS_BASE_URL if document_type == "pliego" else ARCE_ACLARACIONES_BASE_URL
+    return f"{base_url}/{quote(file_name)}"
+
+
+def detect_arce_tender_documents(raw_xml: str, tender_external_id: str) -> list[TenderDocumentCandidate]:
+    compra = ET.fromstring(raw_xml)
+    source_record_id = compra.attrib.get("id_compra", "unknown")
+
+    candidates: list[TenderDocumentCandidate] = []
+    nombre_pliego = compra.attrib.get("nombre_pliego")
+    if nombre_pliego:
+        candidates.append(
+            TenderDocumentCandidate(
+                tender_external_id=tender_external_id,
+                source_record_id=source_record_id,
+                document_type="pliego",
+                file_name=nombre_pliego,
+                title="Pliego principal",
+                source_url=build_arce_document_url("pliego", nombre_pliego),
+                storage_path=f"arce_current_calls/{source_record_id}/pliego/{nombre_pliego}",
+            )
+        )
+
+    for container_tag, document_type in (("aclaraciones_lla", "aclaracion_llamado"), ("aclaraciones_adj", "aclaracion_adjudicacion")):
+        for aclaracion in compra.findall(f"./{container_tag}/aclaracion"):
+            file_name = aclaracion.attrib.get("nom_archivo")
+            if not file_name:
+                continue
+            candidates.append(
+                TenderDocumentCandidate(
+                    tender_external_id=tender_external_id,
+                    source_record_id=source_record_id,
+                    document_type=document_type,
+                    file_name=file_name,
+                    title=aclaracion.attrib.get("texto"),
+                    source_url=build_arce_document_url(document_type, file_name),
+                    storage_path=f"arce_current_calls/{source_record_id}/aclaraciones/{file_name}",
+                )
+            )
+
+    return candidates
+
+
+def guess_mime_type(file_name: str, reported_mime_type: str | None) -> str | None:
+    if reported_mime_type and reported_mime_type != "application/octet-stream":
+        return reported_mime_type
+    guessed, _ = mimetypes.guess_type(file_name)
+    return guessed
+
+
+def mb_from_bytes(total_bytes: int) -> float:
+    return float((Decimal(total_bytes) / Decimal(1024 * 1024)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+class FetchTenderDocumentsService:
+    def __init__(self, session_manager, downloader: DocumentDownloader | None = None) -> None:
+        self._session_manager = session_manager
+        self._downloader = downloader or HttpDocumentDownloader()
+
+    def run(self, limit: int | None = None) -> FetchTenderDocumentsResult:
+        with self._session_manager.session() as session:
+            source_system = self._ensure_source_system(session)
+            run = IngestionRun(
+                source_system_id=source_system.id,
+                status="running",
+                started_at=datetime.now(UTC),
+                metadata_json={"source_code": source_system.code},
+            )
+            session.add(run)
+            session.commit()
+
+            try:
+                tender_query = select(Tender).where(Tender.source_record_id.is_not(None)).order_by(Tender.published_at.desc(), Tender.created_at.desc())
+                if limit is not None:
+                    tender_query = tender_query.limit(limit)
+                tenders = session.scalars(tender_query).all()
+
+                documents_detected = 0
+                documents_written = 0
+                documents_failed = 0
+                documents_skipped = 0
+                documents_deduplicated = 0
+                bytes_downloaded = 0
+                failed_documents: list[dict[str, str]] = []
+
+                for tender_index, tender in enumerate(tenders, start=1):
+                    logger.info(
+                        "Processing tender %s/%s external_id=%s source_record_id=%s",
+                        tender_index,
+                        len(tenders),
+                        tender.external_id,
+                        tender.source_record_id,
+                    )
+                    raw_record = session.scalar(
+                        select(RawRecord)
+                        .where(RawRecord.external_id == tender.external_id, RawRecord.record_type == "tender")
+                        .order_by(RawRecord.created_at.desc())
+                    )
+                    if raw_record is None:
+                        logger.warning("Skipping tender external_id=%s because no raw record was found", tender.external_id)
+                        run.records_seen = tender_index
+                        session.commit()
+                        continue
+
+                    candidates = detect_arce_tender_documents(raw_record.payload_text, tender.external_id)
+                    documents_detected += len(candidates)
+                    if not candidates:
+                        logger.info("Tender external_id=%s has no document candidates", tender.external_id)
+
+                    for candidate_index, candidate in enumerate(candidates, start=1):
+                        run.metadata_json = self._build_run_metadata(
+                            run=run,
+                            documents_detected=documents_detected,
+                            documents_written=documents_written,
+                            documents_failed=documents_failed,
+                            documents_skipped=documents_skipped,
+                            documents_deduplicated=documents_deduplicated,
+                            bytes_downloaded=bytes_downloaded,
+                            failed_documents=failed_documents,
+                            current_tender_external_id=tender.external_id,
+                            current_document_url=candidate.source_url,
+                        )
+                        session.commit()
+                        logger.info(
+                            "Downloading document tender=%s document=%s/%s url=%s",
+                            tender.external_id,
+                            candidate_index,
+                            len(candidates),
+                            candidate.source_url,
+                        )
+                        try:
+                            downloaded = self._downloader.download(candidate.source_url)
+                        except Exception as exc:
+                            documents_failed += 1
+                            failure = {
+                                "tender_external_id": tender.external_id,
+                                "source_url": candidate.source_url,
+                                "error_type": type(exc).__name__,
+                                "error": str(exc),
+                            }
+                            failed_documents.append(failure)
+                            logger.warning(
+                                "Document download failed tender=%s url=%s error_type=%s error=%s",
+                                tender.external_id,
+                                candidate.source_url,
+                                type(exc).__name__,
+                                exc,
+                            )
+                            run.metadata_json = self._build_run_metadata(
+                                run=run,
+                                documents_detected=documents_detected,
+                                documents_written=documents_written,
+                                documents_failed=documents_failed,
+                                documents_skipped=documents_skipped,
+                                documents_deduplicated=documents_deduplicated,
+                                bytes_downloaded=bytes_downloaded,
+                                failed_documents=failed_documents,
+                                current_tender_external_id=tender.external_id,
+                                current_document_url=candidate.source_url,
+                            )
+                            session.commit()
+                            continue
+
+                        sha256 = hashlib.sha256(downloaded.body).hexdigest()
+                        bytes_downloaded += len(downloaded.body)
+                        existing_documents = session.scalars(
+                            select(Document)
+                            .where(Document.tender_id == tender.id, Document.source_url == candidate.source_url)
+                            .order_by(Document.downloaded_at.desc().nullslast(), Document.created_at.desc(), Document.id.desc())
+                        )
+                        document_list = list(existing_documents)
+                        document, duplicates_removed = self._select_canonical_document(document_list)
+                        if duplicates_removed:
+                            documents_deduplicated += duplicates_removed
+                            for duplicate in document_list:
+                                if document is not None and duplicate.id != document.id:
+                                    session.delete(duplicate)
+                            logger.warning(
+                                "Document duplicates detected tender=%s url=%s duplicates_removed=%s",
+                                tender.external_id,
+                                candidate.source_url,
+                                duplicates_removed,
+                            )
+                        mime_type = guess_mime_type(candidate.file_name, downloaded.mime_type)
+                        if document is None:
+                            document = Document(
+                                tender_id=tender.id,
+                                document_type=candidate.document_type,
+                                file_name=candidate.file_name,
+                                title=candidate.title,
+                                source_url=candidate.source_url,
+                                storage_path=candidate.storage_path,
+                                sha256=sha256,
+                            )
+                            session.add(document)
+                            document.mime_type = mime_type
+                            document.downloaded_at = downloaded.downloaded_at
+                            document.content_bytes = downloaded.body
+                            try:
+                                session.flush()
+                                documents_written += 1
+                                logger.info(
+                                    "Document downloaded tender=%s status=downloaded url=%s sha256=%s bytes=%s",
+                                    tender.external_id,
+                                    candidate.source_url,
+                                    sha256,
+                                    len(downloaded.body),
+                                )
+                            except IntegrityError:
+                                session.rollback()
+                                document = session.scalar(
+                                    select(Document)
+                                    .where(Document.tender_id == tender.id, Document.source_url == candidate.source_url)
+                                    .order_by(Document.downloaded_at.desc().nullslast(), Document.created_at.desc(), Document.id.desc())
+                                )
+                                if document is None:
+                                    raise
+                                logger.warning(
+                                    "Document insert raced with existing row tender=%s url=%s document_id=%s",
+                                    tender.external_id,
+                                    candidate.source_url,
+                                    document.id,
+                                )
+                                unchanged = (
+                                    document.document_type == candidate.document_type
+                                    and document.file_name == candidate.file_name
+                                    and document.title == candidate.title
+                                    and document.storage_path == candidate.storage_path
+                                    and document.sha256 == sha256
+                                    and document.mime_type == mime_type
+                                    and document.content_bytes == downloaded.body
+                                )
+                                if unchanged:
+                                    documents_skipped += 1
+                                    logger.info(
+                                        "Document downloaded tender=%s status=skipped url=%s reason=concurrent_duplicate",
+                                        tender.external_id,
+                                        candidate.source_url,
+                                    )
+                                else:
+                                    document.document_type = candidate.document_type
+                                    document.file_name = candidate.file_name
+                                    document.title = candidate.title
+                                    document.source_url = candidate.source_url
+                                    document.storage_path = candidate.storage_path
+                                    document.sha256 = sha256
+                                    document.mime_type = mime_type
+                                    document.downloaded_at = downloaded.downloaded_at
+                                    document.content_bytes = downloaded.body
+                                    documents_written += 1
+                                    logger.info(
+                                        "Document downloaded tender=%s status=updated url=%s reason=concurrent_duplicate sha256=%s bytes=%s",
+                                        tender.external_id,
+                                        candidate.source_url,
+                                        sha256,
+                                        len(downloaded.body),
+                                    )
+                        else:
+                            unchanged = (
+                                document.document_type == candidate.document_type
+                                and document.file_name == candidate.file_name
+                                and document.title == candidate.title
+                                and document.storage_path == candidate.storage_path
+                                and document.sha256 == sha256
+                                and document.mime_type == mime_type
+                                and document.content_bytes == downloaded.body
+                            )
+                            if unchanged:
+                                documents_skipped += 1
+                                logger.info(
+                                    "Document downloaded tender=%s status=skipped url=%s reason=unchanged",
+                                    tender.external_id,
+                                    candidate.source_url,
+                                )
+                            else:
+                                document.document_type = candidate.document_type
+                                document.file_name = candidate.file_name
+                                document.title = candidate.title
+                                document.source_url = candidate.source_url
+                                document.storage_path = candidate.storage_path
+                                document.sha256 = sha256
+                                document.mime_type = mime_type
+                                document.downloaded_at = downloaded.downloaded_at
+                                document.content_bytes = downloaded.body
+                                documents_written += 1
+                                logger.info(
+                                    "Document downloaded tender=%s status=updated url=%s sha256=%s bytes=%s",
+                                    tender.external_id,
+                                    candidate.source_url,
+                                    sha256,
+                                    len(downloaded.body),
+                                )
+
+                        if (documents_written + documents_failed + documents_skipped) % PROGRESS_LOG_EVERY_DOCUMENTS == 0:
+                            logger.info(
+                                "Document fetch progress tenders_seen=%s/%s documents_detected=%s documents_written=%s documents_skipped=%s documents_failed=%s documents_deduplicated=%s mb_downloaded=%s",
+                                tender_index,
+                                len(tenders),
+                                documents_detected,
+                                documents_written,
+                                documents_skipped,
+                                documents_failed,
+                                documents_deduplicated,
+                                mb_from_bytes(bytes_downloaded),
+                            )
+
+                        run.records_seen = tender_index
+                        run.records_written = documents_written
+                        run.metadata_json = self._build_run_metadata(
+                            run=run,
+                            documents_detected=documents_detected,
+                            documents_written=documents_written,
+                            documents_failed=documents_failed,
+                            documents_skipped=documents_skipped,
+                            documents_deduplicated=documents_deduplicated,
+                            bytes_downloaded=bytes_downloaded,
+                            failed_documents=failed_documents,
+                            current_tender_external_id=tender.external_id,
+                            current_document_url=candidate.source_url,
+                        )
+                        session.commit()
+
+                    run.records_seen = tender_index
+                    run.records_written = documents_written
+                    run.metadata_json = self._build_run_metadata(
+                        run=run,
+                        documents_detected=documents_detected,
+                        documents_written=documents_written,
+                        documents_failed=documents_failed,
+                        documents_skipped=documents_skipped,
+                        documents_deduplicated=documents_deduplicated,
+                        bytes_downloaded=bytes_downloaded,
+                        failed_documents=failed_documents,
+                        current_tender_external_id=tender.external_id,
+                        current_document_url=None,
+                    )
+                    session.commit()
+
+                    if tender_index % PROGRESS_LOG_EVERY_TENDERS == 0:
+                        logger.info(
+                            "Tender fetch progress tenders_seen=%s/%s documents_detected=%s documents_written=%s documents_skipped=%s documents_failed=%s documents_deduplicated=%s mb_downloaded=%s",
+                            tender_index,
+                            len(tenders),
+                            documents_detected,
+                            documents_written,
+                            documents_skipped,
+                            documents_failed,
+                            documents_deduplicated,
+                            mb_from_bytes(bytes_downloaded),
+                        )
+
+                run.status = "completed"
+                run.finished_at = datetime.now(UTC)
+                run.records_seen = len(tenders)
+                run.records_written = documents_written
+                run.metadata_json = self._build_run_metadata(
+                    run=run,
+                    documents_detected=documents_detected,
+                    documents_written=documents_written,
+                    documents_failed=documents_failed,
+                    documents_skipped=documents_skipped,
+                    documents_deduplicated=documents_deduplicated,
+                    bytes_downloaded=bytes_downloaded,
+                    failed_documents=failed_documents,
+                    current_tender_external_id=None,
+                    current_document_url=None,
+                )
+                session.commit()
+            except Exception as exc:
+                run.status = "failed"
+                run.finished_at = datetime.now(UTC)
+                run.error_summary = str(exc)
+                session.commit()
+                raise
+
+        return FetchTenderDocumentsResult(
+            ingestion_run_id=str(run.id),
+            tenders_seen=run.records_seen,
+            documents_detected=run.metadata_json.get("documents_detected", 0),
+            documents_written=run.records_written,
+        )
+
+    def _ensure_source_system(self, session) -> SourceSystem:
+        source_system = session.scalar(select(SourceSystem).where(SourceSystem.code == ARCE_DOCUMENT_FETCH_SOURCE_CODE))
+        if source_system is None:
+            source_system = SourceSystem(
+                code=ARCE_DOCUMENT_FETCH_SOURCE_CODE,
+                name=ARCE_DOCUMENT_FETCH_SOURCE_NAME,
+                base_url=ARCE_PLIEGOS_BASE_URL,
+                active=True,
+            )
+            session.add(source_system)
+            session.flush()
+        return source_system
+
+    def _build_run_metadata(
+        self,
+        run: IngestionRun,
+        documents_detected: int,
+        documents_written: int,
+        documents_failed: int,
+        documents_skipped: int,
+        documents_deduplicated: int,
+        bytes_downloaded: int,
+        failed_documents: list[dict[str, str]],
+        current_tender_external_id: str | None,
+        current_document_url: str | None,
+    ) -> dict:
+        return {
+            **run.metadata_json,
+            "documents_detected": documents_detected,
+            "documents_written": documents_written,
+            "documents_failed": documents_failed,
+            "documents_skipped": documents_skipped,
+            "documents_deduplicated": documents_deduplicated,
+            "bytes_downloaded": bytes_downloaded,
+            "mb_downloaded": mb_from_bytes(bytes_downloaded),
+            "failed_documents": failed_documents[-100:],
+            "current_tender_external_id": current_tender_external_id,
+            "current_document_url": current_document_url,
+        }
+
+    def _select_canonical_document(self, documents: list[Document]) -> tuple[Document | None, int]:
+        if not documents:
+            return None, 0
+
+        def document_rank(document: Document) -> tuple[int, int, int, int, datetime, datetime]:
+            return (
+                len(document.facts),
+                len(document.page_texts),
+                1 if document.text_extraction_status == "completed" else 0,
+                1 if document.content_bytes else 0,
+                document.downloaded_at or datetime.min.replace(tzinfo=UTC),
+                document.created_at or datetime.min.replace(tzinfo=UTC),
+            )
+
+        canonical = max(documents, key=document_rank)
+        duplicates = [document for document in documents if document.id != canonical.id]
+        for duplicate in duplicates:
+            if canonical.text_extraction_status != "completed" and duplicate.text_extraction_status == "completed":
+                canonical.text_extraction_status = duplicate.text_extraction_status
+                canonical.text_extracted_at = duplicate.text_extracted_at
+                canonical.text_extraction_error = duplicate.text_extraction_error
+            self._merge_document_children(canonical, duplicate)
+        return canonical, len(duplicates)
+
+    def _merge_document_children(self, canonical: Document, duplicate: Document) -> None:
+        existing_pages = {(page.page_number, page.text_content) for page in canonical.page_texts}
+        for page in list(duplicate.page_texts):
+            if (page.page_number, page.text_content) in existing_pages:
+                continue
+            page.document = canonical
+            existing_pages.add((page.page_number, page.text_content))
+
+        existing_facts = {
+            (fact.fact_name, fact.fact_value, fact.page_from, fact.page_to, fact.extractor_name)
+            for fact in canonical.facts
+        }
+        for fact in list(duplicate.facts):
+            fact_key = (fact.fact_name, fact.fact_value, fact.page_from, fact.page_to, fact.extractor_name)
+            if fact_key in existing_facts:
+                continue
+            fact.document = canonical
+            existing_facts.add(fact_key)

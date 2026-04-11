@@ -4,12 +4,1242 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Procurement Intelligence UY</title>
+    <style>
+      :root {
+        --bg: #f4f1e8;
+        --panel: #fffdf8;
+        --panel-alt: #f0ebe0;
+        --line: #d2c7b5;
+        --text: #1f2328;
+        --muted: #5f665f;
+        --accent: #0b6b61;
+        --accent-soft: #d6eee9;
+        --high: #a83f1f;
+        --high-soft: #f7ddd2;
+        --medium: #9b6b09;
+        --medium-soft: #f5e9c8;
+        --low: #2f6b2f;
+        --low-soft: #dcefdc;
+        --shadow: 0 18px 48px rgba(31, 35, 40, 0.08);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: Georgia, "Times New Roman", serif;
+        color: var(--text);
+        background:
+          radial-gradient(circle at top right, rgba(11, 107, 97, 0.12), transparent 28%),
+          linear-gradient(180deg, #f8f4ec 0%, var(--bg) 100%);
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      .layout {
+        display: grid;
+        grid-template-columns: 260px minmax(0, 1fr);
+        min-height: 100vh;
+      }
+
+      .sidebar {
+        padding: 28px 22px;
+        border-right: 1px solid var(--line);
+        background: rgba(255, 253, 248, 0.86);
+        backdrop-filter: blur(8px);
+      }
+
+      .brand {
+        margin-bottom: 28px;
+      }
+
+      .brand h1 {
+        margin: 0;
+        font-size: 1.35rem;
+        line-height: 1.1;
+      }
+
+      .brand p {
+        margin: 10px 0 0;
+        color: var(--muted);
+        font-size: 0.92rem;
+        line-height: 1.5;
+      }
+
+      .nav {
+        display: grid;
+        gap: 10px;
+      }
+
+      .nav a {
+        padding: 12px 14px;
+        border: 1px solid transparent;
+        border-radius: 14px;
+        font-size: 0.98rem;
+        color: var(--muted);
+      }
+
+      .nav a.active {
+        color: var(--text);
+        border-color: var(--line);
+        background: var(--panel-alt);
+      }
+
+      .content {
+        padding: 26px;
+      }
+
+      .hero {
+        display: flex;
+        justify-content: space-between;
+        gap: 20px;
+        align-items: end;
+        margin-bottom: 24px;
+      }
+
+      .hero h2 {
+        margin: 0;
+        font-size: 2rem;
+        line-height: 1.05;
+      }
+
+      .hero p {
+        margin: 10px 0 0;
+        color: var(--muted);
+        max-width: 780px;
+      }
+
+      .status {
+        font-size: 0.92rem;
+        color: var(--muted);
+      }
+
+      .grid {
+        display: grid;
+        gap: 18px;
+      }
+
+      .grid.two {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .grid.three {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 22px;
+        box-shadow: var(--shadow);
+        padding: 18px 20px;
+      }
+
+      .panel h3,
+      .panel h4 {
+        margin: 0 0 14px;
+        font-size: 1rem;
+      }
+
+      .stats {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 14px;
+        margin-bottom: 18px;
+      }
+
+      .stat {
+        background: rgba(240, 235, 224, 0.65);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 14px;
+      }
+
+      .stat-label {
+        display: block;
+        color: var(--muted);
+        font-size: 0.8rem;
+        margin-bottom: 8px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+
+      .stat-value {
+        font-size: 1.5rem;
+      }
+
+      .list {
+        display: grid;
+        gap: 12px;
+      }
+
+      .row-card {
+        display: grid;
+        gap: 10px;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 15px;
+        background: rgba(255, 253, 248, 0.72);
+      }
+
+      .row-card.compact {
+        gap: 8px;
+      }
+
+      .row-head {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        align-items: start;
+      }
+
+      .row-title {
+        font-size: 1.05rem;
+        margin: 0;
+      }
+
+      .meta,
+      .submeta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        color: var(--muted);
+        font-size: 0.92rem;
+      }
+
+      .submeta {
+        font-size: 0.84rem;
+      }
+
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        border-radius: 999px;
+        padding: 6px 10px;
+        font-size: 0.82rem;
+        border: 1px solid var(--line);
+        background: var(--panel-alt);
+      }
+
+      .chip.high,
+      .severity.high,
+      .bucket.high,
+      .deadline.high {
+        background: var(--high-soft);
+        color: var(--high);
+        border-color: rgba(168, 63, 31, 0.2);
+      }
+
+      .chip.medium,
+      .severity.medium,
+      .bucket.medium,
+      .deadline.medium {
+        background: var(--medium-soft);
+        color: var(--medium);
+        border-color: rgba(155, 107, 9, 0.2);
+      }
+
+      .chip.low,
+      .severity.low,
+      .bucket.low,
+      .deadline.low {
+        background: var(--low-soft);
+        color: var(--low);
+        border-color: rgba(47, 107, 47, 0.2);
+      }
+
+      .score-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+      }
+
+      .score-box,
+      .deadline-box,
+      .fact-highlight {
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 14px;
+        background: rgba(240, 235, 224, 0.55);
+      }
+
+      .score-box strong,
+      .deadline-box strong,
+      .fact-highlight strong {
+        display: block;
+        font-size: 1.4rem;
+        margin-top: 8px;
+      }
+
+      .score-box small,
+      .deadline-box small,
+      .fact-highlight small {
+        color: var(--muted);
+      }
+
+      .reason-list,
+      .kv-list {
+        display: grid;
+        gap: 10px;
+      }
+
+      .reason-item,
+      .kv-item {
+        border-bottom: 1px dashed var(--line);
+        padding-bottom: 10px;
+      }
+
+      .reason-item:last-child,
+      .kv-item:last-child {
+        border-bottom: none;
+        padding-bottom: 0;
+      }
+
+      .muted {
+        color: var(--muted);
+      }
+
+      .toolbar {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 10px;
+        margin-bottom: 18px;
+      }
+
+      .toolbar .wide {
+        grid-column: span 2;
+      }
+
+      input[type="search"],
+      select,
+      button {
+        font: inherit;
+        border-radius: 12px;
+        border: 1px solid var(--line);
+        padding: 10px 12px;
+        background: var(--panel);
+        color: var(--text);
+      }
+
+      button {
+        cursor: pointer;
+      }
+
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: white;
+      }
+
+      .button-link {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 42px;
+      }
+
+      .actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .empty,
+      .error,
+      .loading {
+        padding: 26px;
+        border: 1px dashed var(--line);
+        border-radius: 18px;
+        color: var(--muted);
+        background: rgba(255, 253, 248, 0.5);
+      }
+
+      .error {
+        color: var(--high);
+      }
+
+      @media (max-width: 1100px) {
+        .layout {
+          grid-template-columns: 1fr;
+        }
+
+        .sidebar {
+          border-right: none;
+          border-bottom: 1px solid var(--line);
+        }
+
+        .stats,
+        .grid.two,
+        .grid.three,
+        .score-grid,
+        .toolbar {
+          grid-template-columns: 1fr;
+        }
+
+        .toolbar .wide {
+          grid-column: span 1;
+        }
+      }
+    </style>
   </head>
   <body>
-    <main>
-      <h1>Procurement Intelligence UY</h1>
-      <p>Placeholder del frontend para el siguiente milestone.</p>
-    </main>
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="brand">
+          <h1>Procurement Intelligence UY</h1>
+          <p>Inbox operativo para tenders, facts, score, alerts y workflow tasks.</p>
+        </div>
+        <nav class="nav">
+          <a href="#/inbox" data-nav="inbox">Inbox</a>
+          <a href="#/alerts" data-nav="alerts">Alerts</a>
+          <a href="#/tasks" data-nav="tasks">Tasks</a>
+          <a href="#/ops" data-nav="ops">Ops</a>
+        </nav>
+      </aside>
+      <main class="content">
+        <section class="hero">
+          <div>
+            <h2 id="page-title">Inbox</h2>
+            <p id="page-subtitle">Cargando capa operativa...</p>
+          </div>
+          <div class="status" id="api-status">API status: pendiente</div>
+        </section>
+        <section id="app"></section>
+      </main>
+    </div>
+    <script>
+      const state = {
+        tenders: [],
+        alerts: [],
+        tasks: [],
+        tenderScores: new Map(),
+        detailCache: new Map(),
+        opsSummary: null,
+        bootstrapLoaded: false,
+        filters: {
+          search: "",
+          scoreBucket: "all",
+          alertSeverity: "all",
+          taskStatus: "all",
+          orderBy: "closing_at_asc",
+          alertsSeverity: "all",
+          alertsSearch: "",
+          tasksStatus: "all",
+          tasksSearch: "",
+        },
+      };
+
+      const appEl = document.getElementById("app");
+      const titleEl = document.getElementById("page-title");
+      const subtitleEl = document.getElementById("page-subtitle");
+      const apiStatusEl = document.getElementById("api-status");
+      const keyFactNames = [
+        "nro_licitacion",
+        "organismo",
+        "opening_at",
+        "closing_at",
+        "fecha_limite_consultas",
+        "procurement_method",
+        "criterio_precio",
+        "criterio_tecnico",
+        "criterio_antecedentes",
+        "criterio_plazo",
+        "garantia_mantenimiento_oferta",
+        "garantia_cumplimiento",
+        "multa_diaria_pct",
+        "plazo_entrega",
+        "vigencia_contrato",
+      ];
+
+      function escapeHtml(value) {
+        return String(value ?? "")
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;")
+          .replaceAll("'", "&#39;");
+      }
+
+      function formatDate(value) {
+        if (!value) return "Sin dato";
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? value : date.toLocaleString("es-UY");
+      }
+
+      function formatNumber(value) {
+        return new Intl.NumberFormat("es-UY").format(Number(value || 0));
+      }
+
+      function formatMb(value) {
+        return `${Number(value || 0).toFixed(2)} MB`;
+      }
+
+      function formatFactValue(fact) {
+        if (!fact) return "Sin dato";
+        if (fact.fact_value_text) return fact.fact_value_text;
+        if (fact.fact_value_num !== null && fact.fact_value_num !== undefined && fact.unit) {
+          return `${fact.fact_value_num} ${fact.unit}`;
+        }
+        return fact.fact_value || "Sin dato";
+      }
+
+      function severityRank(value) {
+        if (value === "high") return 3;
+        if (value === "medium") return 2;
+        if (value === "low") return 1;
+        return 0;
+      }
+
+      function severityChip(value, label = null) {
+        const normalized = (value || "low").toLowerCase();
+        return `<span class="chip ${escapeHtml(normalized)}">${escapeHtml(label || normalized)}</span>`;
+      }
+
+      function navState(route) {
+        document.querySelectorAll("[data-nav]").forEach((link) => {
+          link.classList.toggle("active", link.dataset.nav === route);
+        });
+      }
+
+      async function apiFetch(path, options = {}) {
+        const response = await fetch(path, {
+          headers: { "Content-Type": "application/json" },
+          ...options,
+        });
+        if (!response.ok) {
+          let detail = `${response.status} ${response.statusText}`;
+          try {
+            const body = await response.json();
+            detail = body?.detail?.detail || JSON.stringify(body);
+          } catch (error) {}
+          throw new Error(detail);
+        }
+        if (response.status === 204) return null;
+        return response.json();
+      }
+
+      function getRoute() {
+        const hash = window.location.hash || "#/inbox";
+        const [, route, id] = hash.match(/^#\/([^/]+)(?:\/(.+))?$/) || [];
+        return { route: route || "inbox", id };
+      }
+
+      function renderLoading(message = "Cargando...") {
+        appEl.innerHTML = `<div class="loading">${escapeHtml(message)}</div>`;
+      }
+
+      function renderError(error, retryLabel = "Reintentar") {
+        appEl.innerHTML = `
+          <div class="error">
+            <div>No se pudo cargar la UI: ${escapeHtml(error.message || error)}</div>
+            <div class="actions" style="margin-top: 14px;">
+              <button class="primary" data-action="retry-route">${escapeHtml(retryLabel)}</button>
+            </div>
+          </div>
+        `;
+        bindCommonButtons();
+      }
+
+      function parseDeadline(value) {
+        if (!value) return null;
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? null : date;
+      }
+
+      function deadlineStatus(value) {
+        const date = parseDeadline(value);
+        if (!date) return { bucket: "low", label: "Sin dato", sortValue: Number.MAX_SAFE_INTEGER };
+        const diffHours = (date.getTime() - Date.now()) / 3600000;
+        if (diffHours <= 0) return { bucket: "high", label: "Vencido", sortValue: diffHours };
+        if (diffHours <= 48) return { bucket: "high", label: "Proximo", sortValue: diffHours };
+        if (diffHours <= 120) return { bucket: "medium", label: "Esta semana", sortValue: diffHours };
+        return { bucket: "low", label: "Lejano", sortValue: diffHours };
+      }
+
+      function scoreForTender(tenderId) {
+        return state.tenderScores.get(tenderId) || null;
+      }
+
+      function alertsForTender(tenderId) {
+        return state.alerts.filter((item) => item.tender_id === tenderId);
+      }
+
+      function tasksForTender(tenderId) {
+        return state.tasks.filter((item) => item.tender_id === tenderId);
+      }
+
+      function detailForTender(tenderId) {
+        return state.detailCache.get(tenderId) || { documents: [], facts: [] };
+      }
+
+      function worstAlertSeverity(tenderId) {
+        return alertsForTender(tenderId)
+          .map((item) => item.severity)
+          .sort((left, right) => severityRank(right) - severityRank(left))[0] || null;
+      }
+
+      function factMap(facts) {
+        const map = new Map();
+        [...facts]
+          .sort((left, right) => left.page_from - right.page_from || left.fact_name.localeCompare(right.fact_name))
+          .forEach((fact) => {
+            if (!map.has(fact.fact_name)) map.set(fact.fact_name, fact);
+          });
+        return map;
+      }
+
+      function consultasDeadline(tenderId) {
+        return factMap(detailForTender(tenderId).facts).get("fecha_limite_consultas")?.fact_value || null;
+      }
+
+      async function loadBootstrapData(force = false) {
+        if (state.bootstrapLoaded && !force) return;
+        const [tendersResponse, alertsResponse, tasksResponse] = await Promise.all([
+          apiFetch("/api/v1/tenders?limit=50"),
+          apiFetch("/api/v1/alerts?limit=200"),
+          apiFetch("/api/v1/tasks?limit=200"),
+        ]);
+        state.tenders = tendersResponse.items || [];
+        state.alerts = alertsResponse.items || [];
+        state.tasks = tasksResponse.items || [];
+        state.tenderScores = new Map();
+        state.detailCache = new Map();
+        await Promise.all(
+          state.tenders.map(async (tender) => {
+            const [score, documents, facts] = await Promise.all([
+              apiFetch(`/api/v1/tenders/${tender.id}/score`).catch(() => null),
+              apiFetch(`/api/v1/tenders/${tender.id}/documents`).catch(() => ({ items: [] })),
+              apiFetch(`/api/v1/tenders/${tender.id}/facts`).catch(() => ({ items: [] })),
+            ]);
+            state.tenderScores.set(tender.id, score);
+            state.detailCache.set(tender.id, {
+              documents: documents.items || [],
+              facts: facts.items || [],
+            });
+          })
+        );
+        state.bootstrapLoaded = true;
+      }
+
+      async function loadOperationsSummary(force = false) {
+        if (state.opsSummary && !force) return;
+        state.opsSummary = await apiFetch("/api/v1/admin/operations/summary");
+      }
+      function buildInboxStats(items) {
+        const scored = items.filter((tender) => scoreForTender(tender.id)).length;
+        const nearDeadlines = items.filter((tender) => deadlineStatus(tender.closing_at).bucket === "high").length;
+        const openTasks = state.tasks.filter((task) => task.status === "open" || task.status === "in_progress").length;
+        return `
+          <div class="stats">
+            <div class="stat"><span class="stat-label">Tenders</span><span class="stat-value">${items.length}</span></div>
+            <div class="stat"><span class="stat-label">Con score</span><span class="stat-value">${scored}</span></div>
+            <div class="stat"><span class="stat-label">Cierres proximos</span><span class="stat-value">${nearDeadlines}</span></div>
+            <div class="stat"><span class="stat-label">Tasks abiertas</span><span class="stat-value">${openTasks}</span></div>
+          </div>
+        `;
+      }
+
+      function renderInbox() {
+        navState("inbox");
+        titleEl.textContent = "Inbox de oportunidades";
+        subtitleEl.textContent = "Filtros y orden minimos para priorizar score, alerts, tasks y deadlines.";
+        const search = state.filters.search.trim().toLowerCase();
+        const items = state.tenders
+          .filter((tender) => {
+            if (search) {
+              const haystack = `${tender.title} ${tender.external_id} ${tender.procurement_method || ""}`.toLowerCase();
+              if (!haystack.includes(search)) return false;
+            }
+            if (state.filters.scoreBucket !== "all") {
+              const score = scoreForTender(tender.id);
+              if (!score || (score.opportunity_bucket !== state.filters.scoreBucket && score.risk_bucket !== state.filters.scoreBucket)) return false;
+            }
+            if (state.filters.alertSeverity !== "all" && worstAlertSeverity(tender.id) !== state.filters.alertSeverity) return false;
+            if (state.filters.taskStatus !== "all" && !tasksForTender(tender.id).some((task) => task.status === state.filters.taskStatus)) return false;
+            return true;
+          })
+          .sort((left, right) => {
+            if (state.filters.orderBy === "opportunity_desc") return (scoreForTender(right.id)?.opportunity_score || -1) - (scoreForTender(left.id)?.opportunity_score || -1);
+            if (state.filters.orderBy === "risk_desc") return (scoreForTender(right.id)?.risk_score || -1) - (scoreForTender(left.id)?.risk_score || -1);
+            if (state.filters.orderBy === "consultas_asc") return deadlineStatus(consultasDeadline(left.id)).sortValue - deadlineStatus(consultasDeadline(right.id)).sortValue;
+            return deadlineStatus(left.closing_at).sortValue - deadlineStatus(right.closing_at).sortValue;
+          });
+        const cards = items.map((tender) => {
+          const score = scoreForTender(tender.id);
+          const closing = deadlineStatus(tender.closing_at);
+          const consultas = deadlineStatus(consultasDeadline(tender.id));
+          const details = detailForTender(tender.id);
+          return `
+            <a class="row-card" href="#/tender/${escapeHtml(tender.id)}">
+              <div class="row-head">
+                <div>
+                  <h3 class="row-title">${escapeHtml(tender.title)}</h3>
+                  <div class="meta">
+                    <span>${escapeHtml(tender.external_id)}</span>
+                    <span>${escapeHtml(tender.procurement_method || "Sin metodo")}</span>
+                    <span>Status: ${escapeHtml(tender.status)}</span>
+                  </div>
+                </div>
+                <div class="chips">
+                  ${score ? `<span class="chip ${escapeHtml(score.opportunity_bucket)}">Opp ${escapeHtml(score.opportunity_bucket)} ${escapeHtml(score.opportunity_score)}</span>` : `<span class="chip">Sin score</span>`}
+                  ${score ? `<span class="chip ${escapeHtml(score.risk_bucket)}">Risk ${escapeHtml(score.risk_bucket)} ${escapeHtml(score.risk_score)}</span>` : ""}
+                  ${worstAlertSeverity(tender.id) ? severityChip(worstAlertSeverity(tender.id), `Alert ${worstAlertSeverity(tender.id)}`) : ""}
+                </div>
+              </div>
+              <div class="meta">
+                <span class="chip ${escapeHtml(closing.bucket)}">Cierre ${escapeHtml(closing.label)}</span>
+                <span>${escapeHtml(formatDate(tender.closing_at))}</span>
+                <span class="chip ${escapeHtml(consultas.bucket)}">Consultas ${escapeHtml(consultas.label)}</span>
+              </div>
+              <div class="submeta">
+                <span>Alerts: ${alertsForTender(tender.id).length}</span>
+                <span>Tasks: ${tasksForTender(tender.id).length}</span>
+                <span>Docs: ${details.documents.length}</span>
+                <span>Facts: ${details.facts.length}</span>
+              </div>
+            </a>
+          `;
+        }).join("");
+        appEl.innerHTML = `
+          ${buildInboxStats(items)}
+          <div class="panel">
+            <div class="toolbar">
+              <input class="wide" type="search" id="inbox-search" placeholder="Buscar por titulo, id o metodo" value="${escapeHtml(state.filters.search)}" />
+              <select id="inbox-score-bucket">
+                <option value="all">Score bucket: todos</option>
+                <option value="high" ${state.filters.scoreBucket === "high" ? "selected" : ""}>Score bucket: high</option>
+                <option value="medium" ${state.filters.scoreBucket === "medium" ? "selected" : ""}>Score bucket: medium</option>
+                <option value="low" ${state.filters.scoreBucket === "low" ? "selected" : ""}>Score bucket: low</option>
+              </select>
+              <select id="inbox-alert-severity">
+                <option value="all">Alert severity: todas</option>
+                <option value="high" ${state.filters.alertSeverity === "high" ? "selected" : ""}>Alert severity: high</option>
+                <option value="medium" ${state.filters.alertSeverity === "medium" ? "selected" : ""}>Alert severity: medium</option>
+                <option value="low" ${state.filters.alertSeverity === "low" ? "selected" : ""}>Alert severity: low</option>
+              </select>
+              <select id="inbox-task-status">
+                <option value="all">Task status: todos</option>
+                <option value="open" ${state.filters.taskStatus === "open" ? "selected" : ""}>Task status: open</option>
+                <option value="in_progress" ${state.filters.taskStatus === "in_progress" ? "selected" : ""}>Task status: in_progress</option>
+                <option value="done" ${state.filters.taskStatus === "done" ? "selected" : ""}>Task status: done</option>
+                <option value="dismissed" ${state.filters.taskStatus === "dismissed" ? "selected" : ""}>Task status: dismissed</option>
+              </select>
+              <select id="inbox-order-by">
+                <option value="closing_at_asc" ${state.filters.orderBy === "closing_at_asc" ? "selected" : ""}>Ordenar por cierre</option>
+                <option value="consultas_asc" ${state.filters.orderBy === "consultas_asc" ? "selected" : ""}>Ordenar por consultas</option>
+                <option value="opportunity_desc" ${state.filters.orderBy === "opportunity_desc" ? "selected" : ""}>Ordenar por opportunity score</option>
+                <option value="risk_desc" ${state.filters.orderBy === "risk_desc" ? "selected" : ""}>Ordenar por risk score</option>
+              </select>
+            </div>
+            ${cards ? `<div class="list">${cards}</div>` : `<div class="empty">No hay tenders para los filtros activos. <button data-action="reset-inbox-filters">Limpiar filtros</button></div>`}
+          </div>
+        `;
+        bindInboxControls();
+        bindCommonButtons();
+      }
+
+      function renderFactHighlights(facts) {
+        const factsByName = factMap(facts);
+        const names = [
+          ["garantia_mantenimiento_oferta", "Garantia oferta"],
+          ["garantia_cumplimiento", "Garantia cumplimiento"],
+          ["multa_diaria_pct", "Multa diaria"],
+          ["plazo_entrega", "Plazo entrega"],
+          ["vigencia_contrato", "Vigencia contrato"],
+          ["criterio_precio", "Criterio precio"],
+          ["criterio_tecnico", "Criterio tecnico"],
+          ["criterio_antecedentes", "Criterio antecedentes"],
+          ["criterio_plazo", "Criterio plazo"],
+        ];
+        const blocks = names.map(([factName, label]) => {
+          const fact = factsByName.get(factName);
+          return fact ? `<div class="fact-highlight"><small>${escapeHtml(label)}</small><strong>${escapeHtml(formatFactValue(fact))}</strong><small>Pagina ${escapeHtml(fact.page_from)}</small></div>` : "";
+        }).filter(Boolean).join("");
+        return blocks || `<div class="empty">No hay facts operativos destacados para este tender.</div>`;
+      }
+
+      function renderFactsList(facts) {
+        const ordered = [...facts].sort((left, right) => {
+          const leftRank = keyFactNames.indexOf(left.fact_name);
+          const rightRank = keyFactNames.indexOf(right.fact_name);
+          return (leftRank === -1 ? 999 : leftRank) - (rightRank === -1 ? 999 : rightRank) || left.page_from - right.page_from;
+        });
+        return ordered.length ? ordered.map((fact) => `
+          <div class="row-card compact">
+            <div class="row-head">
+              <strong>${escapeHtml(fact.fact_name)}</strong>
+              <span class="chip">${escapeHtml(fact.confidence)}</span>
+            </div>
+            <div>${escapeHtml(formatFactValue(fact))}</div>
+            <div class="submeta">
+              <span>Pagina ${escapeHtml(fact.page_from)}</span>
+              <span>${escapeHtml(fact.unit || "sin unidad")}</span>
+            </div>
+            <div class="muted">${escapeHtml(fact.source_snippet)}</div>
+          </div>
+        `).join("") : `<div class="empty">Sin facts.</div>`;
+      }
+
+      function renderScoreSection(score) {
+        if (!score) return `<div class="panel"><h3>Score</h3><div class="empty">Este tender todavia no tiene score persistido.</div></div>`;
+        const reasons = [...(score.reasons || [])].sort((left, right) => Math.abs(right.points) - Math.abs(left.points));
+        return `
+          <div class="panel">
+            <h3>Score y razones</h3>
+            <div class="score-grid">
+              <div class="score-box">
+                <small>Opportunity</small>
+                <strong>${escapeHtml(score.opportunity_score)}</strong>
+                ${severityChip(score.opportunity_bucket, `Bucket ${score.opportunity_bucket}`)}
+              </div>
+              <div class="score-box">
+                <small>Risk</small>
+                <strong>${escapeHtml(score.risk_score)}</strong>
+                ${severityChip(score.risk_bucket, `Bucket ${score.risk_bucket}`)}
+              </div>
+            </div>
+            <div class="reason-list" style="margin-top: 16px;">
+              ${reasons.length ? reasons.map((reason) => `
+                <div class="reason-item">
+                  <div class="row-head">
+                    <strong>${escapeHtml(reason.signal)}</strong>
+                    <span class="chip">${escapeHtml(reason.points)} pts</span>
+                  </div>
+                  <div class="meta">
+                    <span>${escapeHtml(reason.kind)}</span>
+                    <span>${escapeHtml(reason.effect)}</span>
+                  </div>
+                  <div>${escapeHtml(reason.detail)}</div>
+                </div>
+              `).join("") : `<div class="empty">Sin razones persistidas.</div>`}
+            </div>
+          </div>
+        `;
+      }
+      async function renderTenderDetail(tenderId) {
+        navState("inbox");
+        titleEl.textContent = "Detalle de tender";
+        subtitleEl.textContent = "Deadlines, facts operativos, score explicable, alerts y tasks en una sola vista.";
+        const tender = state.tenders.find((item) => item.id === tenderId);
+        if (!tender) {
+          appEl.innerHTML = `<div class="empty">No se encontro el tender solicitado. <div class="actions" style="margin-top: 14px;"><a class="button-link primary" href="#/inbox">Volver al inbox</a></div></div>`;
+          return;
+        }
+        renderLoading("Cargando detalle del tender...");
+        const detail = detailForTender(tender.id);
+        const facts = detail.facts;
+        const documents = detail.documents;
+        const factsByName = factMap(facts);
+        const closing = deadlineStatus(tender.closing_at);
+        const consultas = factsByName.get("fecha_limite_consultas");
+        const consultasStatus = deadlineStatus(consultas?.fact_value);
+        const opening = factsByName.get("opening_at");
+        appEl.innerHTML = `
+          <div class="grid">
+            <div class="panel">
+              <div class="row-head">
+                <div>
+                  <h3>${escapeHtml(tender.title)}</h3>
+                  <div class="meta">
+                    <span>${escapeHtml(tender.external_id)}</span>
+                    <span>${escapeHtml(tender.procurement_method || "Sin metodo")}</span>
+                    <span>Status: ${escapeHtml(tender.status)}</span>
+                  </div>
+                </div>
+                <a class="button-link" href="#/inbox">Volver al inbox</a>
+              </div>
+            </div>
+            <div class="panel">
+              <h3>Deadlines destacados</h3>
+              <div class="grid three">
+                <div class="deadline-box deadline ${escapeHtml(closing.bucket)}"><small>Cierre</small><strong>${escapeHtml(formatDate(tender.closing_at))}</strong>${severityChip(closing.bucket, closing.label)}</div>
+                <div class="deadline-box deadline ${escapeHtml(consultasStatus.bucket)}"><small>Fecha limite consultas</small><strong>${escapeHtml(consultas ? formatFactValue(consultas) : "Sin dato")}</strong>${consultas ? severityChip(consultasStatus.bucket, consultasStatus.label) : `<span class="chip">Sin dato</span>`}</div>
+                <div class="deadline-box"><small>Apertura</small><strong>${escapeHtml(opening ? formatFactValue(opening) : "Sin dato")}</strong><span class="chip">Timeline</span></div>
+              </div>
+            </div>
+            <div class="panel">
+              <h3>Revision operativa</h3>
+              <div class="grid three">${renderFactHighlights(facts)}</div>
+            </div>
+            ${renderScoreSection(scoreForTender(tender.id))}
+            <div class="grid two">
+              <div class="panel">
+                <h3>Documents</h3>
+                <div class="list">${documents.length ? documents.map((doc) => `
+                  <div class="row-card compact">
+                    <div class="row-head">
+                      <strong>${escapeHtml(doc.file_name)}</strong>
+                      <span class="chip">${escapeHtml(doc.document_type)}</span>
+                    </div>
+                    <div class="submeta">
+                      <span>${escapeHtml(doc.mime_type || "Sin MIME")}</span>
+                      <span>${escapeHtml(formatDate(doc.downloaded_at))}</span>
+                    </div>
+                    <div class="muted">${escapeHtml(doc.source_url)}</div>
+                  </div>
+                `).join("") : `<div class="empty">Sin documentos asociados.</div>`}</div>
+              </div>
+              <div class="panel">
+                <h3>Facts</h3>
+                <div class="list">${renderFactsList(facts)}</div>
+              </div>
+            </div>
+            <div class="grid two">
+              <div class="panel">
+                <h3>Alerts</h3>
+                <div class="list">${alertsForTender(tender.id).length ? alertsForTender(tender.id).map((alert) => `
+                  <div class="row-card compact">
+                    <div class="row-head">
+                      <strong>${escapeHtml(alert.alert_type)}</strong>
+                      ${severityChip(alert.severity)}
+                    </div>
+                    <div>${escapeHtml(alert.message)}</div>
+                    <div class="submeta"><span>${escapeHtml(formatDate(alert.triggered_at))}</span></div>
+                  </div>
+                `).join("") : `<div class="empty">Sin alerts.</div>`}</div>
+              </div>
+              <div class="panel">
+                <h3>Tasks</h3>
+                <div class="list">${tasksForTender(tender.id).length ? tasksForTender(tender.id).map((task) => taskCard(task)).join("") : `<div class="empty">Sin tasks.</div>`}</div>
+              </div>
+            </div>
+          </div>
+        `;
+        bindTaskButtons();
+      }
+
+      function taskCard(task) {
+        const tender = state.tenders.find((item) => item.id === task.tender_id);
+        const actions = task.status === "done" || task.status === "dismissed" ? "" : `
+          <div class="actions">
+            <button data-task-id="${escapeHtml(task.id)}" data-status="in_progress">Marcar in_progress</button>
+            <button class="primary" data-task-id="${escapeHtml(task.id)}" data-status="done">Marcar done</button>
+            <button data-task-id="${escapeHtml(task.id)}" data-status="dismissed">Dismiss</button>
+          </div>
+        `;
+        return `
+          <div class="row-card">
+            <div class="row-head">
+              <div>
+                <strong>${escapeHtml(task.title)}</strong>
+                <div class="submeta">
+                  <span>${escapeHtml(task.task_type)}</span>
+                  <span>${escapeHtml(formatDate(task.updated_at))}</span>
+                </div>
+              </div>
+              <span class="chip">${escapeHtml(task.status)}</span>
+            </div>
+            <div class="meta">${tender ? `<a href="#/tender/${escapeHtml(tender.id)}">${escapeHtml(tender.title)}</a>` : `Tender ${escapeHtml(task.tender_id)}`}</div>
+            ${actions}
+          </div>
+        `;
+      }
+
+      function renderAlertsView() {
+        navState("alerts");
+        titleEl.textContent = "Alerts";
+        subtitleEl.textContent = "Filtro minimo por severidad y salto rapido al tender relacionado.";
+        const search = state.filters.alertsSearch.trim().toLowerCase();
+        const items = state.alerts.filter((alert) => {
+          if (state.filters.alertsSeverity !== "all" && alert.severity !== state.filters.alertsSeverity) return false;
+          if (!search) return true;
+          const tender = state.tenders.find((item) => item.id === alert.tender_id);
+          return `${alert.alert_type} ${alert.message} ${tender?.title || ""}`.toLowerCase().includes(search);
+        });
+        appEl.innerHTML = `
+          <div class="panel">
+            <div class="toolbar">
+              <input class="wide" type="search" id="alerts-search" placeholder="Buscar alert, mensaje o tender" value="${escapeHtml(state.filters.alertsSearch)}" />
+              <select id="alerts-severity">
+                <option value="all">Severity: todas</option>
+                <option value="high" ${state.filters.alertsSeverity === "high" ? "selected" : ""}>Severity: high</option>
+                <option value="medium" ${state.filters.alertsSeverity === "medium" ? "selected" : ""}>Severity: medium</option>
+                <option value="low" ${state.filters.alertsSeverity === "low" ? "selected" : ""}>Severity: low</option>
+              </select>
+            </div>
+            <div class="list">${items.length ? items.map((alert) => {
+              const tender = state.tenders.find((item) => item.id === alert.tender_id);
+              return `
+                <div class="row-card">
+                  <div class="row-head">
+                    <div>
+                      <strong>${escapeHtml(alert.alert_type)}</strong>
+                      <div class="submeta">
+                        <span>${escapeHtml(formatDate(alert.triggered_at))}</span>
+                        <span>${escapeHtml(formatDate(alert.updated_at))}</span>
+                      </div>
+                    </div>
+                    ${severityChip(alert.severity)}
+                  </div>
+                  <div>${escapeHtml(alert.message)}</div>
+                  <div class="meta">${tender ? `<a href="#/tender/${escapeHtml(tender.id)}">${escapeHtml(tender.title)}</a>` : `Tender ${escapeHtml(alert.tender_id)}`}</div>
+                </div>
+              `;
+            }).join("") : `<div class="empty">No hay alerts para los filtros activos.</div>`}</div>
+          </div>
+        `;
+        bindAlertsControls();
+      }
+      function renderTasksView() {
+        navState("tasks");
+        titleEl.textContent = "Tasks";
+        subtitleEl.textContent = "Workflow minimo con filtro de estado y cambio rapido de status.";
+        const search = state.filters.tasksSearch.trim().toLowerCase();
+        const items = state.tasks.filter((task) => {
+          if (state.filters.tasksStatus !== "all" && task.status !== state.filters.tasksStatus) return false;
+          if (!search) return true;
+          const tender = state.tenders.find((item) => item.id === task.tender_id);
+          return `${task.title} ${task.task_type} ${tender?.title || ""}`.toLowerCase().includes(search);
+        });
+        appEl.innerHTML = `
+          <div class="panel">
+            <div class="toolbar">
+              <input class="wide" type="search" id="tasks-search" placeholder="Buscar task o tender" value="${escapeHtml(state.filters.tasksSearch)}" />
+              <select id="tasks-status-filter">
+                <option value="all">Status: todos</option>
+                <option value="open" ${state.filters.tasksStatus === "open" ? "selected" : ""}>Status: open</option>
+                <option value="in_progress" ${state.filters.tasksStatus === "in_progress" ? "selected" : ""}>Status: in_progress</option>
+                <option value="done" ${state.filters.tasksStatus === "done" ? "selected" : ""}>Status: done</option>
+                <option value="dismissed" ${state.filters.tasksStatus === "dismissed" ? "selected" : ""}>Status: dismissed</option>
+              </select>
+            </div>
+            <div class="list">${items.length ? items.map((task) => taskCard(task)).join("") : `<div class="empty">No hay tasks para los filtros activos.</div>`}</div>
+          </div>
+        `;
+        bindTasksControls();
+        bindTaskButtons();
+      }
+
+      function renderOpsView() {
+        navState("ops");
+        titleEl.textContent = "Ops";
+        subtitleEl.textContent = "Visibilidad minima del pipeline, documentos y runs recientes sobre PostgreSQL.";
+        const summary = state.opsSummary;
+        const fetchRun = summary.recent_runs.find((run) => run.job_code === "arce_tender_documents");
+        const textRun = summary.recent_runs.find((run) => run.job_code === "document_text_extraction");
+        const factsRun = summary.recent_runs.find((run) => run.run_type === "extraction");
+        appEl.innerHTML = `
+          <div class="grid">
+            <div class="panel">
+              <h3>Pipeline</h3>
+              <div class="stats">
+                <div class="stat"><span class="stat-label">Tenders</span><span class="stat-value">${formatNumber(summary.pipeline.tenders_total)}</span></div>
+                <div class="stat"><span class="stat-label">Con score</span><span class="stat-value">${formatNumber(summary.pipeline.tenders_scored)}</span></div>
+                <div class="stat"><span class="stat-label">Alerts</span><span class="stat-value">${formatNumber(summary.pipeline.alerts_total)}</span></div>
+                <div class="stat"><span class="stat-label">Tasks</span><span class="stat-value">${formatNumber(summary.pipeline.tasks_total)}</span></div>
+              </div>
+              <div class="submeta">
+                <span>Ultimo score: ${escapeHtml(formatDate(summary.pipeline.last_score_at))}</span>
+                <span>Ultima alert: ${escapeHtml(formatDate(summary.pipeline.last_alert_at))}</span>
+                <span>Ultima task: ${escapeHtml(formatDate(summary.pipeline.last_task_at))}</span>
+              </div>
+            </div>
+            <div class="panel">
+              <h3>Documents</h3>
+              <div class="stats">
+                <div class="stat"><span class="stat-label">Documents</span><span class="stat-value">${formatNumber(summary.documents.total_documents)}</span></div>
+                <div class="stat"><span class="stat-label">Duplicados</span><span class="stat-value">${formatNumber(summary.documents.duplicate_rows)}</span></div>
+                <div class="stat"><span class="stat-label">Tamano total</span><span class="stat-value">${formatMb(summary.documents.total_size_mb)}</span></div>
+                <div class="stat"><span class="stat-label">Con texto</span><span class="stat-value">${formatNumber(summary.documents.documents_with_text)}</span></div>
+              </div>
+              <div class="submeta">
+                <span>Grupos duplicados: ${formatNumber(summary.documents.duplicate_groups)}</span>
+                <span>Paginas con texto: ${formatNumber(summary.documents.text_pages)}</span>
+              </div>
+            </div>
+            <div class="panel">
+              <h3>Facts</h3>
+              <div class="stats">
+                <div class="stat"><span class="stat-label">Facts</span><span class="stat-value">${formatNumber(summary.facts.total_facts)}</span></div>
+                <div class="stat"><span class="stat-label">Docs con facts</span><span class="stat-value">${formatNumber(summary.facts.documents_with_facts)}</span></div>
+                <div class="stat"><span class="stat-label">Cobertura docs</span><span class="stat-value">${summary.facts.coverage_pct_documents_with_text}%</span></div>
+                <div class="stat"><span class="stat-label">Cobertura tenders</span><span class="stat-value">${summary.facts.coverage_pct_tenders}%</span></div>
+              </div>
+              <div class="submeta">
+                <span>Tenders con facts: ${formatNumber(summary.facts.tenders_with_facts)}</span>
+              </div>
+            </div>
+            <div class="grid three">
+              <div class="panel">
+                <h3>Ultimo fetch docs</h3>
+                ${fetchRun ? `
+                  <div class="kv-list">
+                    <div class="kv-item"><strong>Status</strong><div>${escapeHtml(fetchRun.status)}</div></div>
+                    <div class="kv-item"><strong>Detectados / escritos</strong><div>${formatNumber(fetchRun.metadata_json.documents_detected || 0)} / ${formatNumber(fetchRun.records_written || 0)}</div></div>
+                    <div class="kv-item"><strong>Fallidos / deduplicados</strong><div>${formatNumber(fetchRun.metadata_json.documents_failed || 0)} / ${formatNumber(fetchRun.metadata_json.documents_deduplicated || 0)}</div></div>
+                    <div class="kv-item"><strong>MB descargados</strong><div>${formatMb(fetchRun.metadata_json.mb_downloaded || 0)}</div></div>
+                    <div class="kv-item"><strong>Documento actual</strong><div class="muted">${escapeHtml(fetchRun.metadata_json.current_document_url || "Sin dato")}</div></div>
+                  </div>` : `<div class="empty">Sin run de fetch docs.</div>`}
+              </div>
+              <div class="panel">
+                <h3>Ultimo text extraction</h3>
+                ${textRun ? `
+                  <div class="kv-list">
+                    <div class="kv-item"><strong>Status</strong><div>${escapeHtml(textRun.status)}</div></div>
+                    <div class="kv-item"><strong>Docs vistos</strong><div>${formatNumber(textRun.records_seen)}</div></div>
+                    <div class="kv-item"><strong>Paginas escritas</strong><div>${formatNumber(textRun.records_written)}</div></div>
+                    <div class="kv-item"><strong>Docs extraidos</strong><div>${formatNumber(textRun.metadata_json.documents_extracted || 0)}</div></div>
+                  </div>` : `<div class="empty">Sin run de text extraction.</div>`}
+              </div>
+              <div class="panel">
+                <h3>Ultimo facts extraction</h3>
+                ${factsRun ? `
+                  <div class="kv-list">
+                    <div class="kv-item"><strong>Status</strong><div>${escapeHtml(factsRun.status)}</div></div>
+                    <div class="kv-item"><strong>Docs vistos</strong><div>${formatNumber(factsRun.records_seen)}</div></div>
+                    <div class="kv-item"><strong>Facts escritos</strong><div>${formatNumber(factsRun.records_written)}</div></div>
+                    <div class="kv-item"><strong>Extractor</strong><div>${escapeHtml(factsRun.job_code)}</div></div>
+                  </div>` : `<div class="empty">Sin run de facts extraction.</div>`}
+              </div>
+            </div>
+            <div class="panel">
+              <h3>Runs recientes</h3>
+              <div class="list">${summary.recent_runs.length ? summary.recent_runs.map((run) => `
+                <div class="row-card compact">
+                  <div class="row-head">
+                    <div>
+                      <strong>${escapeHtml(run.job_name)}</strong>
+                      <div class="submeta">
+                        <span>${escapeHtml(run.run_type)}</span>
+                        <span>${escapeHtml(formatDate(run.started_at))}</span>
+                        <span>${escapeHtml(formatDate(run.finished_at))}</span>
+                      </div>
+                    </div>
+                    <span class="chip ${escapeHtml(run.status === "failed" ? "high" : run.status === "running" ? "medium" : "low")}">${escapeHtml(run.status)}</span>
+                  </div>
+                  <div class="meta">
+                    <span>records_seen: ${formatNumber(run.records_seen)}</span>
+                    <span>records_written: ${formatNumber(run.records_written)}</span>
+                  </div>
+                  <div class="muted">${escapeHtml(run.error_summary || "")}</div>
+                </div>
+              `).join("") : `<div class="empty">Sin runs recientes.</div>`}</div>
+            </div>
+          </div>
+        `;
+      }
+
+      function bindCommonButtons() {
+        document.querySelector("[data-action='retry-route']")?.addEventListener("click", async () => {
+          await route(true);
+        });
+        document.querySelector("[data-action='reset-inbox-filters']")?.addEventListener("click", () => {
+          state.filters.search = "";
+          state.filters.scoreBucket = "all";
+          state.filters.alertSeverity = "all";
+          state.filters.taskStatus = "all";
+          state.filters.orderBy = "closing_at_asc";
+          renderInbox();
+        });
+      }
+
+      function bindInboxControls() {
+        document.getElementById("inbox-search")?.addEventListener("input", (event) => {
+          state.filters.search = event.target.value;
+          renderInbox();
+        });
+        document.getElementById("inbox-score-bucket")?.addEventListener("change", (event) => {
+          state.filters.scoreBucket = event.target.value;
+          renderInbox();
+        });
+        document.getElementById("inbox-alert-severity")?.addEventListener("change", (event) => {
+          state.filters.alertSeverity = event.target.value;
+          renderInbox();
+        });
+        document.getElementById("inbox-task-status")?.addEventListener("change", (event) => {
+          state.filters.taskStatus = event.target.value;
+          renderInbox();
+        });
+        document.getElementById("inbox-order-by")?.addEventListener("change", (event) => {
+          state.filters.orderBy = event.target.value;
+          renderInbox();
+        });
+      }
+
+      function bindAlertsControls() {
+        document.getElementById("alerts-search")?.addEventListener("input", (event) => {
+          state.filters.alertsSearch = event.target.value;
+          renderAlertsView();
+        });
+        document.getElementById("alerts-severity")?.addEventListener("change", (event) => {
+          state.filters.alertsSeverity = event.target.value;
+          renderAlertsView();
+        });
+      }
+
+      function bindTasksControls() {
+        document.getElementById("tasks-search")?.addEventListener("input", (event) => {
+          state.filters.tasksSearch = event.target.value;
+          renderTasksView();
+        });
+        document.getElementById("tasks-status-filter")?.addEventListener("change", (event) => {
+          state.filters.tasksStatus = event.target.value;
+          renderTasksView();
+        });
+      }
+
+      function bindTaskButtons() {
+        document.querySelectorAll("[data-task-id]").forEach((button) => {
+          button.addEventListener("click", async (event) => {
+            event.preventDefault();
+            const taskId = button.getAttribute("data-task-id");
+            const nextStatus = button.getAttribute("data-status");
+            button.disabled = true;
+            try {
+              const updated = await apiFetch(`/api/v1/tasks/${taskId}`, {
+                method: "PATCH",
+                body: JSON.stringify({ status: nextStatus }),
+              });
+              state.tasks = state.tasks.map((task) => (task.id === updated.id ? updated : task));
+              const current = getRoute();
+              if (current.route === "tasks") renderTasksView();
+              else if (current.route === "tender" && current.id) await renderTenderDetail(current.id);
+              else renderInbox();
+            } catch (error) {
+              window.alert(`No se pudo actualizar la task: ${error.message}`);
+            } finally {
+              button.disabled = false;
+            }
+          });
+        });
+      }
+
+      async function route(force = false) {
+        const current = getRoute();
+        try {
+          renderLoading("Cargando datos operativos desde la API...");
+          await loadBootstrapData(force);
+          if (current.route === "ops") {
+            await loadOperationsSummary(force);
+          }
+          apiStatusEl.textContent = `API status: conectada | tenders ${state.tenders.length} | alerts ${state.alerts.length} | tasks ${state.tasks.length}`;
+          if (current.route === "ops") return renderOpsView();
+          if (current.route === "alerts") return renderAlertsView();
+          if (current.route === "tasks") return renderTasksView();
+          if (current.route === "tender" && current.id) return renderTenderDetail(current.id);
+          return renderInbox();
+        } catch (error) {
+          apiStatusEl.textContent = "API status: error";
+          renderError(error);
+        }
+      }
+
+      window.addEventListener("hashchange", () => {
+        route();
+      });
+      route();
+    </script>
   </body>
 </html>
-
