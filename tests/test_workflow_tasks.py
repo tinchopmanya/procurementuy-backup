@@ -146,12 +146,17 @@ def test_tasks_endpoints_list_and_update_status() -> None:
     payload = list_response.json()
     assert len(payload["items"]) >= 1
     task_id = payload["items"][0]["id"]
+    assert payload["items"][0]["tender_title"] == "Tender con workflow"
+    assert payload["items"][0]["summary"]
 
     patch_response = client.patch(f"/api/v1/tasks/{task_id}", json={"status": "done"})
     assert patch_response.status_code == 200
     updated = patch_response.json()
     assert updated["status"] == "done"
     assert updated["closed_at"] is not None
+
+    ordered_response = client.get("/api/v1/tasks?limit=10&order=updated_desc")
+    assert ordered_response.status_code == 200
 
 
 def test_tasks_update_rejects_invalid_status() -> None:

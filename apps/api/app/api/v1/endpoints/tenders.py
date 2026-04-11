@@ -16,9 +16,11 @@ router = APIRouter()
 @router.get("/tenders", response_model=TenderListResponse)
 def list_tenders(
     limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=5000),
+    order: str = Query(default="published_desc"),
     service: TenderQueryService = Depends(get_tender_query_service),
 ) -> TenderListResponse:
-    return TenderListResponse(items=service.list_tenders(limit=limit))
+    return TenderListResponse(items=service.list_tenders(limit=limit, offset=offset, order=order))
 
 
 @router.get("/tenders/{tender_id}/documents", response_model=TenderDocumentsResponse)

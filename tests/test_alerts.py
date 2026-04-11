@@ -211,3 +211,10 @@ def test_get_alerts_endpoint_returns_alerts() -> None:
     assert len(payload["items"]) >= 1
     assert payload["items"][0]["alert_type"]
     assert payload["items"][0]["payload_json"] is not None
+    assert payload["items"][0]["tender_title"] == "Tender alertable"
+    assert payload["items"][0]["organization_name"] == "Intendencia de Montevideo"
+    assert payload["items"][0]["document_count"] == 1
+    assert payload["items"][0]["summary"]
+
+    ordered_response = client.get("/api/v1/alerts?limit=5&order=updated_desc")
+    assert ordered_response.status_code == 200

@@ -93,6 +93,7 @@ class PipelineFunnelResponse(BaseModel):
 
 
 class RecentDownloadItem(BaseModel):
+    document_id: uuid.UUID | None
     happened_at: datetime | None
     run_started_at: datetime | None
     tender_id: uuid.UUID | None
@@ -107,6 +108,7 @@ class RecentDownloadItem(BaseModel):
     size_mb: float | None
     status: str
     failure_reason: str | None
+    download_url: str | None
 
 
 class RecentDownloadsResponse(BaseModel):
@@ -154,6 +156,7 @@ class IssueDocumentItem(BaseModel):
     status: str | None
     detail: str | None
     happened_at: datetime | None
+    download_url: str | None = None
 
 
 class IssueTenderItem(BaseModel):

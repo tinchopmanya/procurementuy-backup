@@ -19,6 +19,8 @@ La base actual ya cubre un flujo operativo minimo:
 - UI minima en `apps/web` servida por la API en `/app/`
 - filtros y orden basicos para operacion diaria
 - dashboard operativo explicable en `#/ops` con funnel, descargas, origenes, issues y lineage simple
+- carga defensiva en UI para que Inbox/Ops no caigan por una sola request fallida
+- paginacion y orden client-side en Inbox, Alerts, Tasks y descargas recientes de Ops
 - estados de loading, empty y error en vistas principales
 
 Fuera de alcance por ahora:
@@ -220,6 +222,13 @@ Invoke-RestMethod http://localhost:8000/api/v1/admin/downloads/by-type
 Invoke-RestMethod http://localhost:8000/api/v1/admin/issues
 ```
 
+Endpoints utiles para inspeccion documental:
+
+```powershell
+Invoke-RestMethod http://localhost:8000/api/v1/documents/{document_id}
+Invoke-WebRequest http://localhost:8000/api/v1/documents/{document_id}/download -OutFile documento.bin
+```
+
 Vista operativa en la UI:
 
 ```text
@@ -235,6 +244,29 @@ El dashboard responde de forma directa:
 - cuales son los archivos mas pesados
 - que fallos, timeouts o pendientes siguen abiertos
 - como se relaciona un tender con sus documents, page text, facts, score, alerts y tasks
+
+## Causa raiz del fallo UI visto en Inbox y Ops
+
+La causa raiz en frontend era de robustez de carga:
+
+- `Inbox` dependia de un bootstrap global con `Promise.all(...)`
+- `Ops` dependia de otro `Promise.all(...)` con varios endpoints admin
+- si una sola request rechazaba el `fetch` a nivel red, la pestaña completa abortaba y quedaba el mensaje generico `NetworkError when attempting to fetch resource`
+- ademas no habia degradacion parcial ni advertencias por request fallida
+
+Corregido en esta iteracion:
+
+- fetch normalizado con URL absoluta al mismo origin
+- manejo explicito de errores de red por endpoint
+- carga parcial con advertencias en vez de romper toda la vista
+- render defensivo para `Inbox`, `Ops`, `Alerts` y `Tasks`
+
+## Abrir documentos desde la UI
+
+- En el detalle del tender aparece `Abrir archivo` para el binario guardado en PostgreSQL.
+- Si el documento es PDF, `GET /api/v1/documents/{id}/download` responde `inline` y el navegador lo puede abrir.
+- Si es otro binario, el mismo endpoint responde como `attachment`.
+- La UI tambien mantiene el link a `Abrir URL origen`.
 
 La vista Ops resume tenders, documents, texto, facts, score, alerts, tasks y runs recientes sin agregar dependencias nuevas ni sacar a PostgreSQL del rol de source of truth.
 

@@ -210,6 +210,46 @@ Implementado:
 - top de archivos mas pesados
 - vista de problemas con timeouts, documentos sin texto, tenders sin facts, tenders sin score, duplicados y tipos problematicos
 - lineage simple por tender visible dentro del detalle
+- carga defensiva en frontend para que `Inbox` y `Ops` no caigan por una sola request fallida
+- paginacion y orden client-side en `Inbox`, `Alerts`, `Tasks` y `Ops -> Descargas recientes`
+- apertura de archivos guardados via `GET /api/v1/documents/{document_id}/download`
+- payloads enriquecidos en tenders, alerts y tasks con mas contexto real de BD
+
+## Correccion posterior sobre UI operativa
+
+Causa raiz encontrada:
+
+- `Inbox` y `Ops` hacian carga all-or-nothing con `Promise.all(...)`
+- ante cualquier rechazo de `fetch` a nivel red, la pestaña completa quedaba en error generico
+- no habia degradacion parcial ni advertencia por endpoint fallido
+
+Que se corrigio:
+
+- normalizacion de fetch usando URL absoluta del mismo origin
+- manejo explicito de `NetworkError` por request
+- carga parcial con advertencias visibles en UI
+- render defensivo cuando faltan subsets de datos
+- `Inbox` enriquecido con organismo, conteos y orden por fecha
+- `Alerts` y `Tasks` enriquecidos con tender, organismo, score, documentos y resumen derivado
+- `Documents` enriquecidos con tamaño, extension, dominio y `download_url`
+- `Ops` enriquecido con orden/paginacion sobre descargas y links de apertura de archivo
+
+Endpoints nuevos o ajustados:
+
+- `GET /api/v1/tenders?limit=&offset=&order=`
+- `GET /api/v1/alerts?limit=&offset=&order=`
+- `GET /api/v1/tasks?limit=&offset=&order=`
+- `GET /api/v1/documents/{document_id}`
+- `GET /api/v1/documents/{document_id}/download`
+
+Validacion cerrada en codigo:
+
+- tests de tenders, alerts, tasks, documents, admin y web UI en verde
+- endpoint de descarga de documento validado con contenido real de fixture PDF
+
+Pendiente de validacion manual:
+
+- correr la UI contra stack Docker levantado con datos vivos y revisar visualmente Inbox/Ops en navegador real
 
 Que sigue faltando:
 

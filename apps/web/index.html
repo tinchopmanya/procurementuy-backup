@@ -481,6 +481,7 @@
         opsDownloadsByType: null,
         opsIssues: null,
         tenderLineageCache: new Map(),
+        apiErrors: {},
         bootstrapLoaded: false,
         filters: {
           search: "",
@@ -488,10 +489,21 @@
           alertSeverity: "all",
           taskStatus: "all",
           orderBy: "closing_at_asc",
+          inboxPage: 1,
+          inboxPageSize: 10,
           alertsSeverity: "all",
           alertsSearch: "",
+          alertsOrderBy: "triggered_desc",
+          alertsPage: 1,
+          alertsPageSize: 10,
           tasksStatus: "all",
           tasksSearch: "",
+          tasksOrderBy: "updated_desc",
+          tasksPage: 1,
+          tasksPageSize: 10,
+          opsDownloadsPage: 1,
+          opsDownloadsPageSize: 8,
+          opsDownloadsOrderBy: "date_desc",
         },
       };
 
@@ -580,11 +592,23 @@
         });
       }
 
+      function buildApiUrl(path) {
+        return new URL(path, window.location.origin).toString();
+      }
+
       async function apiFetch(path, options = {}) {
-        const response = await fetch(path, {
-          headers: { "Content-Type": "application/json" },
-          ...options,
-        });
+        let response;
+        try {
+          response = await fetch(buildApiUrl(path), {
+            ...options,
+            headers: {
+              ...(options.body ? { "Content-Type": "application/json" } : {}),
+              ...(options.headers || {}),
+            },
+          });
+        } catch (error) {
+          throw new Error(`NetworkError on ${path}: ${error.message || error}`);
+        }
         if (!response.ok) {
           let detail = `${response.status} ${response.statusText}`;
           try {
@@ -595,6 +619,15 @@
         }
         if (response.status === 204) return null;
         return response.json();
+      }
+
+      async function safeApiFetch(path, options = {}) {
+        try {
+          const data = await apiFetch(path, options);
+          return { ok: true, data, error: null, path };
+        } catch (error) {
+          return { ok: false, data: null, error: error.message || String(error), path };
+        }
       }
 
       function getRoute() {
@@ -617,6 +650,47 @@
           </div>
         `;
         bindCommonButtons();
+      }
+
+      function setApiError(key, message) {
+        if (!message) delete state.apiErrors[key];
+        else state.apiErrors[key] = message;
+      }
+
+      function renderApiWarnings(keys) {
+        const warnings = keys.map((key) => state.apiErrors[key]).filter(Boolean);
+        if (!warnings.length) return "";
+        return `
+          <div class="panel">
+            <h3>Advertencias de carga</h3>
+            <div class="list">${warnings.map((warning) => `<div class="row-card compact">${escapeHtml(warning)}</div>`).join("")}</div>
+          </div>
+        `;
+      }
+
+      function paginateItems(items, page, pageSize) {
+        const safePageSize = Math.max(1, Number(pageSize || 10));
+        const totalPages = Math.max(1, Math.ceil(items.length / safePageSize));
+        const safePage = Math.min(Math.max(1, Number(page || 1)), totalPages);
+        const start = (safePage - 1) * safePageSize;
+        return {
+          items: items.slice(start, start + safePageSize),
+          page: safePage,
+          pageSize: safePageSize,
+          totalPages,
+          totalItems: items.length,
+        };
+      }
+
+      function renderPaginationControls(prefix, page, totalPages) {
+        if (totalPages <= 1) return "";
+        return `
+          <div class="actions" style="margin-top: 14px;">
+            <button data-page-target="${escapeHtml(prefix)}" data-page-action="prev" ${page <= 1 ? "disabled" : ""}>Anterior</button>
+            <span class="chip">Pagina ${escapeHtml(page)} de ${escapeHtml(totalPages)}</span>
+            <button data-page-target="${escapeHtml(prefix)}" data-page-action="next" ${page >= totalPages ? "disabled" : ""}>Siguiente</button>
+          </div>
+        `;
       }
 
       function parseDeadline(value) {
@@ -674,26 +748,29 @@
       async function loadBootstrapData(force = false) {
         if (state.bootstrapLoaded && !force) return;
         const [tendersResponse, alertsResponse, tasksResponse] = await Promise.all([
-          apiFetch("/api/v1/tenders?limit=50"),
-          apiFetch("/api/v1/alerts?limit=200"),
-          apiFetch("/api/v1/tasks?limit=200"),
+          safeApiFetch("/api/v1/tenders?limit=200&order=published_desc"),
+          safeApiFetch("/api/v1/alerts?limit=200&order=triggered_desc"),
+          safeApiFetch("/api/v1/tasks?limit=200&order=updated_desc"),
         ]);
-        state.tenders = tendersResponse.items || [];
-        state.alerts = alertsResponse.items || [];
-        state.tasks = tasksResponse.items || [];
+        state.tenders = tendersResponse.ok ? (tendersResponse.data.items || []) : [];
+        state.alerts = alertsResponse.ok ? (alertsResponse.data.items || []) : [];
+        state.tasks = tasksResponse.ok ? (tasksResponse.data.items || []) : [];
+        setApiError("bootstrap-tenders", tendersResponse.ok ? null : `Inbox no pudo cargar tenders: ${tendersResponse.error}`);
+        setApiError("bootstrap-alerts", alertsResponse.ok ? null : `No se pudieron cargar alerts base: ${alertsResponse.error}`);
+        setApiError("bootstrap-tasks", tasksResponse.ok ? null : `No se pudieron cargar tasks base: ${tasksResponse.error}`);
         state.tenderScores = new Map();
         state.detailCache = new Map();
         await Promise.all(
           state.tenders.map(async (tender) => {
             const [score, documents, facts] = await Promise.all([
-              apiFetch(`/api/v1/tenders/${tender.id}/score`).catch(() => null),
-              apiFetch(`/api/v1/tenders/${tender.id}/documents`).catch(() => ({ items: [] })),
-              apiFetch(`/api/v1/tenders/${tender.id}/facts`).catch(() => ({ items: [] })),
+              safeApiFetch(`/api/v1/tenders/${tender.id}/score`),
+              safeApiFetch(`/api/v1/tenders/${tender.id}/documents`),
+              safeApiFetch(`/api/v1/tenders/${tender.id}/facts`),
             ]);
-            state.tenderScores.set(tender.id, score);
+            state.tenderScores.set(tender.id, score.ok ? score.data : null);
             state.detailCache.set(tender.id, {
-              documents: documents.items || [],
-              facts: facts.items || [],
+              documents: documents.ok ? (documents.data.items || []) : [],
+              facts: facts.ok ? (facts.data.items || []) : [],
             });
           })
         );
@@ -703,26 +780,37 @@
       async function loadOperationsDashboard(force = false) {
         if (state.opsSummary && state.opsFunnel && state.opsRecentDownloads && state.opsDownloadsBySource && state.opsDownloadsByType && state.opsIssues && !force) return;
         const [summary, funnel, recentDownloads, bySource, byType, issues] = await Promise.all([
-          apiFetch("/api/v1/admin/operations/summary"),
-          apiFetch("/api/v1/admin/pipeline/funnel"),
-          apiFetch("/api/v1/admin/downloads/recent?limit=12"),
-          apiFetch("/api/v1/admin/downloads/by-source"),
-          apiFetch("/api/v1/admin/downloads/by-type"),
-          apiFetch("/api/v1/admin/issues?limit=8"),
+          safeApiFetch("/api/v1/admin/operations/summary"),
+          safeApiFetch("/api/v1/admin/pipeline/funnel"),
+          safeApiFetch("/api/v1/admin/downloads/recent?limit=100"),
+          safeApiFetch("/api/v1/admin/downloads/by-source"),
+          safeApiFetch("/api/v1/admin/downloads/by-type"),
+          safeApiFetch("/api/v1/admin/issues?limit=20"),
         ]);
-        state.opsSummary = summary;
-        state.opsFunnel = funnel;
-        state.opsRecentDownloads = recentDownloads;
-        state.opsDownloadsBySource = bySource;
-        state.opsDownloadsByType = byType;
-        state.opsIssues = issues;
+        state.opsSummary = summary.ok ? summary.data : null;
+        state.opsFunnel = funnel.ok ? funnel.data : { stages: [] };
+        state.opsRecentDownloads = recentDownloads.ok ? recentDownloads.data : { items: [] };
+        state.opsDownloadsBySource = bySource.ok ? bySource.data : { items: [] };
+        state.opsDownloadsByType = byType.ok ? byType.data : { items: [] };
+        state.opsIssues = issues.ok ? issues.data : null;
+        setApiError("ops-summary", summary.ok ? null : `Ops no pudo cargar summary: ${summary.error}`);
+        setApiError("ops-funnel", funnel.ok ? null : `Ops no pudo cargar funnel: ${funnel.error}`);
+        setApiError("ops-downloads", recentDownloads.ok ? null : `Ops no pudo cargar descargas recientes: ${recentDownloads.error}`);
+        setApiError("ops-source", bySource.ok ? null : `Ops no pudo cargar origenes: ${bySource.error}`);
+        setApiError("ops-type", byType.ok ? null : `Ops no pudo cargar tipos de archivo: ${byType.error}`);
+        setApiError("ops-issues", issues.ok ? null : `Ops no pudo cargar problemas: ${issues.error}`);
       }
 
       async function loadTenderLineage(tenderId, force = false) {
         if (state.tenderLineageCache.has(tenderId) && !force) return state.tenderLineageCache.get(tenderId);
-        const lineage = await apiFetch(`/api/v1/admin/tenders/${tenderId}/lineage`);
-        state.tenderLineageCache.set(tenderId, lineage);
-        return lineage;
+        const lineage = await safeApiFetch(`/api/v1/admin/tenders/${tenderId}/lineage`);
+        if (!lineage.ok) {
+          setApiError(`lineage-${tenderId}`, `No se pudo cargar lineage para ${tenderId}: ${lineage.error}`);
+          return null;
+        }
+        setApiError(`lineage-${tenderId}`, null);
+        state.tenderLineageCache.set(tenderId, lineage.data);
+        return lineage.data;
       }
       function buildInboxStats(items) {
         const scored = items.filter((tender) => scoreForTender(tender.id)).length;
@@ -741,12 +829,12 @@
       function renderInbox() {
         navState("inbox");
         titleEl.textContent = "Inbox de oportunidades";
-        subtitleEl.textContent = "Filtros y orden minimos para priorizar score, alerts, tasks y deadlines.";
+        subtitleEl.textContent = "Llamados reales con fechas, organismo, documentos, score y contexto operativo.";
         const search = state.filters.search.trim().toLowerCase();
-        const items = state.tenders
+        const filteredItems = state.tenders
           .filter((tender) => {
             if (search) {
-              const haystack = `${tender.title} ${tender.external_id} ${tender.procurement_method || ""}`.toLowerCase();
+              const haystack = `${tender.title} ${tender.external_id} ${tender.procurement_method || ""} ${tender.organization_name || ""}`.toLowerCase();
               if (!haystack.includes(search)) return false;
             }
             if (state.filters.scoreBucket !== "all") {
@@ -760,10 +848,14 @@
           .sort((left, right) => {
             if (state.filters.orderBy === "opportunity_desc") return (scoreForTender(right.id)?.opportunity_score || -1) - (scoreForTender(left.id)?.opportunity_score || -1);
             if (state.filters.orderBy === "risk_desc") return (scoreForTender(right.id)?.risk_score || -1) - (scoreForTender(left.id)?.risk_score || -1);
+            if (state.filters.orderBy === "published_desc") return new Date(right.published_at || right.created_at).getTime() - new Date(left.published_at || left.created_at).getTime();
+            if (state.filters.orderBy === "published_asc") return new Date(left.published_at || left.created_at).getTime() - new Date(right.published_at || right.created_at).getTime();
             if (state.filters.orderBy === "consultas_asc") return deadlineStatus(consultasDeadline(left.id)).sortValue - deadlineStatus(consultasDeadline(right.id)).sortValue;
             return deadlineStatus(left.closing_at).sortValue - deadlineStatus(right.closing_at).sortValue;
           });
-        const cards = items.map((tender) => {
+        const pageState = paginateItems(filteredItems, state.filters.inboxPage, state.filters.inboxPageSize);
+        state.filters.inboxPage = pageState.page;
+        const cards = pageState.items.map((tender) => {
           const score = scoreForTender(tender.id);
           const closing = deadlineStatus(tender.closing_at);
           const consultas = deadlineStatus(consultasDeadline(tender.id));
@@ -777,6 +869,7 @@
                     <span>${escapeHtml(tender.external_id)}</span>
                     <span>${escapeHtml(tender.procurement_method || "Sin metodo")}</span>
                     <span>Status: ${escapeHtml(tender.status)}</span>
+                    <span>${escapeHtml(tender.organization_name || "Organismo sin identificar")}</span>
                   </div>
                 </div>
                 <div class="chips">
@@ -791,19 +884,21 @@
                 <span class="chip ${escapeHtml(consultas.bucket)}">Consultas ${escapeHtml(consultas.label)}</span>
               </div>
               <div class="submeta">
-                <span>Alerts: ${alertsForTender(tender.id).length}</span>
-                <span>Tasks: ${tasksForTender(tender.id).length}</span>
-                <span>Docs: ${details.documents.length}</span>
-                <span>Facts: ${details.facts.length}</span>
+                <span>Publicado: ${escapeHtml(formatDate(tender.published_at || tender.created_at))}</span>
+                <span>Alerts: ${alertsForTender(tender.id).length || tender.alerts_count || 0}</span>
+                <span>Tasks: ${tasksForTender(tender.id).length || tender.tasks_count || 0}</span>
+                <span>Docs: ${details.documents.length || tender.document_count || 0}</span>
+                <span>Facts: ${details.facts.length || tender.facts_count || 0}</span>
               </div>
             </a>
           `;
         }).join("");
         appEl.innerHTML = `
-          ${buildInboxStats(items)}
+          ${renderApiWarnings(["bootstrap-tenders", "bootstrap-alerts", "bootstrap-tasks"])}
+          ${buildInboxStats(filteredItems)}
           <div class="panel">
             <div class="toolbar">
-              <input class="wide" type="search" id="inbox-search" placeholder="Buscar por titulo, id o metodo" value="${escapeHtml(state.filters.search)}" />
+              <input class="wide" type="search" id="inbox-search" placeholder="Buscar por titulo, id, metodo u organismo" value="${escapeHtml(state.filters.search)}" />
               <select id="inbox-score-bucket">
                 <option value="all">Score bucket: todos</option>
                 <option value="high" ${state.filters.scoreBucket === "high" ? "selected" : ""}>Score bucket: high</option>
@@ -825,16 +920,19 @@
               </select>
               <select id="inbox-order-by">
                 <option value="closing_at_asc" ${state.filters.orderBy === "closing_at_asc" ? "selected" : ""}>Ordenar por cierre</option>
+                <option value="published_desc" ${state.filters.orderBy === "published_desc" ? "selected" : ""}>Mas recientes primero</option>
+                <option value="published_asc" ${state.filters.orderBy === "published_asc" ? "selected" : ""}>Mas viejos primero</option>
                 <option value="consultas_asc" ${state.filters.orderBy === "consultas_asc" ? "selected" : ""}>Ordenar por consultas</option>
                 <option value="opportunity_desc" ${state.filters.orderBy === "opportunity_desc" ? "selected" : ""}>Ordenar por opportunity score</option>
                 <option value="risk_desc" ${state.filters.orderBy === "risk_desc" ? "selected" : ""}>Ordenar por risk score</option>
               </select>
             </div>
-            ${cards ? `<div class="list">${cards}</div>` : `<div class="empty">No hay tenders para los filtros activos. <button data-action="reset-inbox-filters">Limpiar filtros</button></div>`}
+            ${cards ? `<div class="list">${cards}</div>${renderPaginationControls("inbox", pageState.page, pageState.totalPages)}` : `<div class="empty">No hay tenders para los filtros activos. <button data-action="reset-inbox-filters">Limpiar filtros</button></div>`}
           </div>
         `;
         bindInboxControls();
         bindCommonButtons();
+        bindPaginationControls();
       }
 
       function renderFactHighlights(facts) {
@@ -1008,14 +1106,26 @@
                 <div class="list">${documents.length ? documents.map((doc) => `
                   <div class="row-card compact">
                     <div class="row-head">
-                      <strong>${escapeHtml(doc.file_name)}</strong>
+                      <div>
+                        <strong>${escapeHtml(doc.file_name)}</strong>
+                        <div class="submeta">
+                          <span>${escapeHtml(doc.file_extension || "sin ext")}</span>
+                          <span>${escapeHtml(formatSizeBytes(doc.file_size_bytes))}</span>
+                          <span>${escapeHtml(doc.source_domain || "sin dominio")}</span>
+                        </div>
+                      </div>
                       <span class="chip">${escapeHtml(doc.document_type)}</span>
                     </div>
                     <div class="submeta">
                       <span>${escapeHtml(doc.mime_type || "Sin MIME")}</span>
                       <span>${escapeHtml(formatDate(doc.downloaded_at))}</span>
+                      <span>${escapeHtml(doc.text_extraction_status || "sin texto")}</span>
                     </div>
                     <div class="muted">${escapeHtml(doc.source_url)}</div>
+                    <div class="actions">
+                      ${doc.download_url ? `<a class="button-link" href="${escapeHtml(doc.download_url)}" target="_blank" rel="noopener noreferrer">Abrir archivo</a>` : ""}
+                      <a class="button-link" href="${escapeHtml(doc.source_url)}" target="_blank" rel="noopener noreferrer">Abrir URL origen</a>
+                    </div>
                   </div>
                 `).join("") : `<div class="empty">Sin documentos asociados.</div>`}</div>
               </div>
@@ -1064,12 +1174,21 @@
                 <strong>${escapeHtml(task.title)}</strong>
                 <div class="submeta">
                   <span>${escapeHtml(task.task_type)}</span>
+                  <span>${escapeHtml(task.related_alert_type || "sin alert asociada")}</span>
                   <span>${escapeHtml(formatDate(task.updated_at))}</span>
                 </div>
               </div>
-              <span class="chip">${escapeHtml(task.status)}</span>
+              ${statusChip(task.status)}
             </div>
-            <div class="meta">${tender ? `<a href="#/tender/${escapeHtml(tender.id)}">${escapeHtml(tender.title)}</a>` : `Tender ${escapeHtml(task.tender_id)}`}</div>
+            <div>${escapeHtml(task.summary || "")}</div>
+            <div class="meta">${tender ? `<a href="#/tender/${escapeHtml(tender.id)}">${escapeHtml(task.tender_title || tender.title)}</a>` : `Tender ${escapeHtml(task.tender_id)}`}</div>
+            <div class="submeta">
+              <span>${escapeHtml(task.organization_name || "Organismo sin identificar")}</span>
+              <span>Docs: ${escapeHtml(task.document_count || 0)}</span>
+              <span>Ultimo doc: ${escapeHtml(formatDate(task.latest_document_at))}</span>
+              <span>Opp: ${escapeHtml(task.opportunity_score ?? "Sin score")}</span>
+              <span>Risk: ${escapeHtml(task.risk_score ?? "Sin score")}</span>
+            </div>
             ${actions}
           </div>
         `;
@@ -1078,15 +1197,22 @@
       function renderAlertsView() {
         navState("alerts");
         titleEl.textContent = "Alerts";
-        subtitleEl.textContent = "Filtro minimo por severidad y salto rapido al tender relacionado.";
+        subtitleEl.textContent = "Alertas explicables con tender, organismo, score y contexto documental.";
         const search = state.filters.alertsSearch.trim().toLowerCase();
-        const items = state.alerts.filter((alert) => {
+        const filteredItems = state.alerts.filter((alert) => {
           if (state.filters.alertsSeverity !== "all" && alert.severity !== state.filters.alertsSeverity) return false;
           if (!search) return true;
-          const tender = state.tenders.find((item) => item.id === alert.tender_id);
-          return `${alert.alert_type} ${alert.message} ${tender?.title || ""}`.toLowerCase().includes(search);
+          return `${alert.alert_type} ${alert.message} ${alert.tender_title || ""} ${alert.organization_name || ""}`.toLowerCase().includes(search);
+        }).sort((left, right) => {
+          if (state.filters.alertsOrderBy === "updated_asc") return new Date(left.updated_at).getTime() - new Date(right.updated_at).getTime();
+          if (state.filters.alertsOrderBy === "updated_desc") return new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime();
+          if (state.filters.alertsOrderBy === "triggered_asc") return new Date(left.triggered_at).getTime() - new Date(right.triggered_at).getTime();
+          return new Date(right.triggered_at).getTime() - new Date(left.triggered_at).getTime();
         });
+        const pageState = paginateItems(filteredItems, state.filters.alertsPage, state.filters.alertsPageSize);
+        state.filters.alertsPage = pageState.page;
         appEl.innerHTML = `
+          ${renderApiWarnings(["bootstrap-alerts", "bootstrap-tenders"])}
           <div class="panel">
             <div class="toolbar">
               <input class="wide" type="search" id="alerts-search" placeholder="Buscar alert, mensaje o tender" value="${escapeHtml(state.filters.alertsSearch)}" />
@@ -1096,9 +1222,14 @@
                 <option value="medium" ${state.filters.alertsSeverity === "medium" ? "selected" : ""}>Severity: medium</option>
                 <option value="low" ${state.filters.alertsSeverity === "low" ? "selected" : ""}>Severity: low</option>
               </select>
+              <select id="alerts-order-by">
+                <option value="triggered_desc" ${state.filters.alertsOrderBy === "triggered_desc" ? "selected" : ""}>Mas recientes primero</option>
+                <option value="triggered_asc" ${state.filters.alertsOrderBy === "triggered_asc" ? "selected" : ""}>Mas viejas primero</option>
+                <option value="updated_desc" ${state.filters.alertsOrderBy === "updated_desc" ? "selected" : ""}>Ultima actualizacion desc</option>
+                <option value="updated_asc" ${state.filters.alertsOrderBy === "updated_asc" ? "selected" : ""}>Ultima actualizacion asc</option>
+              </select>
             </div>
-            <div class="list">${items.length ? items.map((alert) => {
-              const tender = state.tenders.find((item) => item.id === alert.tender_id);
+            <div class="list">${pageState.items.length ? pageState.items.map((alert) => {
               return `
                 <div class="row-card">
                   <div class="row-head">
@@ -1111,30 +1242,46 @@
                     </div>
                     ${severityChip(alert.severity)}
                   </div>
-                  <div>${escapeHtml(alert.message)}</div>
-                  <div class="meta">${tender ? `<a href="#/tender/${escapeHtml(tender.id)}">${escapeHtml(tender.title)}</a>` : `Tender ${escapeHtml(alert.tender_id)}`}</div>
+                  <div>${escapeHtml(alert.summary || alert.message)}</div>
+                  <div class="meta">${alert.tender_id ? `<a href="#/tender/${escapeHtml(alert.tender_id)}">${escapeHtml(alert.tender_title || alert.tender_external_id || "Tender")}</a>` : `Tender ${escapeHtml(alert.tender_id)}`}</div>
+                  <div class="submeta">
+                    <span>${escapeHtml(alert.organization_name || "Organismo sin identificar")}</span>
+                    <span>Docs: ${escapeHtml(alert.document_count || 0)}</span>
+                    <span>Ultimo doc: ${escapeHtml(formatDate(alert.latest_document_at))}</span>
+                    <span>Opp: ${escapeHtml(alert.opportunity_score ?? "Sin score")}</span>
+                    <span>Risk: ${escapeHtml(alert.risk_score ?? "Sin score")}</span>
+                  </div>
                 </div>
               `;
             }).join("") : `<div class="empty">No hay alerts para los filtros activos.</div>`}</div>
+            ${renderPaginationControls("alerts", pageState.page, pageState.totalPages)}
           </div>
         `;
         bindAlertsControls();
+        bindPaginationControls();
       }
       function renderTasksView() {
         navState("tasks");
         titleEl.textContent = "Tasks";
-        subtitleEl.textContent = "Workflow minimo con filtro de estado y cambio rapido de status.";
+        subtitleEl.textContent = "Tareas operativas con motivo, tender, score, organismo y estado.";
         const search = state.filters.tasksSearch.trim().toLowerCase();
-        const items = state.tasks.filter((task) => {
+        const filteredItems = state.tasks.filter((task) => {
           if (state.filters.tasksStatus !== "all" && task.status !== state.filters.tasksStatus) return false;
           if (!search) return true;
-          const tender = state.tenders.find((item) => item.id === task.tender_id);
-          return `${task.title} ${task.task_type} ${tender?.title || ""}`.toLowerCase().includes(search);
+          return `${task.title} ${task.task_type} ${task.tender_title || ""} ${task.organization_name || ""}`.toLowerCase().includes(search);
+        }).sort((left, right) => {
+          if (state.filters.tasksOrderBy === "created_asc") return new Date(left.created_at).getTime() - new Date(right.created_at).getTime();
+          if (state.filters.tasksOrderBy === "created_desc") return new Date(right.created_at).getTime() - new Date(left.created_at).getTime();
+          if (state.filters.tasksOrderBy === "updated_asc") return new Date(left.updated_at).getTime() - new Date(right.updated_at).getTime();
+          return new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime();
         });
+        const pageState = paginateItems(filteredItems, state.filters.tasksPage, state.filters.tasksPageSize);
+        state.filters.tasksPage = pageState.page;
         appEl.innerHTML = `
+          ${renderApiWarnings(["bootstrap-tasks", "bootstrap-tenders"])}
           <div class="panel">
             <div class="toolbar">
-              <input class="wide" type="search" id="tasks-search" placeholder="Buscar task o tender" value="${escapeHtml(state.filters.tasksSearch)}" />
+              <input class="wide" type="search" id="tasks-search" placeholder="Buscar task, tender u organismo" value="${escapeHtml(state.filters.tasksSearch)}" />
               <select id="tasks-status-filter">
                 <option value="all">Status: todos</option>
                 <option value="open" ${state.filters.tasksStatus === "open" ? "selected" : ""}>Status: open</option>
@@ -1142,21 +1289,49 @@
                 <option value="done" ${state.filters.tasksStatus === "done" ? "selected" : ""}>Status: done</option>
                 <option value="dismissed" ${state.filters.tasksStatus === "dismissed" ? "selected" : ""}>Status: dismissed</option>
               </select>
+              <select id="tasks-order-by">
+                <option value="updated_desc" ${state.filters.tasksOrderBy === "updated_desc" ? "selected" : ""}>Mas recientes primero</option>
+                <option value="updated_asc" ${state.filters.tasksOrderBy === "updated_asc" ? "selected" : ""}>Mas viejas primero</option>
+                <option value="created_desc" ${state.filters.tasksOrderBy === "created_desc" ? "selected" : ""}>Creacion desc</option>
+                <option value="created_asc" ${state.filters.tasksOrderBy === "created_asc" ? "selected" : ""}>Creacion asc</option>
+              </select>
             </div>
-            <div class="list">${items.length ? items.map((task) => taskCard(task)).join("") : `<div class="empty">No hay tasks para los filtros activos.</div>`}</div>
+            <div class="list">${pageState.items.length ? pageState.items.map((task) => taskCard(task)).join("") : `<div class="empty">No hay tasks para los filtros activos.</div>`}</div>
+            ${renderPaginationControls("tasks", pageState.page, pageState.totalPages)}
           </div>
         `;
         bindTasksControls();
         bindTaskButtons();
+        bindPaginationControls();
       }
 
       function renderOpsView() {
         navState("ops");
         titleEl.textContent = "Explainable Ops Dashboard";
         subtitleEl.textContent = "Panorama operativo para entender datos, origen, pipeline, peso descargado y pendientes sin leer SQL.";
-        const summary = state.opsSummary;
+        const summary = state.opsSummary || {
+          kpis: {
+            tenders_total: state.tenders.length,
+            documents_total: 0,
+            total_downloaded_mb: 0,
+            documents_with_text: 0,
+            facts_total: 0,
+            tenders_scored: 0,
+            alerts_total: state.alerts.length,
+            tasks_total: state.tasks.length,
+          },
+          downloads: { failed_documents: 0, skipped_documents: 0, last_download_at: null },
+          recent_runs: [],
+        };
         const funnel = state.opsFunnel?.stages || [];
-        const recentDownloads = state.opsRecentDownloads?.items || [];
+        const recentDownloads = [...(state.opsRecentDownloads?.items || [])].sort((left, right) => {
+          const leftDate = new Date(left.happened_at || left.run_started_at || 0).getTime();
+          const rightDate = new Date(right.happened_at || right.run_started_at || 0).getTime();
+          if (state.filters.opsDownloadsOrderBy === "date_asc") return leftDate - rightDate;
+          return rightDate - leftDate;
+        });
+        const downloadsPage = paginateItems(recentDownloads, state.filters.opsDownloadsPage, state.filters.opsDownloadsPageSize);
+        state.filters.opsDownloadsPage = downloadsPage.page;
         const bySource = state.opsDownloadsBySource?.items || [];
         const byType = state.opsDownloadsByType?.items || [];
         const issues = state.opsIssues || {
@@ -1170,6 +1345,7 @@
         };
         appEl.innerHTML = `
           <div class="grid">
+            ${renderApiWarnings(["ops-summary", "ops-funnel", "ops-downloads", "ops-source", "ops-type", "ops-issues"])}
             <div class="panel">
               <h3>Panorama general</h3>
               <p class="muted">Que existe hoy y cuanto ya fue procesado.</p>
@@ -1246,19 +1422,26 @@
             <div class="panel">
               <h3>Descargas recientes</h3>
               <p class="muted">Tabla operativa para ver que se bajo, de donde vino y que fallo.</p>
+              <div class="actions" style="margin-bottom: 14px;">
+                <select id="ops-downloads-order-by">
+                  <option value="date_desc" ${state.filters.opsDownloadsOrderBy === "date_desc" ? "selected" : ""}>Mas recientes primero</option>
+                  <option value="date_asc" ${state.filters.opsDownloadsOrderBy === "date_asc" ? "selected" : ""}>Mas viejas primero</option>
+                </select>
+              </div>
               ${renderSimpleTable(
                 ["Fecha", "Tender", "Origen", "Tipo", "Tamano", "Estado", "Detalle"],
-                recentDownloads.map((item) => [
+                downloadsPage.items.map((item) => [
                   escapeHtml(formatDate(item.happened_at || item.run_started_at)),
                   item.tender_id ? `<a href="#/tender/${escapeHtml(item.tender_id)}">${escapeHtml(item.tender_external_id || item.tender_title || "Tender")}</a>` : escapeHtml(item.tender_external_id || "Sin tender"),
                   `${escapeHtml(item.source_label)}<div class="muted">${escapeHtml(item.source_url)}</div>`,
-                  escapeHtml(item.extension),
+                  `${escapeHtml(item.extension)}${item.download_url ? `<div><a href="${escapeHtml(item.download_url)}" target="_blank" rel="noopener noreferrer">Abrir archivo</a></div>` : ""}`,
                   escapeHtml(item.size_mb !== null ? formatMb(item.size_mb) : "Sin dato"),
                   statusChip(item.status),
                   escapeHtml(item.failure_reason || ""),
                 ]),
                 "Sin descargas recientes."
               )}
+              ${renderPaginationControls("ops-downloads", downloadsPage.page, downloadsPage.totalPages)}
             </div>
             <div class="grid two">
               <div class="panel">
@@ -1268,7 +1451,7 @@
                   ["Tender", "Archivo", "URL", "Tipo", "Tamano", "Estado"],
                   issues.heavy_files.map((item) => [
                     item.tender_id ? `<a href="#/tender/${escapeHtml(item.tender_id)}">${escapeHtml(item.tender_external_id || item.tender_title || "Tender")}</a>` : escapeHtml(item.tender_external_id || "Sin tender"),
-                    escapeHtml(item.file_name || "Sin nombre"),
+                    `${escapeHtml(item.file_name || "Sin nombre")}${item.download_url ? `<div><a href="${escapeHtml(item.download_url)}" target="_blank" rel="noopener noreferrer">Abrir archivo</a></div>` : ""}`,
                     `<div class="muted">${escapeHtml(item.source_url)}</div>`,
                     escapeHtml(item.extension),
                     escapeHtml(item.size_mb !== null ? formatMb(item.size_mb) : "Sin dato"),
@@ -1315,6 +1498,8 @@
             </div>
           </div>
         `;
+        bindOpsControls();
+        bindPaginationControls();
       }
 
       function bindCommonButtons() {
@@ -1327,6 +1512,7 @@
           state.filters.alertSeverity = "all";
           state.filters.taskStatus = "all";
           state.filters.orderBy = "closing_at_asc";
+          state.filters.inboxPage = 1;
           renderInbox();
         });
       }
@@ -1334,22 +1520,27 @@
       function bindInboxControls() {
         document.getElementById("inbox-search")?.addEventListener("input", (event) => {
           state.filters.search = event.target.value;
+          state.filters.inboxPage = 1;
           renderInbox();
         });
         document.getElementById("inbox-score-bucket")?.addEventListener("change", (event) => {
           state.filters.scoreBucket = event.target.value;
+          state.filters.inboxPage = 1;
           renderInbox();
         });
         document.getElementById("inbox-alert-severity")?.addEventListener("change", (event) => {
           state.filters.alertSeverity = event.target.value;
+          state.filters.inboxPage = 1;
           renderInbox();
         });
         document.getElementById("inbox-task-status")?.addEventListener("change", (event) => {
           state.filters.taskStatus = event.target.value;
+          state.filters.inboxPage = 1;
           renderInbox();
         });
         document.getElementById("inbox-order-by")?.addEventListener("change", (event) => {
           state.filters.orderBy = event.target.value;
+          state.filters.inboxPage = 1;
           renderInbox();
         });
       }
@@ -1357,10 +1548,17 @@
       function bindAlertsControls() {
         document.getElementById("alerts-search")?.addEventListener("input", (event) => {
           state.filters.alertsSearch = event.target.value;
+          state.filters.alertsPage = 1;
           renderAlertsView();
         });
         document.getElementById("alerts-severity")?.addEventListener("change", (event) => {
           state.filters.alertsSeverity = event.target.value;
+          state.filters.alertsPage = 1;
+          renderAlertsView();
+        });
+        document.getElementById("alerts-order-by")?.addEventListener("change", (event) => {
+          state.filters.alertsOrderBy = event.target.value;
+          state.filters.alertsPage = 1;
           renderAlertsView();
         });
       }
@@ -1368,11 +1566,43 @@
       function bindTasksControls() {
         document.getElementById("tasks-search")?.addEventListener("input", (event) => {
           state.filters.tasksSearch = event.target.value;
+          state.filters.tasksPage = 1;
           renderTasksView();
         });
         document.getElementById("tasks-status-filter")?.addEventListener("change", (event) => {
           state.filters.tasksStatus = event.target.value;
+          state.filters.tasksPage = 1;
           renderTasksView();
+        });
+        document.getElementById("tasks-order-by")?.addEventListener("change", (event) => {
+          state.filters.tasksOrderBy = event.target.value;
+          state.filters.tasksPage = 1;
+          renderTasksView();
+        });
+      }
+
+      function bindOpsControls() {
+        document.getElementById("ops-downloads-order-by")?.addEventListener("change", (event) => {
+          state.filters.opsDownloadsOrderBy = event.target.value;
+          state.filters.opsDownloadsPage = 1;
+          renderOpsView();
+        });
+      }
+
+      function bindPaginationControls() {
+        document.querySelectorAll("[data-page-target]").forEach((button) => {
+          button.addEventListener("click", () => {
+            const target = button.getAttribute("data-page-target");
+            const action = button.getAttribute("data-page-action");
+            if (target === "inbox") state.filters.inboxPage += action === "next" ? 1 : -1;
+            if (target === "alerts") state.filters.alertsPage += action === "next" ? 1 : -1;
+            if (target === "tasks") state.filters.tasksPage += action === "next" ? 1 : -1;
+            if (target === "ops-downloads") state.filters.opsDownloadsPage += action === "next" ? 1 : -1;
+            if (target === "inbox") renderInbox();
+            if (target === "alerts") renderAlertsView();
+            if (target === "tasks") renderTasksView();
+            if (target === "ops-downloads") renderOpsView();
+          });
         });
       }
 
@@ -1413,7 +1643,10 @@
           if (current.route === "ops") {
             await loadOperationsDashboard(force);
           }
-          apiStatusEl.textContent = `API status: conectada | tenders ${state.tenders.length} | alerts ${state.alerts.length} | tasks ${state.tasks.length}`;
+          const errorCount = Object.values(state.apiErrors).filter(Boolean).length;
+          apiStatusEl.textContent = errorCount
+            ? `API status: parcial | tenders ${state.tenders.length} | alerts ${state.alerts.length} | tasks ${state.tasks.length} | warnings ${errorCount}`
+            : `API status: conectada | tenders ${state.tenders.length} | alerts ${state.alerts.length} | tasks ${state.tasks.length}`;
           if (current.route === "ops") return renderOpsView();
           if (current.route === "alerts") return renderAlertsView();
           if (current.route === "tasks") return renderTasksView();

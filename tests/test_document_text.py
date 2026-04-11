@@ -8,8 +8,10 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.dependencies import document as document_dependencies
 from app.dependencies import document_text as document_text_dependencies
 from app.main import create_app
+from app.services.document import DocumentQueryService
 from app.services.document_text import DocumentTextQueryService
 from procurement_db.base import Base
 from procurement_db.models import Document, DocumentPageText, IngestionRun, Tender
@@ -231,3 +233,25 @@ def test_get_document_text_endpoint_returns_404_for_missing_document() -> None:
     response = client.get("/api/v1/documents/00000000-0000-0000-0000-000000000000/text")
 
     assert response.status_code == 404
+
+
+def test_get_document_metadata_and_download_endpoints() -> None:
+    session_manager = build_session_manager()
+    pdf_document, _ = seed_documents(session_manager)
+
+    app = create_app()
+    app.dependency_overrides[document_dependencies.get_document_query_service] = lambda: DocumentQueryService(session_manager)
+    client = TestClient(app)
+
+    metadata_response = client.get(f"/api/v1/documents/{pdf_document.id}")
+    assert metadata_response.status_code == 200
+    metadata_payload = metadata_response.json()
+    assert metadata_payload["download_url"] == f"/api/v1/documents/{pdf_document.id}/download"
+    assert metadata_payload["file_extension"] == "pdf"
+    assert metadata_payload["file_size_bytes"] > 0
+
+    download_response = client.get(metadata_payload["download_url"])
+    assert download_response.status_code == 200
+    assert download_response.headers["content-type"].startswith("application/pdf")
+    assert "inline;" in download_response.headers["content-disposition"]
+    assert len(download_response.content) > 0

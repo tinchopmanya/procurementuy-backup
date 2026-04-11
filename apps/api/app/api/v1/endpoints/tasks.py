@@ -10,9 +10,11 @@ router = APIRouter()
 @router.get("/tasks", response_model=WorkflowTasksResponse)
 def list_tasks(
     limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0, le=5000),
+    order: str = Query(default="updated_desc"),
     service: WorkflowTaskQueryService = Depends(get_workflow_task_query_service),
 ) -> WorkflowTasksResponse:
-    return WorkflowTasksResponse(items=service.list_tasks(limit=limit))
+    return WorkflowTasksResponse(items=service.list_tasks(limit=limit, offset=offset, order=order))
 
 
 @router.patch("/tasks/{task_id}", response_model=WorkflowTaskItem)

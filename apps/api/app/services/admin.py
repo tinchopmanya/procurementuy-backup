@@ -277,6 +277,7 @@ class OperationsSummaryService:
 
         items = [
             RecentDownloadItem(
+                document_id=document.id,
                 happened_at=document.downloaded_at,
                 run_started_at=None,
                 tender_id=tender.id,
@@ -291,11 +292,13 @@ class OperationsSummaryService:
                 size_mb=_mb(len(document.content_bytes or b"")),
                 status="downloaded",
                 failure_reason=None,
+                download_url=f"/api/v1/documents/{document.id}/download",
             )
             for document, tender in rows
         ]
         items.extend(
             RecentDownloadItem(
+                document_id=None,
                 happened_at=failure.run_started_at,
                 run_started_at=failure.run_started_at,
                 tender_id=failure.tender_id,
@@ -310,6 +313,7 @@ class OperationsSummaryService:
                 size_mb=None,
                 status=failure.status,
                 failure_reason=failure.failure_reason,
+                download_url=None,
             )
             for failure in failed_rows
         )
@@ -465,6 +469,7 @@ class OperationsSummaryService:
                     status=row.status,
                     detail=row.failure_reason,
                     happened_at=row.run_started_at,
+                    download_url=None,
                 )
                 for row in failed_rows
                 if row.status == "timeout"
@@ -867,6 +872,7 @@ class OperationsSummaryService:
             status=status,
             detail=detail,
             happened_at=document.downloaded_at,
+            download_url=f"/api/v1/documents/{document.id}/download",
         )
 
     def _issue_tender_from_tender(

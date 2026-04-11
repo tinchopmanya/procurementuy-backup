@@ -12,8 +12,18 @@ class TenderListItem(BaseModel):
     status: str
     published_at: datetime | None
     closing_at: datetime | None
+    created_at: datetime
     procurement_method: str | None
     source_record_id: str | None
+    organization_name: str | None = None
+    document_count: int = 0
+    facts_count: int = 0
+    alerts_count: int = 0
+    tasks_count: int = 0
+    latest_document_at: datetime | None = None
+    scored_at: datetime | None = None
+    opportunity_bucket: str | None = None
+    risk_bucket: str | None = None
 
 
 class TenderListResponse(BaseModel):
@@ -31,6 +41,13 @@ class TenderDocumentItem(BaseModel):
     sha256: str
     mime_type: str | None
     downloaded_at: datetime | None
+    created_at: datetime
+    file_size_bytes: int | None = None
+    file_extension: str | None = None
+    source_domain: str | None = None
+    text_extraction_status: str | None = None
+    text_extracted_at: datetime | None = None
+    download_url: str | None = None
 
 
 class TenderDocumentsResponse(BaseModel):

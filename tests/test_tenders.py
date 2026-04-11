@@ -80,3 +80,16 @@ def test_list_tenders_returns_latest_items() -> None:
     assert payload["items"][0]["id"] is not None
     assert payload["items"][0]["external_id"] == "arce-current-calls:2"
     assert payload["items"][0]["procurement_method"] == "CD"
+    assert payload["items"][0]["created_at"] is not None
+    assert payload["items"][0]["document_count"] == 0
+
+
+def test_list_tenders_supports_order_and_offset() -> None:
+    client = build_client()
+
+    response = client.get("/api/v1/tenders?limit=1&offset=1&order=published_desc")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert len(payload["items"]) == 1
+    assert payload["items"][0]["external_id"] == "arce-current-calls:1"
