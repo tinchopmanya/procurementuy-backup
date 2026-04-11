@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -50,58 +50,110 @@ def build_session_manager() -> StubSessionManager:
     return StubSessionManager(session_factory)
 
 
-def seed_operations_fixture(session_manager: StubSessionManager) -> None:
+def seed_operations_fixture(session_manager: StubSessionManager) -> dict[str, str]:
     now = datetime(2026, 4, 9, 12, 0, tzinfo=UTC)
     with session_manager.session() as session:
         source_ingest = SourceSystem(code="arce_current_calls", name="ARCE current calls", base_url="https://example.test", active=True)
-        source_docs = SourceSystem(code="arce_tender_documents", name="ARCE tender documents", base_url="https://example.test/docs", active=True)
-        source_text = SourceSystem(code="document_text_extraction", name="Document text extraction", base_url="postgresql://documents", active=True)
+        source_docs = SourceSystem(
+            code="arce_tender_documents",
+            name="ARCE tender documents",
+            base_url="https://www.comprasestatales.gub.uy/Pliegos",
+            active=True,
+        )
 
-        tender = Tender(
+        tender_one = Tender(
             external_id="arce-current-calls:ops-1",
-            title="Tender ops",
+            title="Tender ops uno",
             status="active",
             source_record_id="ops-1",
-            published_at=now,
+            published_at=now - timedelta(days=2),
+            closing_at=now + timedelta(days=10),
         )
-        document = Document(
-            tender=tender,
+        tender_two = Tender(
+            external_id="arce-current-calls:ops-2",
+            title="Tender ops dos",
+            status="active",
+            source_record_id="ops-2",
+            published_at=now - timedelta(days=1),
+            closing_at=now + timedelta(days=5),
+        )
+
+        document_one = Document(
+            tender=tender_one,
             document_type="pliego",
-            file_name="pliego_ops.pdf",
-            title="Pliego ops",
-            source_url="https://example.test/pliego_ops.pdf",
-            storage_path="arce_current_calls/ops-1/pliego/pliego_ops.pdf",
+            file_name="pliego_ops_1.pdf",
+            title="Pliego principal",
+            source_url="https://www.comprasestatales.gub.uy/Pliegos/pliego_ops_1.pdf",
+            storage_path="arce_current_calls/ops-1/pliego/pliego_ops_1.pdf",
             sha256="a" * 64,
             mime_type="application/pdf",
             downloaded_at=now,
-            content_bytes=b"pdf-binary",
+            content_bytes=b"a" * 1024,
             text_extraction_status="completed",
-            text_extracted_at=now,
+            text_extracted_at=now + timedelta(minutes=5),
         )
+        document_two = Document(
+            tender=tender_one,
+            document_type="aclaracion_llamado",
+            file_name="aclaracion_ops_1.docx",
+            title="Aclaracion uno",
+            source_url="https://www.comprasestatales.gub.uy/Aclaraciones/aclaracion_ops_1.docx",
+            storage_path="arce_current_calls/ops-1/aclaraciones/aclaracion_ops_1.docx",
+            sha256="b" * 64,
+            mime_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            downloaded_at=now - timedelta(hours=1),
+            content_bytes=b"b" * 4096,
+            text_extraction_status="pending",
+            text_extraction_error="not yet processed",
+        )
+        document_three = Document(
+            tender=tender_two,
+            document_type="pliego",
+            file_name="pliego_ops_2.pdf",
+            title="Pliego tender dos",
+            source_url="https://www.comprasestatales.gub.uy/Pliegos/pliego_ops_2.pdf",
+            storage_path="arce_current_calls/ops-2/pliego/pliego_ops_2.pdf",
+            sha256="c" * 64,
+            mime_type="application/pdf",
+            downloaded_at=now - timedelta(hours=2),
+            content_bytes=b"c" * 2048,
+            text_extraction_status="completed",
+            text_extracted_at=now - timedelta(hours=1, minutes=30),
+        )
+
         extraction_run = ExtractionRun(
             extractor_name="deterministic_rules_v1",
             status="completed",
-            started_at=now,
-            finished_at=now,
-            documents_seen=1,
-            facts_written=1,
+            started_at=now - timedelta(minutes=20),
+            finished_at=now - timedelta(minutes=18),
+            documents_seen=2,
+            facts_written=2,
         )
+
         session.add_all(
             [
                 source_ingest,
                 source_docs,
-                source_text,
-                tender,
-                document,
+                tender_one,
+                tender_two,
+                document_one,
+                document_two,
+                document_three,
                 DocumentPageText(
-                    document=document,
+                    document=document_one,
                     page_number=1,
                     text_content="contenido pagina 1",
                     extraction_method="pdf_native_pypdf",
                 ),
+                DocumentPageText(
+                    document=document_three,
+                    page_number=1,
+                    text_content="contenido pagina tender dos",
+                    extraction_method="pdf_native_pypdf",
+                ),
                 ExtractedFact(
                     extraction_run=extraction_run,
-                    document=document,
+                    document=document_one,
                     fact_name="organismo",
                     fact_value="Ministerio test",
                     fact_value_text="Ministerio test",
@@ -113,38 +165,52 @@ def seed_operations_fixture(session_manager: StubSessionManager) -> None:
                     confidence=0.99,
                     extractor_name="deterministic_rules_v1",
                 ),
+                ExtractedFact(
+                    extraction_run=extraction_run,
+                    document=document_one,
+                    fact_name="criterio_precio",
+                    fact_value="si",
+                    fact_value_text="Si",
+                    fact_value_num=None,
+                    unit=None,
+                    source_snippet="criterio precio",
+                    page_from=1,
+                    page_to=1,
+                    confidence=0.98,
+                    extractor_name="deterministic_rules_v1",
+                ),
                 TenderScore(
-                    tender=tender,
+                    tender=tender_one,
                     scorer_name="deterministic_tender_score_v1",
                     opportunity_score=75.0,
                     opportunity_bucket="high",
                     risk_score=30.0,
                     risk_bucket="low",
                     reasons_json=[],
-                    scored_at=now,
+                    scored_at=now + timedelta(minutes=10),
                 ),
                 Alert(
-                    tender=tender,
+                    tender=tender_one,
                     alert_type="opportunity_score_high",
                     severity="medium",
                     message="Tender prioritario",
                     payload_json={},
-                    triggered_at=now,
-                    updated_at=now,
+                    triggered_at=now + timedelta(minutes=11),
+                    updated_at=now + timedelta(minutes=12),
                 ),
                 WorkflowTask(
-                    tender=tender,
+                    tender=tender_one,
                     task_type="prioritize_high_opportunity_tender",
                     title="Priorizar tender",
                     status="open",
                     payload_json={},
-                    updated_at=now,
+                    updated_at=now + timedelta(minutes=13),
                 ),
                 IngestionRun(
                     source_system=source_ingest,
                     status="completed",
-                    started_at=now,
-                    finished_at=now,
+                    started_at=now - timedelta(days=2),
+                    finished_at=now - timedelta(days=2, minutes=-5),
                     records_seen=10,
                     records_written=10,
                     metadata_json={"source_code": "arce_current_calls"},
@@ -152,52 +218,122 @@ def seed_operations_fixture(session_manager: StubSessionManager) -> None:
                 IngestionRun(
                     source_system=source_docs,
                     status="completed",
-                    started_at=now,
-                    finished_at=now,
-                    records_seen=5,
-                    records_written=1,
+                    started_at=now - timedelta(minutes=30),
+                    finished_at=now - timedelta(minutes=15),
+                    records_seen=2,
+                    records_written=3,
                     metadata_json={
                         "source_code": "arce_tender_documents",
-                        "documents_detected": 2,
-                        "documents_written": 1,
-                        "documents_failed": 1,
+                        "documents_detected": 5,
+                        "documents_written": 3,
+                        "documents_failed": 2,
+                        "documents_skipped": 1,
                         "documents_deduplicated": 0,
-                        "mb_downloaded": 1.25,
+                        "mb_downloaded": 0.01,
+                        "failed_documents": [
+                            {
+                                "tender_external_id": tender_two.external_id,
+                                "source_url": "https://www.comprasestatales.gub.uy/Pliegos/timeout_ops_2.pdf",
+                                "error_type": "TimeoutError",
+                                "error": "document download exceeded 20s wall-clock timeout",
+                            },
+                            {
+                                "tender_external_id": tender_one.external_id,
+                                "source_url": "https://www.comprasestatales.gub.uy/Aclaraciones/fallo_ops_1.pdf",
+                                "error_type": "HTTPError",
+                                "error": "404 not found",
+                            },
+                        ],
                     },
-                ),
-                IngestionRun(
-                    source_system=source_text,
-                    status="completed",
-                    started_at=now,
-                    finished_at=now,
-                    records_seen=1,
-                    records_written=1,
-                    metadata_json={"source_code": "document_text_extraction", "documents_extracted": 1},
                 ),
                 extraction_run,
             ]
         )
         session.commit()
+        return {"tender_one_id": str(tender_one.id), "tender_two_id": str(tender_two.id)}
+
+
+def build_client(session_manager: StubSessionManager) -> TestClient:
+    app = create_app()
+    app.dependency_overrides[admin_dependencies.get_operations_summary_service] = lambda: OperationsSummaryService(session_manager)
+    return TestClient(app)
 
 
 def test_admin_operations_summary_endpoint() -> None:
     session_manager = build_session_manager()
     seed_operations_fixture(session_manager)
-
-    app = create_app()
-    app.dependency_overrides[admin_dependencies.get_operations_summary_service] = lambda: OperationsSummaryService(session_manager)
-    client = TestClient(app)
+    client = build_client(session_manager)
 
     response = client.get("/api/v1/admin/operations/summary?run_limit=5")
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["pipeline"]["tenders_total"] == 1
-    assert payload["pipeline"]["tenders_scored"] == 1
-    assert payload["documents"]["total_documents"] == 1
-    assert payload["documents"]["duplicate_rows"] == 0
-    assert payload["documents"]["documents_with_text"] == 1
-    assert payload["facts"]["total_facts"] == 1
-    assert payload["facts"]["documents_with_facts"] == 1
-    assert payload["facts"]["coverage_pct_documents_with_text"] == 100.0
+    assert payload["kpis"]["tenders_total"] == 2
+    assert payload["kpis"]["documents_total"] == 3
+    assert payload["documents"]["documents_with_text"] == 2
+    assert payload["facts"]["total_facts"] == 2
+    assert payload["downloads"]["failed_documents"] == 2
+    assert payload["downloads"]["skipped_documents"] == 1
     assert any(run["job_code"] == "arce_tender_documents" for run in payload["recent_runs"])
+
+
+def test_admin_dashboard_support_endpoints() -> None:
+    session_manager = build_session_manager()
+    ids = seed_operations_fixture(session_manager)
+    client = build_client(session_manager)
+
+    funnel = client.get("/api/v1/admin/pipeline/funnel")
+    assert funnel.status_code == 200
+    funnel_payload = funnel.json()
+    assert [item["key"] for item in funnel_payload["stages"]] == [
+        "tenders",
+        "documents",
+        "page_text",
+        "facts",
+        "scores",
+        "alerts",
+        "tasks",
+    ]
+    assert funnel_payload["stages"][2]["item_count"] == 2
+
+    recent = client.get("/api/v1/admin/downloads/recent?limit=5")
+    assert recent.status_code == 200
+    recent_payload = recent.json()
+    assert any(item["status"] == "downloaded" for item in recent_payload["items"])
+    assert any(item["status"] == "timeout" for item in recent_payload["items"])
+
+    by_source = client.get("/api/v1/admin/downloads/by-source")
+    assert by_source.status_code == 200
+    by_source_payload = by_source.json()
+    assert any(item["source_label"] == "www.comprasestatales.gub.uy/Pliegos" for item in by_source_payload["items"])
+
+    by_type = client.get("/api/v1/admin/downloads/by-type")
+    assert by_type.status_code == 200
+    by_type_payload = by_type.json()
+    assert any(item["extension"] == "pdf" for item in by_type_payload["items"])
+
+    issues = client.get("/api/v1/admin/issues?limit=5")
+    assert issues.status_code == 200
+    issues_payload = issues.json()
+    assert issues_payload["recent_timeouts"][0]["status"] == "timeout"
+    assert issues_payload["documents_without_text"][0]["status"] == "pending"
+    assert issues_payload["tenders_without_facts"][0]["external_id"] == "arce-current-calls:ops-2"
+    assert issues_payload["tenders_without_score"][0]["external_id"] == "arce-current-calls:ops-2"
+
+    lineage = client.get(f"/api/v1/admin/tenders/{ids['tender_one_id']}/lineage")
+    assert lineage.status_code == 200
+    lineage_payload = lineage.json()
+    assert lineage_payload["external_id"] == "arce-current-calls:ops-1"
+    assert lineage_payload["stages"][1]["count"] == 2
+    assert lineage_payload["score"]["opportunity_bucket"] == "high"
+    assert lineage_payload["documents"][0]["text_page_count"] >= 0
+
+
+def test_admin_tender_lineage_returns_404_for_unknown_tender() -> None:
+    session_manager = build_session_manager()
+    seed_operations_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/admin/tenders/does-not-exist/lineage")
+
+    assert response.status_code == 404

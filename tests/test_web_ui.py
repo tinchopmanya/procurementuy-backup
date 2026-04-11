@@ -18,3 +18,5 @@ def test_web_ui_is_served_from_api() -> None:
     assert "Ordenar por cierre" in response.text
     assert "Volver al inbox" in response.text
     assert "Ops" in response.text
+    assert "Explainable Ops Dashboard" in response.text
+    assert "Lineage simple" in response.text

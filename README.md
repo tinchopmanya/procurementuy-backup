@@ -1,6 +1,6 @@
 # Procurement Intelligence UY
 
-Base operativa de procurement intelligence para Uruguay, con foco actual en volver operable el flujo end-to-end sobre llamados vigentes de ARCE.
+Base operativa de procurement intelligence para Uruguay, con foco actual en volver operable y entendible el flujo end-to-end sobre llamados vigentes de ARCE.
 
 ## Estado actual
 
@@ -18,6 +18,7 @@ La base actual ya cubre un flujo operativo minimo:
 - scoring, alerts y workflow tasks explicables
 - UI minima en `apps/web` servida por la API en `/app/`
 - filtros y orden basicos para operacion diaria
+- dashboard operativo explicable en `#/ops` con funnel, descargas, origenes, issues y lineage simple
 - estados de loading, empty y error en vistas principales
 
 Fuera de alcance por ahora:
@@ -208,17 +209,32 @@ Hardening adicional vigente al 2026-04-09:
 
 ## Observabilidad operativa
 
-Endpoint admin minimo:
+Endpoints admin del dashboard:
 
 ```powershell
 Invoke-RestMethod http://localhost:8000/api/v1/admin/operations/summary
+Invoke-RestMethod http://localhost:8000/api/v1/admin/pipeline/funnel
+Invoke-RestMethod http://localhost:8000/api/v1/admin/downloads/recent
+Invoke-RestMethod http://localhost:8000/api/v1/admin/downloads/by-source
+Invoke-RestMethod http://localhost:8000/api/v1/admin/downloads/by-type
+Invoke-RestMethod http://localhost:8000/api/v1/admin/issues
 ```
 
-Vista minima en la UI:
+Vista operativa en la UI:
 
 ```text
 http://localhost:8000/app/#/ops
 ```
+
+El dashboard responde de forma directa:
+
+- cuantos tenders y documentos existen
+- cuanto peso fue descargado
+- que cobertura tiene cada etapa del pipeline
+- de que origenes y tipos vienen los archivos
+- cuales son los archivos mas pesados
+- que fallos, timeouts o pendientes siguen abiertos
+- como se relaciona un tender con sus documents, page text, facts, score, alerts y tasks
 
 La vista Ops resume tenders, documents, texto, facts, score, alerts, tasks y runs recientes sin agregar dependencias nuevas ni sacar a PostgreSQL del rol de source of truth.
 

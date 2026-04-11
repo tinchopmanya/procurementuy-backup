@@ -370,6 +370,50 @@
         color: var(--high);
       }
 
+      .table-wrap {
+        overflow-x: auto;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.92rem;
+      }
+
+      th,
+      td {
+        text-align: left;
+        padding: 10px 8px;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+      }
+
+      th {
+        color: var(--muted);
+        font-size: 0.78rem;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+      }
+
+      .timeline {
+        display: grid;
+        gap: 10px;
+      }
+
+      .timeline-step {
+        display: grid;
+        grid-template-columns: 160px minmax(0, 1fr);
+        gap: 14px;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 14px;
+        background: rgba(255, 253, 248, 0.72);
+      }
+
+      .timeline-count {
+        font-size: 1.4rem;
+      }
+
       @media (max-width: 1100px) {
         .layout {
           grid-template-columns: 1fr;
@@ -390,6 +434,10 @@
 
         .toolbar .wide {
           grid-column: span 1;
+        }
+
+        .timeline-step {
+          grid-template-columns: 1fr;
         }
       }
     </style>
@@ -427,6 +475,12 @@
         tenderScores: new Map(),
         detailCache: new Map(),
         opsSummary: null,
+        opsFunnel: null,
+        opsRecentDownloads: null,
+        opsDownloadsBySource: null,
+        opsDownloadsByType: null,
+        opsIssues: null,
+        tenderLineageCache: new Map(),
         bootstrapLoaded: false,
         filters: {
           search: "",
@@ -486,6 +540,13 @@
         return `${Number(value || 0).toFixed(2)} MB`;
       }
 
+      function formatSizeBytes(value) {
+        if (value === null || value === undefined) return "Sin dato";
+        if (value >= 1024 * 1024) return formatMb(value / (1024 * 1024));
+        if (value >= 1024) return `${(value / 1024).toFixed(1)} KB`;
+        return `${value} B`;
+      }
+
       function formatFactValue(fact) {
         if (!fact) return "Sin dato";
         if (fact.fact_value_text) return fact.fact_value_text;
@@ -505,6 +566,12 @@
       function severityChip(value, label = null) {
         const normalized = (value || "low").toLowerCase();
         return `<span class="chip ${escapeHtml(normalized)}">${escapeHtml(label || normalized)}</span>`;
+      }
+
+      function statusChip(value) {
+        const normalized = (value || "unknown").toLowerCase();
+        const bucket = normalized === "failed" || normalized === "timeout" ? "high" : normalized === "pending" || normalized === "running" || normalized === "skipped" ? "medium" : "low";
+        return `<span class="chip ${escapeHtml(bucket)}">${escapeHtml(normalized)}</span>`;
       }
 
       function navState(route) {
@@ -633,9 +700,29 @@
         state.bootstrapLoaded = true;
       }
 
-      async function loadOperationsSummary(force = false) {
-        if (state.opsSummary && !force) return;
-        state.opsSummary = await apiFetch("/api/v1/admin/operations/summary");
+      async function loadOperationsDashboard(force = false) {
+        if (state.opsSummary && state.opsFunnel && state.opsRecentDownloads && state.opsDownloadsBySource && state.opsDownloadsByType && state.opsIssues && !force) return;
+        const [summary, funnel, recentDownloads, bySource, byType, issues] = await Promise.all([
+          apiFetch("/api/v1/admin/operations/summary"),
+          apiFetch("/api/v1/admin/pipeline/funnel"),
+          apiFetch("/api/v1/admin/downloads/recent?limit=12"),
+          apiFetch("/api/v1/admin/downloads/by-source"),
+          apiFetch("/api/v1/admin/downloads/by-type"),
+          apiFetch("/api/v1/admin/issues?limit=8"),
+        ]);
+        state.opsSummary = summary;
+        state.opsFunnel = funnel;
+        state.opsRecentDownloads = recentDownloads;
+        state.opsDownloadsBySource = bySource;
+        state.opsDownloadsByType = byType;
+        state.opsIssues = issues;
+      }
+
+      async function loadTenderLineage(tenderId, force = false) {
+        if (state.tenderLineageCache.has(tenderId) && !force) return state.tenderLineageCache.get(tenderId);
+        const lineage = await apiFetch(`/api/v1/admin/tenders/${tenderId}/lineage`);
+        state.tenderLineageCache.set(tenderId, lineage);
+        return lineage;
       }
       function buildInboxStats(items) {
         const scored = items.filter((tender) => scoreForTender(tender.id)).length;
@@ -828,6 +915,45 @@
           </div>
         `;
       }
+
+      function renderTenderLineage(lineage) {
+        if (!lineage) return `<div class="panel"><h3>Lineage simple</h3><div class="empty">Sin lineage disponible.</div></div>`;
+        return `
+          <div class="panel">
+            <h3>Lineage simple</h3>
+            <p class="muted">Tender -> Documents -> Page text -> Facts -> Score -> Alerts -> Workflow tasks</p>
+            <div class="timeline">${lineage.stages.map((stage) => `
+              <div class="timeline-step">
+                <div>
+                  <small class="muted">${escapeHtml(stage.label)}</small>
+                  <div class="timeline-count">${formatNumber(stage.count)}</div>
+                  ${statusChip(stage.status)}
+                </div>
+                <div>
+                  <div>${escapeHtml(stage.detail || "Sin detalle")}</div>
+                  <div class="submeta"><span>${escapeHtml(formatDate(stage.last_updated_at))}</span></div>
+                </div>
+              </div>
+            `).join("")}</div>
+          </div>
+        `;
+      }
+
+      function renderSimpleTable(headers, rows, emptyMessage) {
+        if (!rows.length) return `<div class="empty">${escapeHtml(emptyMessage)}</div>`;
+        return `
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>${headers.map((header) => `<th>${escapeHtml(header)}</th>`).join("")}</tr>
+              </thead>
+              <tbody>
+                ${rows.map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join("")}</tr>`).join("")}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
       async function renderTenderDetail(tenderId) {
         navState("inbox");
         titleEl.textContent = "Detalle de tender";
@@ -838,6 +964,7 @@
           return;
         }
         renderLoading("Cargando detalle del tender...");
+        const lineage = await loadTenderLineage(tender.id).catch(() => null);
         const detail = detailForTender(tender.id);
         const facts = detail.facts;
         const documents = detail.documents;
@@ -873,6 +1000,7 @@
               <h3>Revision operativa</h3>
               <div class="grid three">${renderFactHighlights(facts)}</div>
             </div>
+            ${renderTenderLineage(lineage)}
             ${renderScoreSection(scoreForTender(tender.id))}
             <div class="grid two">
               <div class="panel">
@@ -1024,84 +1152,142 @@
 
       function renderOpsView() {
         navState("ops");
-        titleEl.textContent = "Ops";
-        subtitleEl.textContent = "Visibilidad minima del pipeline, documentos y runs recientes sobre PostgreSQL.";
+        titleEl.textContent = "Explainable Ops Dashboard";
+        subtitleEl.textContent = "Panorama operativo para entender datos, origen, pipeline, peso descargado y pendientes sin leer SQL.";
         const summary = state.opsSummary;
-        const fetchRun = summary.recent_runs.find((run) => run.job_code === "arce_tender_documents");
-        const textRun = summary.recent_runs.find((run) => run.job_code === "document_text_extraction");
-        const factsRun = summary.recent_runs.find((run) => run.run_type === "extraction");
+        const funnel = state.opsFunnel?.stages || [];
+        const recentDownloads = state.opsRecentDownloads?.items || [];
+        const bySource = state.opsDownloadsBySource?.items || [];
+        const byType = state.opsDownloadsByType?.items || [];
+        const issues = state.opsIssues || {
+          recent_timeouts: [],
+          heavy_files: [],
+          documents_without_text: [],
+          tenders_without_facts: [],
+          tenders_without_score: [],
+          duplicate_signals: [],
+          problematic_file_types: [],
+        };
         appEl.innerHTML = `
           <div class="grid">
             <div class="panel">
-              <h3>Pipeline</h3>
+              <h3>Panorama general</h3>
+              <p class="muted">Que existe hoy y cuanto ya fue procesado.</p>
               <div class="stats">
-                <div class="stat"><span class="stat-label">Tenders</span><span class="stat-value">${formatNumber(summary.pipeline.tenders_total)}</span></div>
-                <div class="stat"><span class="stat-label">Con score</span><span class="stat-value">${formatNumber(summary.pipeline.tenders_scored)}</span></div>
-                <div class="stat"><span class="stat-label">Alerts</span><span class="stat-value">${formatNumber(summary.pipeline.alerts_total)}</span></div>
-                <div class="stat"><span class="stat-label">Tasks</span><span class="stat-value">${formatNumber(summary.pipeline.tasks_total)}</span></div>
+                <div class="stat"><span class="stat-label">Llamados detectados</span><span class="stat-value">${formatNumber(summary.kpis.tenders_total)}</span></div>
+                <div class="stat"><span class="stat-label">Documentos descargados</span><span class="stat-value">${formatNumber(summary.kpis.documents_total)}</span></div>
+                <div class="stat"><span class="stat-label">Peso total descargado</span><span class="stat-value">${formatMb(summary.kpis.total_downloaded_mb)}</span></div>
+                <div class="stat"><span class="stat-label">Texto extraido</span><span class="stat-value">${formatNumber(summary.kpis.documents_with_text)}</span></div>
+                <div class="stat"><span class="stat-label">Hechos estructurados</span><span class="stat-value">${formatNumber(summary.kpis.facts_total)}</span></div>
+                <div class="stat"><span class="stat-label">Tenders scored</span><span class="stat-value">${formatNumber(summary.kpis.tenders_scored)}</span></div>
+                <div class="stat"><span class="stat-label">Alertas generadas</span><span class="stat-value">${formatNumber(summary.kpis.alerts_total)}</span></div>
+                <div class="stat"><span class="stat-label">Tareas operativas</span><span class="stat-value">${formatNumber(summary.kpis.tasks_total)}</span></div>
               </div>
               <div class="submeta">
-                <span>Ultimo score: ${escapeHtml(formatDate(summary.pipeline.last_score_at))}</span>
-                <span>Ultima alert: ${escapeHtml(formatDate(summary.pipeline.last_alert_at))}</span>
-                <span>Ultima task: ${escapeHtml(formatDate(summary.pipeline.last_task_at))}</span>
+                <span>Descargas fallidas recientes: ${formatNumber(summary.downloads.failed_documents)}</span>
+                <span>Descargas omitidas recientes: ${formatNumber(summary.downloads.skipped_documents)}</span>
+                <span>Ultima descarga: ${escapeHtml(formatDate(summary.downloads.last_download_at))}</span>
               </div>
             </div>
             <div class="panel">
-              <h3>Documents</h3>
-              <div class="stats">
-                <div class="stat"><span class="stat-label">Documents</span><span class="stat-value">${formatNumber(summary.documents.total_documents)}</span></div>
-                <div class="stat"><span class="stat-label">Duplicados</span><span class="stat-value">${formatNumber(summary.documents.duplicate_rows)}</span></div>
-                <div class="stat"><span class="stat-label">Tamano total</span><span class="stat-value">${formatMb(summary.documents.total_size_mb)}</span></div>
-                <div class="stat"><span class="stat-label">Con texto</span><span class="stat-value">${formatNumber(summary.documents.documents_with_text)}</span></div>
+              <h3>Funnel del pipeline</h3>
+              <p class="muted">Tenders -> Documents -> Page text -> Extracted facts -> Scores -> Alerts -> Workflow tasks</p>
+              <div class="timeline">${funnel.map((stage) => `
+                <div class="timeline-step">
+                  <div>
+                    <small class="muted">${escapeHtml(stage.label)}</small>
+                    <div class="timeline-count">${formatNumber(stage.item_count)}</div>
+                    <div class="muted">${escapeHtml(stage.item_label)}</div>
+                  </div>
+                  <div>
+                    <div>${stage.coverage_pct !== null ? `${escapeHtml(stage.coverage_label || "Cobertura")}: <strong>${escapeHtml(stage.coverage_pct)}%</strong>` : `<strong>Etapa base</strong>`}</div>
+                    <div class="submeta">
+                      ${stage.coverage_count !== null ? `<span>${escapeHtml(formatNumber(stage.coverage_count))}</span>` : ""}
+                      <span>Ultima actividad: ${escapeHtml(formatDate(stage.last_updated_at))}</span>
+                    </div>
+                    <div class="muted">${escapeHtml(stage.notes || "")}</div>
+                  </div>
+                </div>
+              `).join("")}</div>
+            </div>
+            <div class="grid two">
+              <div class="panel">
+                <h3>Origen de los datos</h3>
+                <p class="muted">De donde salen los documentos y donde hubo mas peso o mas fallos.</p>
+                ${renderSimpleTable(
+                  ["Origen", "Docs", "Peso", "Fallos", "Tipos", "Ultima actividad"],
+                  bySource.map((item) => [
+                    escapeHtml(item.source_label),
+                    escapeHtml(formatNumber(item.documents_total)),
+                    escapeHtml(formatMb(item.total_size_mb)),
+                    escapeHtml(formatNumber(item.failed_total)),
+                    escapeHtml(item.file_types.join(", ") || "Sin dato"),
+                    escapeHtml(formatDate(item.last_activity_at)),
+                  ]),
+                  "Sin datos por origen."
+                )}
               </div>
-              <div class="submeta">
-                <span>Grupos duplicados: ${formatNumber(summary.documents.duplicate_groups)}</span>
-                <span>Paginas con texto: ${formatNumber(summary.documents.text_pages)}</span>
+              <div class="panel">
+                <h3>Tipos de archivo predominantes</h3>
+                <p class="muted">Que formatos pesan mas y cuales convierten mejor a texto.</p>
+                ${renderSimpleTable(
+                  ["Tipo", "Docs", "Peso", "Con texto", "Fallos"],
+                  byType.map((item) => [
+                    escapeHtml(item.extension),
+                    escapeHtml(formatNumber(item.documents_total)),
+                    escapeHtml(formatMb(item.total_size_mb)),
+                    escapeHtml(formatNumber(item.documents_with_text)),
+                    escapeHtml(formatNumber(item.failed_total)),
+                  ]),
+                  "Sin datos por tipo."
+                )}
               </div>
             </div>
             <div class="panel">
-              <h3>Facts</h3>
-              <div class="stats">
-                <div class="stat"><span class="stat-label">Facts</span><span class="stat-value">${formatNumber(summary.facts.total_facts)}</span></div>
-                <div class="stat"><span class="stat-label">Docs con facts</span><span class="stat-value">${formatNumber(summary.facts.documents_with_facts)}</span></div>
-                <div class="stat"><span class="stat-label">Cobertura docs</span><span class="stat-value">${summary.facts.coverage_pct_documents_with_text}%</span></div>
-                <div class="stat"><span class="stat-label">Cobertura tenders</span><span class="stat-value">${summary.facts.coverage_pct_tenders}%</span></div>
-              </div>
-              <div class="submeta">
-                <span>Tenders con facts: ${formatNumber(summary.facts.tenders_with_facts)}</span>
-              </div>
+              <h3>Descargas recientes</h3>
+              <p class="muted">Tabla operativa para ver que se bajo, de donde vino y que fallo.</p>
+              ${renderSimpleTable(
+                ["Fecha", "Tender", "Origen", "Tipo", "Tamano", "Estado", "Detalle"],
+                recentDownloads.map((item) => [
+                  escapeHtml(formatDate(item.happened_at || item.run_started_at)),
+                  item.tender_id ? `<a href="#/tender/${escapeHtml(item.tender_id)}">${escapeHtml(item.tender_external_id || item.tender_title || "Tender")}</a>` : escapeHtml(item.tender_external_id || "Sin tender"),
+                  `${escapeHtml(item.source_label)}<div class="muted">${escapeHtml(item.source_url)}</div>`,
+                  escapeHtml(item.extension),
+                  escapeHtml(item.size_mb !== null ? formatMb(item.size_mb) : "Sin dato"),
+                  statusChip(item.status),
+                  escapeHtml(item.failure_reason || ""),
+                ]),
+                "Sin descargas recientes."
+              )}
             </div>
-            <div class="grid three">
+            <div class="grid two">
               <div class="panel">
-                <h3>Ultimo fetch docs</h3>
-                ${fetchRun ? `
-                  <div class="kv-list">
-                    <div class="kv-item"><strong>Status</strong><div>${escapeHtml(fetchRun.status)}</div></div>
-                    <div class="kv-item"><strong>Detectados / escritos</strong><div>${formatNumber(fetchRun.metadata_json.documents_detected || 0)} / ${formatNumber(fetchRun.records_written || 0)}</div></div>
-                    <div class="kv-item"><strong>Fallidos / deduplicados</strong><div>${formatNumber(fetchRun.metadata_json.documents_failed || 0)} / ${formatNumber(fetchRun.metadata_json.documents_deduplicated || 0)}</div></div>
-                    <div class="kv-item"><strong>MB descargados</strong><div>${formatMb(fetchRun.metadata_json.mb_downloaded || 0)}</div></div>
-                    <div class="kv-item"><strong>Documento actual</strong><div class="muted">${escapeHtml(fetchRun.metadata_json.current_document_url || "Sin dato")}</div></div>
-                  </div>` : `<div class="empty">Sin run de fetch docs.</div>`}
+                <h3>Archivos mas pesados</h3>
+                <p class="muted">Top de archivos que mas pesan hoy en la base.</p>
+                ${renderSimpleTable(
+                  ["Tender", "Archivo", "URL", "Tipo", "Tamano", "Estado"],
+                  issues.heavy_files.map((item) => [
+                    item.tender_id ? `<a href="#/tender/${escapeHtml(item.tender_id)}">${escapeHtml(item.tender_external_id || item.tender_title || "Tender")}</a>` : escapeHtml(item.tender_external_id || "Sin tender"),
+                    escapeHtml(item.file_name || "Sin nombre"),
+                    `<div class="muted">${escapeHtml(item.source_url)}</div>`,
+                    escapeHtml(item.extension),
+                    escapeHtml(item.size_mb !== null ? formatMb(item.size_mb) : "Sin dato"),
+                    statusChip(item.status || "unknown"),
+                  ]),
+                  "Sin archivos pesados detectados."
+                )}
               </div>
               <div class="panel">
-                <h3>Ultimo text extraction</h3>
-                ${textRun ? `
-                  <div class="kv-list">
-                    <div class="kv-item"><strong>Status</strong><div>${escapeHtml(textRun.status)}</div></div>
-                    <div class="kv-item"><strong>Docs vistos</strong><div>${formatNumber(textRun.records_seen)}</div></div>
-                    <div class="kv-item"><strong>Paginas escritas</strong><div>${formatNumber(textRun.records_written)}</div></div>
-                    <div class="kv-item"><strong>Docs extraidos</strong><div>${formatNumber(textRun.metadata_json.documents_extracted || 0)}</div></div>
-                  </div>` : `<div class="empty">Sin run de text extraction.</div>`}
-              </div>
-              <div class="panel">
-                <h3>Ultimo facts extraction</h3>
-                ${factsRun ? `
-                  <div class="kv-list">
-                    <div class="kv-item"><strong>Status</strong><div>${escapeHtml(factsRun.status)}</div></div>
-                    <div class="kv-item"><strong>Docs vistos</strong><div>${formatNumber(factsRun.records_seen)}</div></div>
-                    <div class="kv-item"><strong>Facts escritos</strong><div>${formatNumber(factsRun.records_written)}</div></div>
-                    <div class="kv-item"><strong>Extractor</strong><div>${escapeHtml(factsRun.job_code)}</div></div>
-                  </div>` : `<div class="empty">Sin run de facts extraction.</div>`}
+                <h3>Problemas y cuellos de botella</h3>
+                <p class="muted">Lo que esta fallando, omitido o pendiente hoy.</p>
+                <div class="list">
+                  <div class="row-card compact"><strong>Timeouts recientes</strong><div class="muted">${issues.recent_timeouts.map((item) => `${item.tender_external_id || "Sin tender"} -> ${item.file_name || item.source_url}`).join(" | ") || "Sin timeouts recientes."}</div></div>
+                  <div class="row-card compact"><strong>Documentos sin texto</strong><div class="muted">${issues.documents_without_text.map((item) => `${item.file_name || item.source_url} (${item.status || "sin status"})`).join(" | ") || "Sin pendientes de texto."}</div></div>
+                  <div class="row-card compact"><strong>Tenders sin facts</strong><div class="muted">${issues.tenders_without_facts.map((item) => item.external_id).join(" | ") || "Sin tenders sin facts."}</div></div>
+                  <div class="row-card compact"><strong>Tenders sin score</strong><div class="muted">${issues.tenders_without_score.map((item) => item.external_id).join(" | ") || "Sin tenders sin score."}</div></div>
+                  <div class="row-card compact"><strong>Duplicados detectados</strong><div class="muted">${issues.duplicate_signals.map((item) => `${item.tender_external_id} x${item.duplicate_count}`).join(" | ") || "Sin duplicados activos."}</div></div>
+                  <div class="row-card compact"><strong>Tipos problematicos</strong><div class="muted">${issues.problematic_file_types.map((item) => `${item.extension}: fallos ${item.failed_total}, sin texto ${item.without_text_total}`).join(" | ") || "Sin tipos problematicos."}</div></div>
+                </div>
               </div>
             </div>
             <div class="panel">
@@ -1205,7 +1391,10 @@
               state.tasks = state.tasks.map((task) => (task.id === updated.id ? updated : task));
               const current = getRoute();
               if (current.route === "tasks") renderTasksView();
-              else if (current.route === "tender" && current.id) await renderTenderDetail(current.id);
+              else if (current.route === "tender" && current.id) {
+                state.tenderLineageCache.delete(current.id);
+                await renderTenderDetail(current.id);
+              }
               else renderInbox();
             } catch (error) {
               window.alert(`No se pudo actualizar la task: ${error.message}`);
@@ -1222,7 +1411,7 @@
           renderLoading("Cargando datos operativos desde la API...");
           await loadBootstrapData(force);
           if (current.route === "ops") {
-            await loadOperationsSummary(force);
+            await loadOperationsDashboard(force);
           }
           apiStatusEl.textContent = `API status: conectada | tenders ${state.tenders.length} | alerts ${state.alerts.length} | tasks ${state.tasks.length}`;
           if (current.route === "ops") return renderOpsView();

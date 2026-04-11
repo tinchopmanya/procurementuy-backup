@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from datetime import datetime
 
 from pydantic import BaseModel
@@ -35,6 +36,24 @@ class OperationsFactsSummary(BaseModel):
     coverage_pct_tenders: float
 
 
+class OperationsDownloadSummary(BaseModel):
+    downloaded_documents: int
+    failed_documents: int
+    skipped_documents: int
+    last_download_at: datetime | None
+
+
+class OperationsKpiSummary(BaseModel):
+    tenders_total: int
+    documents_total: int
+    total_downloaded_mb: float
+    documents_with_text: int
+    facts_total: int
+    tenders_scored: int
+    alerts_total: int
+    tasks_total: int
+
+
 class OperationsRunSummary(BaseModel):
     run_type: str
     job_code: str
@@ -49,7 +68,190 @@ class OperationsRunSummary(BaseModel):
 
 
 class OperationsSummaryResponse(BaseModel):
+    kpis: OperationsKpiSummary
     pipeline: OperationsPipelineSummary
     documents: OperationsDocumentsSummary
     facts: OperationsFactsSummary
+    downloads: OperationsDownloadSummary
     recent_runs: list[OperationsRunSummary]
+
+
+class PipelineStageItem(BaseModel):
+    key: str
+    label: str
+    item_count: int
+    item_label: str
+    coverage_count: int | None
+    coverage_label: str | None
+    coverage_pct: float | None
+    last_updated_at: datetime | None
+    notes: str | None
+
+
+class PipelineFunnelResponse(BaseModel):
+    stages: list[PipelineStageItem]
+
+
+class RecentDownloadItem(BaseModel):
+    happened_at: datetime | None
+    run_started_at: datetime | None
+    tender_id: uuid.UUID | None
+    tender_external_id: str | None
+    tender_title: str | None
+    source_url: str
+    source_label: str
+    source_domain: str
+    file_name: str | None
+    extension: str
+    size_bytes: int | None
+    size_mb: float | None
+    status: str
+    failure_reason: str | None
+
+
+class RecentDownloadsResponse(BaseModel):
+    items: list[RecentDownloadItem]
+
+
+class DownloadsBySourceItem(BaseModel):
+    source_label: str
+    source_domain: str
+    documents_total: int
+    total_size_bytes: int
+    total_size_mb: float
+    failed_total: int
+    file_types: list[str]
+    last_activity_at: datetime | None
+
+
+class DownloadsBySourceResponse(BaseModel):
+    items: list[DownloadsBySourceItem]
+
+
+class DownloadsByTypeItem(BaseModel):
+    extension: str
+    documents_total: int
+    total_size_bytes: int
+    total_size_mb: float
+    documents_with_text: int
+    failed_total: int
+
+
+class DownloadsByTypeResponse(BaseModel):
+    items: list[DownloadsByTypeItem]
+
+
+class IssueDocumentItem(BaseModel):
+    document_id: uuid.UUID | None
+    tender_id: uuid.UUID | None
+    tender_external_id: str | None
+    tender_title: str | None
+    file_name: str | None
+    source_url: str
+    extension: str
+    size_bytes: int | None
+    size_mb: float | None
+    status: str | None
+    detail: str | None
+    happened_at: datetime | None
+
+
+class IssueTenderItem(BaseModel):
+    tender_id: uuid.UUID
+    external_id: str
+    title: str
+    closing_at: datetime | None
+    documents_total: int
+    facts_total: int
+    alerts_total: int
+    tasks_total: int
+
+
+class DuplicateSignalItem(BaseModel):
+    tender_id: uuid.UUID
+    tender_external_id: str
+    source_url: str
+    duplicate_count: int
+
+
+class ProblematicFileTypeItem(BaseModel):
+    extension: str
+    documents_total: int
+    failed_total: int
+    without_text_total: int
+    total_size_mb: float
+
+
+class OperationsIssuesResponse(BaseModel):
+    recent_timeouts: list[IssueDocumentItem]
+    heavy_files: list[IssueDocumentItem]
+    documents_without_text: list[IssueDocumentItem]
+    tenders_without_facts: list[IssueTenderItem]
+    tenders_without_score: list[IssueTenderItem]
+    duplicate_signals: list[DuplicateSignalItem]
+    problematic_file_types: list[ProblematicFileTypeItem]
+
+
+class TenderLineageStageItem(BaseModel):
+    key: str
+    label: str
+    count: int
+    status: str
+    detail: str | None
+    last_updated_at: datetime | None
+
+
+class TenderLineageDocumentItem(BaseModel):
+    document_id: uuid.UUID
+    file_name: str
+    title: str | None
+    document_type: str
+    source_url: str
+    extension: str
+    mime_type: str | None
+    size_bytes: int
+    size_mb: float
+    text_extraction_status: str
+    text_page_count: int
+    facts_count: int
+    downloaded_at: datetime | None
+    text_extracted_at: datetime | None
+    text_extraction_error: str | None
+
+
+class TenderLineageScoreItem(BaseModel):
+    scorer_name: str
+    opportunity_score: float
+    opportunity_bucket: str
+    risk_score: float
+    risk_bucket: str
+    scored_at: datetime
+
+
+class TenderLineageAlertItem(BaseModel):
+    alert_type: str
+    severity: str
+    message: str
+    triggered_at: datetime
+    updated_at: datetime
+
+
+class TenderLineageTaskItem(BaseModel):
+    task_type: str
+    title: str
+    status: str
+    updated_at: datetime
+    closed_at: datetime | None
+
+
+class TenderLineageResponse(BaseModel):
+    tender_id: uuid.UUID
+    external_id: str
+    title: str
+    status: str
+    closing_at: datetime | None
+    stages: list[TenderLineageStageItem]
+    documents: list[TenderLineageDocumentItem]
+    score: TenderLineageScoreItem | None
+    alerts: list[TenderLineageAlertItem]
+    tasks: list[TenderLineageTaskItem]

@@ -1,6 +1,6 @@
 # ROADMAP STATUS
 
-Fecha de actualizacion: 2026-04-09
+Fecha de actualizacion: 2026-04-10
 
 ## Referencia vigente
 
@@ -22,6 +22,7 @@ Milestone 4B: completado
 Milestone 4C: completado
 Milestone 5A: completado
 Milestone 5B: completado
+Milestone 5E: completado
 
 ## Milestone 1
 
@@ -49,6 +50,7 @@ Objetivo: bootstrap funcional y mantenible del MVP.
 - Las alertas actuales son una capa minima y no incluyen notificaciones externas ni workflow operativo.
 - El workflow actual es una capa minima de tareas y no incorpora asignacion, SLA ni colaboracion multiusuario.
 - La presentacion web actual es minima y prioriza operacion sobre refinamiento UX.
+- El roadmap maestro referenciado no esta presente en este checkout; se mantuvo alineacion por instruccion del repo y estado vigente documentado.
 - No existe OCR para PDFs escaneados o imagenes.
 - MinIO se mantiene como infraestructura disponible, pero el source of truth sigue en PostgreSQL.
 
@@ -180,27 +182,41 @@ Objetivo: reforzar la utilidad operativa de la presentation layer con filtros, o
 - [x] Cerrar validacion manual end-to-end sobre backend levantado con esquema/migraciones alineadas
 - [x] Mantener fuera de alcance notificaciones externas, OCR, LLM, embeddings y proyeccion real a Neo4j
 
+## Milestone 5E
+
+Objetivo: implementar un dashboard operativo explicable para entender visualmente datos, pipeline, descargas, origenes, cuellos de botella y lineage simple por tender sin introducir otra app ni depender de Neo4j.
+
+- [x] Extender `GET /api/v1/admin/operations/summary` con KPIs y resumen de descargas
+- [x] Exponer `GET /api/v1/admin/pipeline/funnel`
+- [x] Exponer `GET /api/v1/admin/downloads/recent`
+- [x] Exponer `GET /api/v1/admin/downloads/by-source`
+- [x] Exponer `GET /api/v1/admin/downloads/by-type`
+- [x] Exponer `GET /api/v1/admin/issues`
+- [x] Exponer `GET /api/v1/admin/tenders/{tender_id}/lineage`
+- [x] Reconvertir `#/ops` en dashboard operativo explicable con cards, funnel, descargas, origenes, tipos, archivos pesados, problemas y runs recientes
+- [x] Agregar lineage simple visible en el detalle de tender
+- [x] Cubrir endpoints admin nuevos/modificados con tests reproducibles
+- [x] Verificar que `/app/` siga servido por la API
+
+## Estado del milestone 5E
+
+Implementado:
+
+- dashboard operativo explicable en `/app/#/ops`
+- cards para tenders, documents, peso total, texto, facts, score, alerts y tasks
+- funnel de pipeline con cobertura y ultima actividad
+- tabla de descargas recientes con estados observables desde PostgreSQL e `ingestion_runs.metadata_json`
+- vista por origen y por tipo de archivo
+- top de archivos mas pesados
+- vista de problemas con timeouts, documentos sin texto, tenders sin facts, tenders sin score, duplicados y tipos problematicos
+- lineage simple por tender visible dentro del detalle
+
+Que sigue faltando:
+
+- validacion manual del dashboard contra una base real poblada en el entorno Docker
+- capturar estados mas finos por documento individual para `unchanged`, `skipped` y `deferred` sin depender de agregados de run
+- filtros operativos dentro de `#/ops` si el volumen de datos real ya lo pide
+
 ## Siguiente foco recomendado
 
-Pendiente de confirmar contra el roadmap maestro vigente `roadmap_master_uy_public_sector_core_2026-03-29.md` antes de expandir alcance.
-
-## Packet actual en curso
-
-Objetivo: hardening del downloader de documentos y visibilidad operativa minima del pipeline.
-
-Estado: en progreso
-
-Avances cerrados en codigo:
-
-- [x] Agregar unicidad real de `documents` por `tender_id + source_url`
-- [x] Agregar migracion de deduplicacion sobre datos vivos antes de imponer unicidad
-- [x] Endurecer `fetch_tender_documents` con trazabilidad de tender/url actual, bytes descargados y deduplicacion defensiva
-- [x] Exponer resumen admin minimo con pipeline, documents, facts y runs recientes
-- [x] Exponer vista minima `/app/#/ops`
-- [x] Cubrir hardening y endpoint admin con tests
-
-Pendiente para dar por validado el packet:
-
-- [ ] correr migracion nueva en entorno real
-- [ ] verificar que los duplicados existentes en `documents` queden eliminados
-- [ ] observar al menos una corrida real prolongada de `fetch_tender_documents` con la nueva version
+Ejecutar una validacion manual del dashboard sobre la base real levantada en Docker y cerrar un packet corto de ajustes de microcopy, columnas y thresholds usando datos vivos.
