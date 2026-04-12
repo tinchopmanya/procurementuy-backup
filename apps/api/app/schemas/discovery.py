@@ -101,6 +101,8 @@ class DownloadQueueItem(BaseModel):
     total_score: float | None
     decision: str
     decision_reason: str
+    supplier_evidence_candidate: bool = False
+    supplier_evidence_hint: str | None = None
     queue_status: str
     queue_status_updated_at: datetime | None = None
     claimed_at: datetime | None = None

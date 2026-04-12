@@ -77,6 +77,18 @@ class TenderSupplierSummary(BaseModel):
     historical_last_activity_at: str | None = None
 
 
+class TenderSupplierEvidenceDocumentItem(BaseModel):
+    document_id: uuid.UUID
+    file_name: str
+    document_type: str
+    text_extraction_status: str | None = None
+    evidence_status: str
+    evidence_score: int
+    matched_terms: list[str]
+    supplier_fact_names: list[str]
+    source_url: str
+
+
 class TenderTcrSignalItem(BaseModel):
     resolution_id: str
     resolution_date: str | None = None
@@ -99,4 +111,5 @@ class TenderEnrichmentResponse(BaseModel):
     amount_conversion_status: str
     amount_conversion_note: str | None = None
     suppliers: list[TenderSupplierSummary]
+    supplier_evidence_documents: list[TenderSupplierEvidenceDocumentItem]
     tcr_signals: list[TenderTcrSignalItem]

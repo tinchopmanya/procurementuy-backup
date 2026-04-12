@@ -445,6 +445,86 @@ def seed_tender_page_text_buyer_only_fixture(session_manager: StubSessionManager
         return tender
 
 
+def seed_tender_fact_buyer_only_fixture(session_manager: StubSessionManager) -> Tender:
+    with session_manager.session() as session:
+        supplier = Supplier(
+            tax_id="213054160019",
+            name="BANCO DE PREVISION SOCIAL",
+            normalized_name="BANCO DE PREVISION SOCIAL",
+            rupe_status="ACTIVO",
+        )
+        tender = Tender(
+            external_id="arce-current-calls:buyer-only-fact",
+            title="Tender con fact buyer-side",
+            status="active",
+            published_at=datetime(2026, 4, 10, 9, 0, tzinfo=UTC),
+        )
+        document = Document(
+            tender=tender,
+            document_type="pliego",
+            file_name="pliego_buyer_fact.pdf",
+            title="Pliego buyer fact",
+            source_url="https://example.test/pliego_buyer_fact.pdf",
+            storage_path="docs/pliego_buyer_fact.pdf",
+            sha256="4" * 64,
+            mime_type="application/pdf",
+            downloaded_at=datetime(2026, 4, 10, 10, 0, tzinfo=UTC),
+        )
+        extraction_run = ExtractionRun(
+            extractor_name="deterministic_rules_v1",
+            status="completed",
+            started_at=datetime(2026, 4, 10, 9, 45, tzinfo=UTC),
+            finished_at=datetime(2026, 4, 10, 9, 46, tzinfo=UTC),
+            documents_seen=1,
+            facts_written=3,
+        )
+        session.add_all([supplier, tender, document, extraction_run])
+        session.flush()
+        session.add_all(
+            [
+                ExtractedFact(
+                    extraction_run_id=extraction_run.id,
+                    document_id=document.id,
+                    fact_name="organismo",
+                    fact_value="BANCO DE PREVISION SOCIAL",
+                    fact_value_text="BANCO DE PREVISION SOCIAL",
+                    source_snippet="Organismo: BANCO DE PREVISION SOCIAL",
+                    page_from=1,
+                    page_to=1,
+                    confidence=0.95,
+                    extractor_name="deterministic_rules_v1",
+                ),
+                ExtractedFact(
+                    extraction_run_id=extraction_run.id,
+                    document_id=document.id,
+                    fact_name="supplier_tax_id",
+                    fact_value="213054160019",
+                    fact_value_text="213054160019",
+                    source_snippet="Las facturas deberan contener la siguiente informacion: Razon Social: BANCO DE PREVISION SOCIAL. RUT: 213054160019.",
+                    page_from=1,
+                    page_to=1,
+                    confidence=0.92,
+                    extractor_name="deterministic_rules_v1",
+                ),
+                ExtractedFact(
+                    extraction_run_id=extraction_run.id,
+                    document_id=document.id,
+                    fact_name="supplier_name",
+                    fact_value="BANCO DE PREVISION SOCIAL",
+                    fact_value_text="BANCO DE PREVISION SOCIAL",
+                    source_snippet="Las facturas deberan contener la siguiente informacion: Razon Social: BANCO DE PREVISION SOCIAL. RUT: 213054160019.",
+                    page_from=1,
+                    page_to=1,
+                    confidence=0.88,
+                    extractor_name="deterministic_rules_v1",
+                ),
+            ]
+        )
+        session.commit()
+        session.refresh(tender)
+        return tender
+
+
 def build_client(session_manager: StubSessionManager) -> TestClient:
     app = create_app()
     app.dependency_overrides[tender_dependencies.get_tender_query_service] = lambda: TenderQueryService(session_manager)
@@ -617,6 +697,19 @@ def test_tender_enrichment_does_not_link_buyer_rut_as_supplier() -> None:
 
     assert enrichment.status_code == 200
     assert enrichment.json()["suppliers"] == []
+
+
+def test_tender_enrichment_does_not_link_buyer_fact_tax_id_as_supplier() -> None:
+    session_manager = build_session_manager()
+    seed_tender_fact_buyer_only_fixture(session_manager)
+    client = build_client(session_manager)
+
+    enrichment = client.get("/api/v1/tenders/arce-current-calls:buyer-only-fact/enrichment")
+
+    assert enrichment.status_code == 200
+    payload = enrichment.json()
+    assert payload["suppliers"] == []
+    assert payload["supplier_evidence_documents"][0]["evidence_status"] == "buyer_context_only"
 
 
 def test_suppliers_endpoint_handles_rupe_only_records_without_activity() -> None:

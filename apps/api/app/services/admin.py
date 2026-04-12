@@ -53,6 +53,7 @@ from procurement_db.models import (
 
 
 ARCE_DOCUMENT_SOURCE_CODE = "arce_tender_documents"
+SUPPLIER_EVIDENCE_FACT_NAMES = ("supplier_tax_id", "award_supplier_tax_id", "supplier_name", "award_supplier_name")
 
 
 @dataclass(slots=True)
@@ -164,6 +165,19 @@ def _safe_datetime_max(values: list[datetime | None]) -> datetime | None:
     return max(present) if present else None
 
 
+def _supplier_evidence_text_clause():
+    lowered = func.lower(func.coalesce(DocumentPageText.text_content, ""))
+    return (
+        lowered.like("%rut%")
+        | lowered.like("%ruc%")
+        | lowered.like("%razon social%")
+        | lowered.like("%razón social%")
+        | lowered.like("%proveedor%")
+        | lowered.like("%adjudicatario%")
+        | lowered.like("%oferente%")
+    )
+
+
 class OperationsSummaryService:
     def __init__(self, session_manager) -> None:
         self._session_manager = session_manager
@@ -188,6 +202,8 @@ class OperationsSummaryService:
                 documents_total=metrics["total_documents"],
                 total_downloaded_mb=_mb(metrics["total_size_bytes"]) or 0.0,
                 documents_with_text=metrics["documents_with_text"],
+                documents_with_supplier_evidence=metrics["documents_with_supplier_evidence"],
+                tenders_with_supplier_evidence=metrics["tenders_with_supplier_evidence"],
                 facts_total=metrics["total_facts"],
                 tenders_scored=metrics["tenders_scored"],
                 alerts_total=metrics["alerts_total"],
@@ -784,6 +800,32 @@ class OperationsSummaryService:
             )
             or 0,
             "text_pages": session.scalar(select(func.count()).select_from(DocumentPageText)) or 0,
+            "documents_with_supplier_evidence": (
+                session.scalar(
+                    select(func.count(func.distinct(Document.id)))
+                    .select_from(Document)
+                    .join(DocumentPageText, DocumentPageText.document_id == Document.id, isouter=True)
+                    .join(ExtractedFact, ExtractedFact.document_id == Document.id, isouter=True)
+                    .where(
+                        _supplier_evidence_text_clause()
+                        | (ExtractedFact.fact_name.in_(SUPPLIER_EVIDENCE_FACT_NAMES))
+                    )
+                )
+                or 0
+            ),
+            "tenders_with_supplier_evidence": (
+                session.scalar(
+                    select(func.count(func.distinct(Document.tender_id)))
+                    .select_from(Document)
+                    .join(DocumentPageText, DocumentPageText.document_id == Document.id, isouter=True)
+                    .join(ExtractedFact, ExtractedFact.document_id == Document.id, isouter=True)
+                    .where(
+                        _supplier_evidence_text_clause()
+                        | (ExtractedFact.fact_name.in_(SUPPLIER_EVIDENCE_FACT_NAMES))
+                    )
+                )
+                or 0
+            ),
             "total_facts": session.scalar(select(func.count()).select_from(ExtractedFact)) or 0,
             "documents_with_facts": session.scalar(select(func.count(func.distinct(ExtractedFact.document_id)))) or 0,
             "tenders_with_facts": session.scalar(

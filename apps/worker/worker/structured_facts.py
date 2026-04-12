@@ -306,6 +306,8 @@ def extract_facts_from_page(page_number: int, page_text: str) -> list[CandidateF
             "supplier_tax_id",
             [
                 (r"(?:rut|ruc)\s*(?:del\s+proveedor|del\s+adjudicatario|proveedor|adjudicatario)?\s*[:\-]?\s*(?P<value>\d[\d\.\-]{7,20})", 0.92),
+                (r"(?:rut|ruc)\s*(?:del\s+oferente|del\s+contratista|de\s+la\s+empresa\s+adjudicataria|de\s+la\s+raz[oó]n\s+social)\s*[:\-]?\s*(?P<value>\d[\d\.\-]{7,20})", 0.91),
+                (r"(?:proveedor\s+adjudicatario|empresa\s+adjudicataria|oferente|contratista(?:\s+general)?)\D{0,40}(?:rut|ruc)\s*[:\-]?\s*(?P<value>\d[\d\.\-]{7,20})", 0.9),
             ],
             normalize_tax_id,
         ),
@@ -313,6 +315,7 @@ def extract_facts_from_page(page_number: int, page_text: str) -> list[CandidateF
             "supplier_name",
             [
                 (r"(?:proveedor|adjudicatario|raz[oó]n\s+social)\s*[:\-]\s*(?P<value>[A-ZÁÉÍÓÚÑ0-9][^\n\r:]{3,160})", 0.88),
+                (r"(?:proveedor\s+adjudicatario|empresa\s+adjudicataria|oferente|contratista(?:\s+general)?|raz[oó]n\s+social\s+del\s+proveedor)\s*[:\-]\s*(?P<value>[A-ZÁÉÍÓÚÑ0-9][^\n\r:]{3,160})", 0.87),
             ],
             normalize_plain_text,
         ),

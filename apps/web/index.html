@@ -1215,6 +1215,31 @@
                 `).join("") : `<div class="empty">Sin supplier asociado con evidencia suficiente.</div>`}</div>
               </div>
               <div class="panel">
+                <h3>Supplier evidence by document</h3>
+                <div class="list">${enrichment && enrichment.supplier_evidence_documents && enrichment.supplier_evidence_documents.length ? enrichment.supplier_evidence_documents.map((doc) => `
+                  <div class="row-card compact">
+                    <div class="row-head">
+                      <div>
+                        <strong>${escapeHtml(doc.file_name)}</strong>
+                        <div class="submeta">
+                          <span>${escapeHtml(doc.document_type || "sin tipo")}</span>
+                          <span>${escapeHtml(doc.text_extraction_status || "sin extraction status")}</span>
+                        </div>
+                      </div>
+                      <span class="chip">${escapeHtml(doc.evidence_status)}</span>
+                    </div>
+                    <div class="submeta">
+                      <span>Score: ${escapeHtml(formatNumber(doc.evidence_score || 0))}</span>
+                      <span>${escapeHtml((doc.matched_terms || []).join(", ") || "sin matched_terms")}</span>
+                      <span>${escapeHtml((doc.supplier_fact_names || []).join(", ") || "sin supplier facts")}</span>
+                    </div>
+                    <div class="actions">
+                      <a class="button-link" href="${escapeHtml(doc.source_url)}" target="_blank" rel="noopener noreferrer">Abrir origen</a>
+                    </div>
+                  </div>
+                `).join("") : `<div class="empty">Sin documentos perfilados para supplier evidence.</div>`}</div>
+              </div>
+              <div class="panel">
                 <h3>Monto y contexto TCR</h3>
                 <div class="list">
                   <div class="row-card compact">
@@ -1465,6 +1490,8 @@
             documents_total: 0,
             total_downloaded_mb: 0,
             documents_with_text: 0,
+            documents_with_supplier_evidence: 0,
+            tenders_with_supplier_evidence: 0,
             facts_total: 0,
             tenders_scored: 0,
             alerts_total: state.alerts.length,
@@ -1514,6 +1541,8 @@
                 <div class="stat"><span class="stat-label">Documentos descargados</span><span class="stat-value">${formatNumber(summary.kpis.documents_total)}</span></div>
                 <div class="stat"><span class="stat-label">Peso total descargado</span><span class="stat-value">${formatMb(summary.kpis.total_downloaded_mb)}</span></div>
                 <div class="stat"><span class="stat-label">Texto extraido</span><span class="stat-value">${formatNumber(summary.kpis.documents_with_text)}</span></div>
+                <div class="stat"><span class="stat-label">Docs con supplier evidence</span><span class="stat-value">${formatNumber(summary.kpis.documents_with_supplier_evidence)}</span></div>
+                <div class="stat"><span class="stat-label">Tenders con supplier evidence</span><span class="stat-value">${formatNumber(summary.kpis.tenders_with_supplier_evidence)}</span></div>
                 <div class="stat"><span class="stat-label">Hechos estructurados</span><span class="stat-value">${formatNumber(summary.kpis.facts_total)}</span></div>
                 <div class="stat"><span class="stat-label">Tenders scored</span><span class="stat-value">${formatNumber(summary.kpis.tenders_scored)}</span></div>
                 <div class="stat"><span class="stat-label">Alertas generadas</span><span class="stat-value">${formatNumber(summary.kpis.alerts_total)}</span></div>
@@ -1907,11 +1936,12 @@
                 <h3>Queue de descargas</h3>
                 <p class="muted">Pendientes, activos, bloqueados y diferidos sin abrir otro frontend.</p>
                 ${renderSimpleTable(
-                  ["Dataset", "Recurso", "Formato", "Tamano", "Score", "Decision", "Queue"],
+                  ["Dataset", "Recurso", "Formato", "Supplier evidence", "Tamano", "Score", "Decision", "Queue"],
                   queue.map((item) => [
                     `<strong>${escapeHtml(item.dataset_title)}</strong><div class="muted">${escapeHtml(item.dataset_key)}</div>`,
                     `${escapeHtml(item.resource_name)}<div class="muted">${escapeHtml(item.resource_url)}</div>`,
                     escapeHtml(item.format_hint || "unknown"),
+                    `${item.supplier_evidence_candidate ? `<strong>candidate</strong>` : `baseline`}<div class="muted">${escapeHtml(item.supplier_evidence_hint || "")}</div>`,
                     escapeHtml(item.size_mb !== null ? formatMb(item.size_mb) : "Sin tamano"),
                     escapeHtml(item.total_score !== null && item.total_score !== undefined ? item.total_score : "Sin score"),
                     `<strong>${escapeHtml(item.decision)}</strong><div class="muted">${escapeHtml(item.decision_reason)}</div>`,

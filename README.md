@@ -13,7 +13,7 @@ La base actual ya cubre un flujo operativo minimo:
 - ingesta raw-first desde ARCE llamados vigentes
 - snapshots reproducibles con hash y metadata
 - documentos asociados a tenders
-- texto nativo PDF por pagina
+- texto documental por pagina para PDF, HTML, DOCX, ODT, XLSX y ODS
 - extraccion estructurada deterministic-first con evidencia
 - scoring, alerts y workflow tasks explicables
 - UI minima en `apps/web` servida por la API en `/app/`
@@ -21,6 +21,7 @@ La base actual ya cubre un flujo operativo minimo:
 - dashboard operativo explicable en `#/ops` con funnel, descargas, origenes, issues y lineage simple
 - discovery/governance lite en `#/discovery` con catalogo, score, decisiones, queue y rechazados
 - procurement enrichment M7 con supplier view en `#/suppliers`, detalle de tender enriquecido, RUPE real, BCU real y TCR/DGI con trazabilidad honesta
+- M7.4 con acquisition de supplier evidence en llamados vigentes, panel por documento en tender detail y KPIs de evidencia en `#/ops`
 - carga defensiva en UI para que Inbox/Ops no caigan por una sola request fallida
 - paginacion y orden client-side en Inbox, Alerts, Tasks y descargas recientes de Ops
 - estados de loading, empty y error en vistas principales
@@ -423,6 +424,7 @@ Que se agrego:
   - `#/suppliers`
   - detalle de tender con supplier context, monto normalizado y senales TCR
   - supplier link explicable en tender detail cuando existe evidencia suficiente
+  - panel `Supplier evidence by document` con documentos que aportan evidencia, evidencia buyer-side y documentos sin evidencia
 
 Que parte quedo real:
 
@@ -480,6 +482,14 @@ Que parte quedo parcial o transicional:
   - cada supplier en tender enrichment expone `link_basis`, `link_confidence`, `link_note` y `source_snippet`
   - el resolver evita links obvios del comprador/organismo y nombres genericos
   - si no hay evidencia suficiente, el tender detail sigue mostrando `suppliers=[]` y la UI lo presenta como `Sin supplier asociado con evidencia suficiente`
+- Supplier evidence acquisition en llamados vigentes:
+  - `extract_document_text` ya no queda limitado a PDF; procesa tambien `text/html`, `text/plain`, `docx`, `odt`, `xlsx` y `ods`
+  - la persistencia de `document_page_text` quedo idempotente por `document_id + page_number`, evitando fallos por reruns o solapes
+  - `extract_structured_facts` amplió patrones para `supplier_tax_id` y `supplier_name` sobre frases de oferente/adjudicatario/contratista
+  - `GET /api/v1/tenders/{id}/enrichment` expone `supplier_evidence_documents` para ver que archivo aportó facts, solo terminos, contexto buyer-side o nada
+  - `#/ops` ahora muestra `Docs con supplier evidence` y `Tenders con supplier evidence`
+  - `#/discovery` marca recursos/documentos candidatos a supplier evidence con `supplier_evidence_candidate` y `supplier_evidence_hint`
+  - `buyer_context_only` deja visible cuando el documento tiene terminos tipo supplier pero en realidad corresponde a instrucciones del organismo comprador
 
 Comandos principales:
 
@@ -533,11 +543,23 @@ Validacion real cerrada en esta iteracion:
   - `GET /api/v1/tenders?limit=3` siguio respondiendo con enrichment compatible y sin romper el pipeline actual
   - `GET /api/v1/tenders/{id}/enrichment` sigue mostrando supplier history cuando el tender actual tiene `supplier_tax_id`; en los llamados vigentes hoy ese link sigue siendo parcial
   - tras M7.3 el endpoint ya soporta resolucion conservadora por facts o texto, pero en una muestra viva de 30 tenders recientes `resolved_count=0`: no se detecto aun evidencia suficiente para linkear suppliers reales sin forzar heuristica
+- Validacion viva M7.4:
+  - `docker compose up -d --build api worker`
+  - `docker compose exec -T api python -m worker.jobs.extract_document_text --limit 300`
+  - `docker compose exec -T api python -m worker.jobs.extract_structured_facts --limit 300`
+  - corrida viva observada: `documents_seen=300`, `documents_extracted=215`, `pages_written=1765`, `facts_written=357`
+  - `documents_with_text` subio de `148` a `363`
+  - `documents_with_supplier_evidence` subio de `120` a `276`
+  - `tenders_with_supplier_evidence` subio de `117` a `168`
+  - se confirmo extraccion viva no-PDF para `text/html`, `docx`, `odt`, `xlsx`, `ods`
+  - la muestra viva de 30 tenders recientes volvio a `resolved_count=0` despues de endurecer exclusion buyer-side; esto es correcto y evita falsos positivos como `BANCO DE PREVISION SOCIAL` capturado desde instrucciones de facturacion
+  - `GET /api/v1/tenders/arce-current-calls:1330812/enrichment` ahora muestra `supplier_evidence_documents` con `buyer_context_only` y `suppliers=[]`
 - tests nuevos:
   - `tests/test_enrichment.py` cubre syncs controlados y endpoints de supplier/tender enrichment
   - se agregaron regresiones para fallback BCU degradado, chunking RUPE y deduplicacion intra-batch
   - M7.2 agrega regresion para awards history soberana y capado defensivo del endpoint de awards
   - M7.3 agrega regresiones para resolucion de supplier por texto de documento y para evitar linkear el RUT del comprador como si fuera supplier
+  - M7.4 agrega regresiones para rerun idempotente de `extract_document_text`, extraccion no-PDF y exclusion de facts buyer-side
 
 Hardening adicional vigente al 2026-04-09:
 

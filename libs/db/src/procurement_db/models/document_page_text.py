@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, Uuid, func
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from procurement_db.base import Base
@@ -9,6 +9,7 @@ from procurement_db.base import Base
 
 class DocumentPageText(Base):
     __tablename__ = "document_page_text"
+    __table_args__ = (UniqueConstraint("document_id", "page_number", name="uq_document_page_text_document_page"),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     document_id: Mapped[uuid.UUID] = mapped_column(

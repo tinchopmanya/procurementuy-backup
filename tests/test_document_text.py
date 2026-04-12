@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from io import BytesIO
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
@@ -69,6 +71,14 @@ def build_pdf_with_text(page_texts: list[str]) -> bytes:
     return bytes(pdf)
 
 
+def build_zip_xml_document(entries: dict[str, str]) -> bytes:
+    buffer = BytesIO()
+    with ZipFile(buffer, "w", compression=ZIP_DEFLATED) as archive:
+        for name, content in entries.items():
+            archive.writestr(name, content)
+    return buffer.getvalue()
+
+
 class StubSessionManager:
     def __init__(self, session_factory) -> None:
         self._session_factory = session_factory
@@ -93,8 +103,22 @@ def build_session_manager() -> StubSessionManager:
     return StubSessionManager(session_factory)
 
 
-def seed_documents(session_manager: StubSessionManager) -> tuple[Document, Document]:
+def seed_documents(session_manager: StubSessionManager) -> tuple[Document, Document, Document, Document]:
     pdf_bytes = build_pdf_with_text(["Hola PDF", "Segunda pagina"])
+    html_bytes = b"<html><body><h1>Proveedor adjudicatario</h1><p>ACME SA RUT 216684990015</p></body></html>"
+    docx_bytes = build_zip_xml_document(
+        {
+            "[Content_Types].xml": "<Types></Types>",
+            "word/document.xml": "<document><body><p><t>Razon social del proveedor: ACME SA</t></p><p><t>RUT proveedor: 216684990015</t></p></body></document>",
+        }
+    )
+    xlsx_bytes = build_zip_xml_document(
+        {
+            "[Content_Types].xml": "<Types></Types>",
+            "xl/sharedStrings.xml": "<sst><si><t>Proveedor adjudicatario</t></si><si><t>ACME SA</t></si><si><t>216684990015</t></si></sst>",
+            "xl/worksheets/sheet1.xml": "<worksheet><sheetData><row><c t='s'><v>0</v></c><c t='s'><v>1</v></c><c t='s'><v>2</v></c></row></sheetData></worksheet>",
+        }
+    )
     with session_manager.session() as session:
         tender = Tender(external_id="arce-current-calls:pdf", title="Tender PDF", status="active")
         pdf_document = Document(
@@ -109,23 +133,49 @@ def seed_documents(session_manager: StubSessionManager) -> tuple[Document, Docum
             downloaded_at=datetime(2026, 4, 8, 0, 30, tzinfo=UTC),
             content_bytes=pdf_bytes,
         )
-        txt_document = Document(
+        html_document = Document(
             tender=tender,
             document_type="anexo",
-            file_name="nota.txt",
-            title="Nota",
-            source_url="https://example.test/nota.txt",
-            storage_path="docs/nota.txt",
+            file_name="ficha.html",
+            title="Ficha HTML",
+            source_url="https://example.test/ficha.html",
+            storage_path="docs/ficha.html",
             sha256="b" * 64,
-            mime_type="text/plain",
+            mime_type="text/html",
             downloaded_at=datetime(2026, 4, 8, 0, 31, tzinfo=UTC),
-            content_bytes=b"hola",
+            content_bytes=html_bytes,
         )
-        session.add_all([tender, pdf_document, txt_document])
+        docx_document = Document(
+            tender=tender,
+            document_type="anexo",
+            file_name="formulario.docx",
+            title="Formulario DOCX",
+            source_url="https://example.test/formulario.docx",
+            storage_path="docs/formulario.docx",
+            sha256="c" * 64,
+            mime_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            downloaded_at=datetime(2026, 4, 8, 0, 32, tzinfo=UTC),
+            content_bytes=docx_bytes,
+        )
+        xlsx_document = Document(
+            tender=tender,
+            document_type="anexo",
+            file_name="rubrado.xlsx",
+            title="Rubrado XLSX",
+            source_url="https://example.test/rubrado.xlsx",
+            storage_path="docs/rubrado.xlsx",
+            sha256="d" * 64,
+            mime_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            downloaded_at=datetime(2026, 4, 8, 0, 33, tzinfo=UTC),
+            content_bytes=xlsx_bytes,
+        )
+        session.add_all([tender, pdf_document, html_document, docx_document, xlsx_document])
         session.commit()
         session.refresh(pdf_document)
-        session.refresh(txt_document)
-        return pdf_document, txt_document
+        session.refresh(html_document)
+        session.refresh(docx_document)
+        session.refresh(xlsx_document)
+        return pdf_document, html_document, docx_document, xlsx_document
 
 
 def test_pypdf_native_text_extractor_reads_pages() -> None:
@@ -151,38 +201,77 @@ def test_pypdf_native_text_extractor_reads_pages() -> None:
 
 def test_extract_document_text_service_persists_page_text_and_statuses() -> None:
     session_manager = build_session_manager()
-    pdf_document, txt_document = seed_documents(session_manager)
+    pdf_document, html_document, docx_document, xlsx_document = seed_documents(session_manager)
     service = ExtractDocumentTextService(session_manager=session_manager)
 
     result = service.run(limit=10)
 
-    assert result.documents_seen == 2
-    assert result.documents_extracted == 1
-    assert result.pages_written == 2
+    assert result.documents_seen == 4
+    assert result.documents_extracted == 4
+    assert result.pages_written == 5
 
     with session_manager.session() as session:
         refreshed_pdf = session.get(Document, pdf_document.id)
-        refreshed_txt = session.get(Document, txt_document.id)
-        pages = session.scalars(
+        refreshed_html = session.get(Document, html_document.id)
+        refreshed_docx = session.get(Document, docx_document.id)
+        refreshed_xlsx = session.get(Document, xlsx_document.id)
+        pdf_pages = session.scalars(
             select(DocumentPageText).where(DocumentPageText.document_id == pdf_document.id).order_by(DocumentPageText.page_number)
         ).all()
-        run = session.scalar(select(IngestionRun).where(IngestionRun.records_written == 2))
+        html_pages = session.scalars(select(DocumentPageText).where(DocumentPageText.document_id == html_document.id)).all()
+        docx_pages = session.scalars(select(DocumentPageText).where(DocumentPageText.document_id == docx_document.id)).all()
+        xlsx_pages = session.scalars(select(DocumentPageText).where(DocumentPageText.document_id == xlsx_document.id)).all()
+        run = session.scalar(select(IngestionRun).where(IngestionRun.records_written == 5))
 
     assert refreshed_pdf is not None
     assert refreshed_pdf.text_extraction_status == "completed"
     assert refreshed_pdf.text_extracted_at is not None
-    assert refreshed_txt is not None
-    assert refreshed_txt.text_extraction_status == "skipped_non_pdf"
-    assert len(pages) == 2
-    assert pages[0].extraction_method == "pdf_native_pypdf"
-    assert "Hola PDF" in pages[0].text_content
+    assert refreshed_html is not None
+    assert refreshed_html.text_extraction_status == "completed"
+    assert refreshed_docx is not None
+    assert refreshed_docx.text_extraction_status == "completed"
+    assert refreshed_xlsx is not None
+    assert refreshed_xlsx.text_extraction_status == "completed"
+    assert len(pdf_pages) == 2
+    assert pdf_pages[0].extraction_method == "pdf_native_pypdf"
+    assert "Hola PDF" in pdf_pages[0].text_content
+    assert len(html_pages) == 1
+    assert html_pages[0].extraction_method == "html_text_basic"
+    assert "ACME SA RUT 216684990015" in html_pages[0].text_content
+    assert len(docx_pages) == 1
+    assert docx_pages[0].extraction_method == "docx_xml_basic"
+    assert "RUT proveedor: 216684990015" in docx_pages[0].text_content
+    assert len(xlsx_pages) == 1
+    assert xlsx_pages[0].extraction_method == "xlsx_xml_basic"
+    assert "Proveedor adjudicatario" in xlsx_pages[0].text_content
     assert run is not None
     assert run.status == "completed"
 
 
+def test_extract_document_text_service_is_idempotent_on_rerun() -> None:
+    session_manager = build_session_manager()
+    pdf_document, html_document, docx_document, xlsx_document = seed_documents(session_manager)
+    service = ExtractDocumentTextService(session_manager=session_manager)
+
+    first = service.run(limit=10)
+    second = service.run(limit=10)
+
+    assert first.documents_extracted == 4
+    assert second.documents_extracted == 4
+    assert second.pages_written == 5
+
+    with session_manager.session() as session:
+        pages = session.scalars(
+            select(DocumentPageText).order_by(DocumentPageText.document_id, DocumentPageText.page_number)
+        ).all()
+
+    assert len(pages) == 5
+    assert {page.document_id for page in pages} == {pdf_document.id, html_document.id, docx_document.id, xlsx_document.id}
+
+
 def test_get_document_text_endpoint_returns_pages() -> None:
     session_manager = build_session_manager()
-    pdf_document, _ = seed_documents(session_manager)
+    pdf_document, _, _, _ = seed_documents(session_manager)
 
     with session_manager.session() as session:
         session.add_all(
@@ -237,7 +326,7 @@ def test_get_document_text_endpoint_returns_404_for_missing_document() -> None:
 
 def test_get_document_metadata_and_download_endpoints() -> None:
     session_manager = build_session_manager()
-    pdf_document, _ = seed_documents(session_manager)
+    pdf_document, _, _, _ = seed_documents(session_manager)
 
     app = create_app()
     app.dependency_overrides[document_dependencies.get_document_query_service] = lambda: DocumentQueryService(session_manager)

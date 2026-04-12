@@ -169,6 +169,21 @@ def _result_status_to_queue_status(result_status: str, error_summary: str | None
     return "failed"
 
 
+def _supplier_evidence_hint(document_type: str | None, file_name: str | None, effective_format: str | None) -> tuple[bool, str | None]:
+    kind = (document_type or "").lower()
+    name = (file_name or "").lower()
+    fmt = (effective_format or "").lower()
+    if kind in {"aclaracion_adjudicacion"}:
+        return True, "aclaracion de adjudicacion: alta probabilidad de evidencia supplier"
+    if any(token in name for token in ("ofert", "propuesta", "adjud", "resol", "fallo", "acta")):
+        return True, "nombre de archivo sugiere oferta/adjudicacion"
+    if fmt in {"docx", "odt", "xlsx", "ods", "html"}:
+        return True, "formato textual/office util para capturar evidencia supplier"
+    if kind in {"pliego", "aclaracion_llamado"}:
+        return False, "pliego/aclaracion general; evidencia supplier posible pero no prioritaria"
+    return False, None
+
+
 def discovery_seed_catalog() -> list[SeedDatasetDefinition]:
     return [
         SeedDatasetDefinition(
@@ -615,6 +630,12 @@ class DiscoveryGovernanceService:
                 "source_record_id": source_record_id,
                 "document_type": document_type,
                 "storage_path": storage_path,
+            }
+            supplier_candidate, supplier_hint = _supplier_evidence_hint(document_type, file_name, resource.format_hint)
+            resource.metadata_json = {
+                **resource.metadata_json,
+                "supplier_evidence_candidate": supplier_candidate,
+                "supplier_evidence_hint": supplier_hint,
             }
 
             payload = self._build_score_payload(dataset, resource)
@@ -1117,6 +1138,8 @@ class DiscoveryGovernanceService:
                     total_score=float(score.total_score) if score else None,
                     decision=decision.decision,
                     decision_reason=decision.decision_reason,
+                    supplier_evidence_candidate=bool((resource.metadata_json or {}).get("supplier_evidence_candidate")),
+                    supplier_evidence_hint=(resource.metadata_json or {}).get("supplier_evidence_hint"),
                     queue_status=decision.queue_status,
                     queue_status_updated_at=decision.queue_status_updated_at,
                     claimed_at=decision.claimed_at,

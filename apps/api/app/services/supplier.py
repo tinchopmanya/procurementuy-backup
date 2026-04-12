@@ -15,7 +15,12 @@ from app.schemas.supplier import (
     SupplierFrequentItem,
     SupplierListItem,
 )
-from app.schemas.tender import TenderEnrichmentResponse, TenderSupplierSummary, TenderTcrSignalItem
+from app.schemas.tender import (
+    TenderEnrichmentResponse,
+    TenderSupplierEvidenceDocumentItem,
+    TenderSupplierSummary,
+    TenderTcrSignalItem,
+)
 from procurement_db.models import (
     Document,
     DocumentPageText,
@@ -54,6 +59,21 @@ PUBLIC_BUYER_NAME_HINTS = (
     "UTE",
     "OSE",
 )
+BUYER_SIDE_SNIPPET_HINTS = (
+    "las facturas deberan contener",
+    "las facturas deberán contener",
+    "consultas de facturacion",
+    "consultas de facturación",
+    "datos de facturacion",
+    "datos de facturación",
+    "empresa:",
+    "direccion:",
+    "dirección:",
+    "razon social:",
+    "razón social:",
+    "atencion a proveedores",
+    "atención a proveedores",
+)
 SUPPLIER_TEXT_TAX_PATTERNS = (
     re.compile(
         r"(?is)(?:proveedor(?:\s+adjudicado)?|adjudicatario|empresa adjudicataria|empresa proveedora|contratista(?: general)?|raz[oó]n social del proveedor)\D{0,80}(?P<value>\d[\d\.\-]{7,20})"
@@ -67,6 +87,11 @@ SUPPLIER_TEXT_NAME_PATTERNS = (
         r"(?is)(?:proveedor(?:\s+adjudicado)?|adjudicatario|empresa adjudicataria|empresa proveedora|contratista(?: general)?|raz[oó]n social del proveedor)\s*[:\-]\s*(?P<value>[A-ZÁÉÍÓÚÑ0-9][A-ZÁÉÍÓÚÑ0-9 .,&/-]{6,140})"
     ),
 )
+SUPPLIER_EVIDENCE_TERM_PATTERNS = {
+    "rut_or_ruc": re.compile(r"(?i)\b(rut|ruc)\b"),
+    "supplier_role": re.compile(r"(?i)\b(proveedor|adjudicatario|oferente|contratista)\b"),
+    "supplier_name_phrase": re.compile(r"(?i)(raz[oó]n social|empresa adjudicataria|proveedor adjudicatario)"),
+}
 
 
 def normalize_spaces(value: str | None) -> str:
@@ -148,6 +173,22 @@ def _exact_supplier_match_by_name(session, raw_name: str | None, organization_na
     return matches[0]
 
 
+def _looks_buyer_side_context(
+    source_snippet: str | None,
+    *,
+    organization_name: str | None = None,
+    supplier_name: str | None = None,
+) -> bool:
+    compact = normalize_spaces(source_snippet).lower()
+    if compact and any(hint in compact for hint in BUYER_SIDE_SNIPPET_HINTS):
+        return True
+    normalized_org = normalize_name(organization_name)
+    normalized_supplier = normalize_name(supplier_name)
+    if normalized_org and normalized_supplier and normalized_org == normalized_supplier:
+        return True
+    return False
+
+
 def _history_stats_by_tax_id(session, tax_ids: list[str]) -> dict[str, dict]:
     if not tax_ids:
         return {}
@@ -171,6 +212,87 @@ def _history_stats_by_tax_id(session, tax_ids: list[str]) -> dict[str, dict]:
     }
 
 
+def _document_supplier_evidence_items(session, tender_id: uuid.UUID, organization_name: str | None = None) -> list[dict]:
+    rows = session.execute(
+        select(
+            Document.id,
+            Document.file_name,
+            Document.document_type,
+            Document.text_extraction_status,
+            Document.source_url,
+            DocumentPageText.text_content,
+            ExtractedFact.fact_name,
+            ExtractedFact.source_snippet,
+            ExtractedFact.fact_value_text,
+            ExtractedFact.fact_value,
+        )
+        .join(DocumentPageText, DocumentPageText.document_id == Document.id, isouter=True)
+        .join(ExtractedFact, ExtractedFact.document_id == Document.id, isouter=True)
+        .where(Document.tender_id == tender_id)
+        .order_by(Document.downloaded_at.desc().nullslast(), Document.created_at.desc(), DocumentPageText.page_number.asc())
+    ).all()
+    by_document: dict[uuid.UUID, dict] = {}
+    for row in rows:
+        current = by_document.setdefault(
+            row.id,
+            {
+                "document_id": row.id,
+                "file_name": row.file_name,
+                "document_type": row.document_type,
+                "text_extraction_status": row.text_extraction_status,
+                "source_url": row.source_url,
+                "matched_terms": set(),
+                "supplier_fact_names": set(),
+                "buyer_context_hits": 0,
+            },
+        )
+        if row.fact_name in (*SUPPLIER_TAX_FACTS, *SUPPLIER_NAME_FACTS):
+            supplier_name = row.fact_value_text or row.fact_value
+            if _looks_buyer_side_context(
+                row.source_snippet,
+                organization_name=organization_name,
+                supplier_name=supplier_name if row.fact_name in SUPPLIER_NAME_FACTS else None,
+            ):
+                current["buyer_context_hits"] += 1
+            else:
+                current["supplier_fact_names"].add(row.fact_name)
+        if row.text_content:
+            for label, pattern in SUPPLIER_EVIDENCE_TERM_PATTERNS.items():
+                if pattern.search(row.text_content):
+                    current["matched_terms"].add(label)
+    items = []
+    for current in by_document.values():
+        supplier_fact_names = sorted(current["supplier_fact_names"])
+        matched_terms = sorted(current["matched_terms"])
+        if supplier_fact_names:
+            evidence_status = "supplier_fact"
+            evidence_score = 100
+        elif current["buyer_context_hits"]:
+            evidence_status = "buyer_context_only"
+            evidence_score = 15
+        elif matched_terms:
+            evidence_status = "supplier_terms_only"
+            evidence_score = 65 if "rut_or_ruc" in matched_terms and "supplier_role" in matched_terms else 40
+        else:
+            evidence_status = "no_supplier_evidence"
+            evidence_score = 0
+        items.append(
+            {
+                "document_id": current["document_id"],
+                "file_name": current["file_name"],
+                "document_type": current["document_type"],
+                "text_extraction_status": current["text_extraction_status"],
+                "evidence_status": evidence_status,
+                "evidence_score": evidence_score,
+                "matched_terms": matched_terms,
+                "supplier_fact_names": supplier_fact_names,
+                "source_url": current["source_url"],
+            }
+        )
+    items.sort(key=lambda item: (-item["evidence_score"], item["file_name"]))
+    return items
+
+
 def _resolve_tender_suppliers(session, tender_id: uuid.UUID, current_rows: list, organization_name: str | None, allow_text_resolution: bool) -> list[dict]:
     resolved: list[dict] = []
     seen_tax_ids: set[str] = set()
@@ -190,6 +312,12 @@ def _resolve_tender_suppliers(session, tender_id: uuid.UUID, current_rows: list,
         supplier = session.scalar(select(Supplier).where(Supplier.tax_id == tax_id))
         paired_name = name_rows_by_prefix.get(prefix)
         supplier_name = supplier.name if supplier else ((paired_name.fact_value_text or paired_name.fact_value) if paired_name else None)
+        if _looks_buyer_side_context(
+            row.source_snippet,
+            organization_name=organization_name,
+            supplier_name=supplier_name,
+        ):
+            continue
         resolved.append(
             {
                 "tax_id": tax_id,
@@ -211,6 +339,8 @@ def _resolve_tender_suppliers(session, tender_id: uuid.UUID, current_rows: list,
 
     for row in current_rows:
         if row.fact_name not in SUPPLIER_NAME_FACTS:
+            continue
+        if _looks_buyer_side_context(row.source_snippet, organization_name=organization_name, supplier_name=row.fact_value_text or row.fact_value):
             continue
         supplier = _exact_supplier_match_by_name(session, row.fact_value_text or row.fact_value, organization_name=organization_name)
         if supplier is None or supplier.tax_id in seen_tax_ids:
@@ -701,6 +831,8 @@ def get_tender_enrichment(session_manager, tender_id_or_external_id: str) -> Ten
                 "tcr_signals": [],
             },
         )
+        organization_name = payload.get("organization_name")
+        evidence_documents = _document_supplier_evidence_items(session, tender.id, organization_name=organization_name)
         return TenderEnrichmentResponse(
             tender_id=tender.id,
             organization_name=payload["organization_name"],
@@ -711,6 +843,7 @@ def get_tender_enrichment(session_manager, tender_id_or_external_id: str) -> Ten
             amount_conversion_status=payload["amount_conversion_status"],
             amount_conversion_note=payload["amount_conversion_note"],
             suppliers=[TenderSupplierSummary(**item) for item in payload["suppliers"]],
+            supplier_evidence_documents=[TenderSupplierEvidenceDocumentItem(**item) for item in evidence_documents],
             tcr_signals=[TenderTcrSignalItem(**item) for item in payload["tcr_signals"]],
         )
 

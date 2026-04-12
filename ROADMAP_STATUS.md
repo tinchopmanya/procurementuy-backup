@@ -26,7 +26,7 @@ Milestone 5E: completado
 Milestone 6: completado (lite)
 Milestone 6.1: completado
 Milestone 6.2: completado
-Milestone 7: operativo endurecido con awards history soberana inicial y supplier link conservador en tender detail (M7.3)
+Milestone 7: operativo endurecido con awards history soberana inicial, supplier link conservador y acquisition de supplier evidence en llamados vigentes (M7.4)
 
 ## Milestone 1
 
@@ -469,6 +469,13 @@ Implementado y util:
   - el payload de cada supplier agrega `link_basis`, `link_confidence`, `link_note` y `source_snippet`
   - prioridades: `fact_tax_id` -> `fact_name_exact_rupe` -> `document_text_tax_id` -> `document_text_name_exact_rupe`
   - se evita linkear nombres genericos y casos que parecen ser del comprador/organismo
+- Supplier evidence acquisition en llamados vigentes:
+  - `extract_document_text` ahora procesa tambien `HTML`, `TXT`, `DOCX`, `ODT`, `XLSX` y `ODS`; ya no queda limitado a PDF nativo
+  - la persistencia de `document_page_text` quedo idempotente por `(document_id, page_number)` para soportar reruns y solapes sin `UniqueViolation`
+  - `structured_facts` amplia deteccion de `supplier_tax_id` y `supplier_name` para proveedor/adjudicatario/oferente/contratista
+  - `GET /api/v1/tenders/{id}/enrichment` agrega `supplier_evidence_documents` para mostrar por documento si hubo `supplier_fact`, `supplier_terms_only`, `buyer_context_only` o `no_supplier_evidence`
+  - `#/ops` incorpora KPIs `documents_with_supplier_evidence` y `tenders_with_supplier_evidence`
+  - `#/discovery` muestra `supplier_evidence_candidate` y `supplier_evidence_hint` en la queue
 
 Validacion viva razonable cerrada:
 
@@ -491,8 +498,21 @@ Validacion viva razonable cerrada:
 - validacion viva M7.3:
   - sobre una muestra de 30 tenders recientes, el resolver conservador devolvio `resolved_count=0`
   - conclusion honesta: el codigo ya esta listo, pero el dataset vivo actual casi no trae evidencia documental suficiente de supplier en llamados vigentes
+- validacion viva M7.4:
+  - `docker compose up -d --build api worker`
+  - `docker compose exec -T api python -m worker.jobs.extract_document_text --limit 300`
+  - `docker compose exec -T api python -m worker.jobs.extract_structured_facts --limit 300`
+  - corrida viva observada: `documents_seen=300`, `documents_extracted=215`, `pages_written=1765`, `facts_written=357`
+  - `documents_with_text` subio de `148` a `363`
+  - `documents_with_supplier_evidence` subio de `120` a `276`
+  - `tenders_with_supplier_evidence` subio de `117` a `168`
+  - la extraccion viva ya dejo `completed` en `text/html`, `docx`, `odt`, `xlsx` y `ods`
+  - una validacion intermedia llego a `resolved_count=2`, pero resultaron falsos positivos buyer-side por datos de facturacion del organismo comprador
+  - se endurecio la exclusion buyer-side y la muestra viva de 30 tenders recientes volvio a `resolved_count=0`, lo que mantiene la politica conservadora sin inventar supplier links
+  - `GET /api/v1/tenders/arce-current-calls:1330812/enrichment` ahora muestra `buyer_context_only` en `supplier_evidence_documents` y deja `suppliers=[]`
 - tests en verde:
   - `tests/test_enrichment.py`
+  - `tests/test_document_text.py`
   - `tests/test_structured_facts.py`
   - `tests/test_tender_documents.py`
   - `tests/test_discovery.py`
@@ -518,6 +538,7 @@ Parcial / honesto:
 - Supplier link en tenders vigentes:
   - el resolver conservador ya existe, pero en datos vivos sigue sin aparecer en la mayoria de los llamados porque los pliegos recientes suelen mencionar `proveedor/adjudicatario/RUT` en sentido generico o para datos del organismo comprador
   - no se activo matching por nombre difuso; solo exacto y unico contra RUPE
+  - todavia quedan adjuntos legacy `doc`, `xls`, `zip`, `rar`, `7z` sin extraccion de texto nativa; algunos pueden contener evidencia supplier pero hoy solo quedan visibles como candidatos o pendientes
 
 Riesgos o ajustes detectados y cerrados durante la recuperacion:
 
@@ -526,4 +547,4 @@ Riesgos o ajustes detectados y cerrados durante la recuperacion:
 
 ## Siguiente foco recomendado
 
-Mejorar la adquisicion de evidencia supplier en llamados vigentes antes que relajar el matching: anexos de oferta, aclaraciones y otros documentos donde aparezcan RUT/razon social reales del oferente o adjudicatario. El siguiente salto de valor es aumentar cobertura del link con evidencia mejor, no bajar el umbral de confianza.
+Extender la captura de evidencia supplier a adjuntos legacy y documentos comprimidos de llamados vigentes antes que relajar el matching. El siguiente salto de valor es abrir `doc/xls` y algunos `zip/rar/7z` relevantes o priorizar su conversión/normalización, no bajar el umbral de confianza del link.

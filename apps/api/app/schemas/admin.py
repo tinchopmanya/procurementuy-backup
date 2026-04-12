@@ -52,6 +52,8 @@ class OperationsKpiSummary(BaseModel):
     documents_total: int
     total_downloaded_mb: float
     documents_with_text: int
+    documents_with_supplier_evidence: int
+    tenders_with_supplier_evidence: int
     facts_total: int
     tenders_scored: int
     alerts_total: int
