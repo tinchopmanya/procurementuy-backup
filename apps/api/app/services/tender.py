@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 from sqlalchemy import desc, func, select
 
 from app.schemas.tender import TenderDocumentItem, TenderListItem
+from app.services.supplier import collect_tender_enrichment_map
 from procurement_db.models import Alert, Document, ExtractedFact, Tender, TenderScore, WorkflowTask
 
 
@@ -69,6 +70,7 @@ class TenderQueryService:
                 for score in session.scalars(select(TenderScore).where(TenderScore.tender_id.in_(tender_ids))).all()
             } if tender_ids else {}
             organization_facts = self._load_organization_facts(session, tender_ids)
+            enrichment = collect_tender_enrichment_map(session, tender_ids)
 
         return [
             TenderListItem(
@@ -91,6 +93,13 @@ class TenderQueryService:
                 scored_at=scores.get(tender.id).scored_at if tender.id in scores else None,
                 opportunity_bucket=scores.get(tender.id).opportunity_bucket if tender.id in scores else None,
                 risk_bucket=scores.get(tender.id).risk_bucket if tender.id in scores else None,
+                primary_supplier_tax_id=(enrichment.get(tender.id, {}).get("suppliers") or [{}])[0].get("tax_id"),
+                primary_supplier_name=(enrichment.get(tender.id, {}).get("suppliers") or [{}])[0].get("name"),
+                amount_reference=enrichment.get(tender.id, {}).get("amount_reference"),
+                amount_currency=enrichment.get(tender.id, {}).get("amount_currency"),
+                amount_uyu=enrichment.get(tender.id, {}).get("amount_uyu"),
+                amount_uyu_rate_date=enrichment.get(tender.id, {}).get("amount_uyu_rate_date").isoformat() if enrichment.get(tender.id, {}).get("amount_uyu_rate_date") else None,
+                tcr_signal_count=len(enrichment.get(tender.id, {}).get("tcr_signals", [])),
             )
             for tender in tenders
         ]

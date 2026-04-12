@@ -9,3 +9,6 @@ class BasicHealthResponse(BaseModel):
 class DependencyHealthResponse(BasicHealthResponse):
     latency_ms: int
 
+
+class UiVersionResponse(BasicHealthResponse):
+    version: str

@@ -1,0 +1,517 @@
+from __future__ import annotations
+
+import json
+from datetime import UTC, date, datetime
+from contextlib import contextmanager
+from types import SimpleNamespace
+import ssl
+from urllib.error import URLError
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.dependencies import supplier as supplier_dependencies
+from app.dependencies import tender as tender_dependencies
+from app.main import create_app
+from app.services.enrichment_sync import ProcurementEnrichmentSyncService
+from app.services.supplier import SupplierQueryService
+from app.services.tender import TenderQueryService
+from procurement_db.base import Base
+from procurement_db.models import Document, ExtractedFact, ExtractionRun, FxRate, Supplier, TcrResolution, Tender
+
+
+RUPE_PACKAGE = {
+    "success": True,
+    "result": {
+        "resources": [
+            {
+                "id": "rupe-csv-resource",
+                "name": "RUPE marzo 2026",
+                "format": "CSV",
+                "created": "2026-03-31T00:00:00.000000",
+                "last_modified": "2026-03-31T00:00:00.000000",
+                "url": "https://catalogodatos.gub.uy/rupe-marzo-2026.csv",
+            }
+        ]
+    },
+}
+
+RUPE_CSV = """País;Identificación;Denominación Social;Domicilio Fiscal;Localidad;Departamento;Estado
+URUGUAY;216684990015;ACME SA;Av. Uruguay 1234;Montevideo;Montevideo;ACTIVO
+"""
+
+BCU_HTML = """
+<html><body>
+<div>cierre del 10/04/2026</div>
+<span>US$ Prom. Fdo. </span><span class="valor">40,223</span>
+<span>Euro </span><span class="valor">47,1896</span>
+<span>Peso Arg. Billete </span><span class="valor">0,030</span>
+<span>Real Billete </span><span class="valor">8,175</span>
+</body></html>
+"""
+
+TCR_SEARCH_HTML = """
+<html><body>
+<a href="resoluciones_busqueda.php?id=39546">Resolucion</a>
+<div><span>Fecha Resolución</span> 27/07/2022</div>
+<div><span>Organismo</span> Administración Central / Ministerio de Economía y Finanzas</div>
+<div><span>Tema</span> Contrataciones de Bienes y Servicios / Licitaciones Públicas</div>
+<p>VISTO: antecedentes vinculados a licitacion publica.</p>
+</body></html>
+"""
+
+TCR_DETAIL_HTML = """
+<html><body>
+<h1>Resolución 39546</h1>
+<div><span>Fecha Resolución</span> 27/07/2022</div>
+<div><span>Organismo</span> Ministerio de Economía y Finanzas</div>
+<div><span>Tema</span> Contrataciones de Bienes y Servicios / Licitaciones Públicas</div>
+<div class="resolucion_texto">VISTO: llamado licitatorio.</div>
+<a href="archivos/resoluciones_39546_r2022-17-1-0003392.pdf">PDF</a>
+</body></html>
+"""
+
+
+class StubSessionManager:
+    def __init__(self, session_factory) -> None:
+        self._session_factory = session_factory
+
+    @contextmanager
+    def session(self):
+        session = self._session_factory()
+        try:
+            yield session
+        finally:
+            session.close()
+
+
+class StubEnrichmentSyncService(ProcurementEnrichmentSyncService):
+    def _fetch_text(self, url: str, accept: str | None = None) -> str:
+        if "package_show" in url:
+            return json.dumps(RUPE_PACKAGE)
+        if "Cotizaciones" in url:
+            return BCU_HTML
+        if "resultado_busqueda" in url:
+            return TCR_SEARCH_HTML
+        if "resoluciones_busqueda" in url:
+            return TCR_DETAIL_HTML
+        raise AssertionError(f"unexpected text url {url}")
+
+    def _fetch_bytes(self, url: str) -> bytes:
+        if url.endswith(".csv"):
+            return RUPE_CSV.encode("utf-8")
+        raise AssertionError(f"unexpected bytes url {url}")
+
+    def _fetch_text_with_transport(
+        self,
+        url: str,
+        accept: str | None = None,
+        *,
+        allow_insecure_retry: bool = False,
+    ) -> tuple[str, str]:
+        return self._fetch_text(url, accept=accept), "verified_tls"
+
+    def _fetch_rupe_bytes(self, url: str, *, referer: str) -> bytes:
+        return self._fetch_bytes(url)
+
+    def _lookup_dgi_certificate(self, tax_id: str) -> dict:
+        return {
+            "status": "valid",
+            "issue_date": date(2026, 4, 1),
+            "expiry_date": date(2026, 5, 1),
+            "denomination": "ACME SA",
+            "fiscal_address": "Av. Uruguay 1234",
+            "query_mode": "stubbed_live",
+            "source_url": "https://serviciosdp.dgi.gub.uy/example",
+            "response_payload": "<ok />",
+            "error_detail": None,
+        }
+
+
+def build_session_manager() -> StubSessionManager:
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    session_factory = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+    return StubSessionManager(session_factory)
+
+
+def seed_tender_enrichment_fixture(session_manager: StubSessionManager) -> Tender:
+    with session_manager.session() as session:
+        supplier = Supplier(
+            tax_id="216684990015",
+            name="ACME SA",
+            normalized_name="ACME SA",
+            rupe_status="ACTIVO",
+            dgi_cert_status="valid",
+            dgi_checked_at=datetime(2026, 4, 10, 12, 0, tzinfo=UTC),
+        )
+        tender = Tender(
+            external_id="arce-current-calls:enrichment",
+            title="Compra con enrichment",
+            status="active",
+            published_at=datetime(2026, 4, 10, 9, 0, tzinfo=UTC),
+            procurement_method="licitacion publica",
+        )
+        document = Document(
+            tender=tender,
+            document_type="pliego",
+            file_name="pliego.pdf",
+            title="Pliego",
+            source_url="https://example.test/pliego.pdf",
+            storage_path="docs/pliego.pdf",
+            sha256="1" * 64,
+            mime_type="application/pdf",
+            downloaded_at=datetime(2026, 4, 10, 9, 30, tzinfo=UTC),
+        )
+        extraction_run = ExtractionRun(
+            extractor_name="deterministic_rules_v1",
+            status="completed",
+            started_at=datetime(2026, 4, 10, 9, 45, tzinfo=UTC),
+            finished_at=datetime(2026, 4, 10, 9, 46, tzinfo=UTC),
+            documents_seen=1,
+            facts_written=4,
+        )
+        session.add_all(
+            [
+                supplier,
+                tender,
+                document,
+                extraction_run,
+                FxRate(
+                    rate_date=date(2026, 4, 10),
+                    currency_code="USD",
+                    rate_to_uyu=40.223,
+                    rate_kind="closing",
+                    source_name="BCU",
+                    source_url="https://www.bcu.gub.uy/",
+                    metadata_json={},
+                ),
+                TcrResolution(
+                    external_id="39546",
+                    resolution_date=date(2022, 7, 27),
+                    title="Resolución 39546",
+                    organization_name="Ministerio de Economía y Finanzas",
+                    organization_normalized="MINISTERIO DE ECONOMÍA Y FINANZAS",
+                    topic="Contrataciones",
+                    summary="VISTO: llamado licitatorio.",
+                    source_url="https://www.tcr.gub.uy/resoluciones_busqueda.php?id=39546",
+                    pdf_url="https://www.tcr.gub.uy/archivos/resoluciones_39546_r2022-17-1-0003392.pdf",
+                    metadata_json={},
+                ),
+            ]
+        )
+        session.flush()
+        session.add_all(
+            [
+                ExtractedFact(
+                    extraction_run_id=extraction_run.id,
+                    document_id=document.id,
+                    fact_name="organismo",
+                    fact_value="Ministerio de Economía y Finanzas",
+                    fact_value_text="Ministerio de Economía y Finanzas",
+                    source_snippet="Organismo: Ministerio de Economía y Finanzas",
+                    page_from=1,
+                    page_to=1,
+                    confidence=0.95,
+                    extractor_name="deterministic_rules_v1",
+                ),
+                ExtractedFact(
+                    extraction_run_id=extraction_run.id,
+                    document_id=document.id,
+                    fact_name="supplier_tax_id",
+                    fact_value="216684990015",
+                    fact_value_text="216684990015",
+                    source_snippet="RUT proveedor: 216684990015",
+                    page_from=1,
+                    page_to=1,
+                    confidence=0.92,
+                    extractor_name="deterministic_rules_v1",
+                ),
+                ExtractedFact(
+                    extraction_run_id=extraction_run.id,
+                    document_id=document.id,
+                    fact_name="supplier_name",
+                    fact_value="ACME SA",
+                    fact_value_text="ACME SA",
+                    source_snippet="Proveedor: ACME SA",
+                    page_from=1,
+                    page_to=1,
+                    confidence=0.88,
+                    extractor_name="deterministic_rules_v1",
+                ),
+                ExtractedFact(
+                    extraction_run_id=extraction_run.id,
+                    document_id=document.id,
+                    fact_name="amount_reference",
+                    fact_value="USD 1000",
+                    fact_value_text="USD 1000",
+                    fact_value_num=1000.0,
+                    unit="usd",
+                    source_snippet="Monto estimado: USD 1000",
+                    page_from=1,
+                    page_to=1,
+                    confidence=0.9,
+                    extractor_name="deterministic_rules_v1",
+                ),
+            ]
+        )
+        session.commit()
+        session.refresh(tender)
+        return tender
+
+
+def build_client(session_manager: StubSessionManager) -> TestClient:
+    app = create_app()
+    app.dependency_overrides[tender_dependencies.get_tender_query_service] = lambda: TenderQueryService(session_manager)
+    app.dependency_overrides[supplier_dependencies.get_supplier_query_service] = lambda: SupplierQueryService(session_manager)
+    app.dependency_overrides[supplier_dependencies.get_procurement_enrichment_sync_service] = lambda: StubEnrichmentSyncService(session_manager)
+    return TestClient(app)
+
+
+def test_sync_jobs_persist_rupe_bcu_tcr_and_dgi() -> None:
+    session_manager = build_session_manager()
+    service = StubEnrichmentSyncService(session_manager)
+
+    rupe = service.sync_rupe_snapshot()
+    bcu = service.sync_bcu_fx_rates()
+    tcr = service.sync_tcr_resolutions(queries=["Ministerio"], limit_per_query=5)
+    dgi_first = service.sync_dgi_certificate_status(tax_ids=["216684990015"], limit=1)
+    dgi_second = service.sync_dgi_certificate_status(tax_ids=["216684990015"], limit=1)
+
+    assert rupe.records_written == 1
+    assert bcu.records_written >= 4
+    assert tcr.records_written == 1
+    assert dgi_first.records_written == 1
+    assert dgi_second.records_written == 0
+
+    with session_manager.session() as session:
+        supplier = session.scalar(select(Supplier).where(Supplier.tax_id == "216684990015"))
+        usd_rate = session.scalar(select(FxRate).where(FxRate.currency_code == "USD", FxRate.rate_date == date(2026, 4, 10)))
+        resolution = session.scalar(select(TcrResolution).where(TcrResolution.external_id == "39546"))
+
+    assert supplier is not None
+    assert supplier.name == "ACME SA"
+    assert supplier.rupe_status == "ACTIVO"
+    assert supplier.dgi_cert_status == "valid"
+    assert usd_rate is not None
+    assert round(usd_rate.rate_to_uyu, 3) == 40.223
+    assert resolution is not None
+    assert "Ministerio de Economía y Finanzas" in (resolution.organization_name or "")
+
+
+def test_supplier_and_tender_enrichment_endpoints_return_useful_context() -> None:
+    session_manager = build_session_manager()
+    seed_tender_enrichment_fixture(session_manager)
+    client = build_client(session_manager)
+
+    suppliers_response = client.get("/api/v1/suppliers")
+    supplier_detail = client.get("/api/v1/suppliers/216684990015")
+    supplier_awards = client.get("/api/v1/suppliers/216684990015/awards")
+    tender_list = client.get("/api/v1/tenders")
+    tender_enrichment = client.get("/api/v1/tenders/arce-current-calls:enrichment/enrichment")
+
+    assert suppliers_response.status_code == 200
+    assert supplier_detail.status_code == 200
+    assert supplier_awards.status_code == 200
+    assert tender_list.status_code == 200
+    assert tender_enrichment.status_code == 200
+
+    supplier_item = suppliers_response.json()["items"][0]
+    assert supplier_item["tax_id"] == "216684990015"
+    assert supplier_item["tender_count"] == 1
+
+    detail_payload = supplier_detail.json()
+    assert detail_payload["rupe_status"] == "ACTIVO"
+    assert detail_payload["dgi_cert_status"] == "valid"
+
+    awards_payload = supplier_awards.json()
+    assert len(awards_payload["items"]) == 1
+    assert awards_payload["items"][0]["amount_uyu"] == 40223.0
+
+    tender_payload = tender_list.json()["items"][0]
+    assert tender_payload["primary_supplier_tax_id"] == "216684990015"
+    assert tender_payload["amount_uyu"] == 40223.0
+    assert tender_payload["tcr_signal_count"] == 1
+
+    enrichment_payload = tender_enrichment.json()
+    assert enrichment_payload["amount_conversion_status"] == "converted"
+    assert enrichment_payload["amount_uyu"] == 40223.0
+    assert enrichment_payload["suppliers"][0]["rupe_status"] == "ACTIVO"
+    assert enrichment_payload["tcr_signals"][0]["match_basis"] == "organization_name_heuristic"
+
+
+def test_admin_enrichment_sync_endpoints_execute_controlled_runs() -> None:
+    session_manager = build_session_manager()
+    client = build_client(session_manager)
+
+    rupe = client.post("/api/v1/admin/enrichment/rupe/sync")
+    bcu = client.post("/api/v1/admin/enrichment/bcu/sync")
+    tcr = client.post("/api/v1/admin/enrichment/tcr/sync?query=Ministerio&limit_per_query=5")
+    dgi = client.post("/api/v1/admin/enrichment/dgi/sync?tax_id=216684990015&limit=1")
+
+    assert rupe.status_code == 200
+    assert bcu.status_code == 200
+    assert tcr.status_code == 200
+    assert dgi.status_code == 200
+    assert rupe.json()["records_written"] == 1
+    assert bcu.json()["records_written"] >= 4
+    assert tcr.json()["records_written"] == 1
+    assert dgi.json()["status"] == "ok"
+
+
+def test_suppliers_endpoint_handles_rupe_only_records_without_activity() -> None:
+    session_manager = build_session_manager()
+    service = StubEnrichmentSyncService(session_manager)
+    service.sync_rupe_snapshot()
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/suppliers?limit=10")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["items"][0]["tax_id"] == "216684990015"
+    assert payload["items"][0]["tender_count"] == 0
+    assert payload["items"][0]["award_count"] == 0
+
+
+def test_dgi_faults_are_classified_as_explicitly_degraded() -> None:
+    session_manager = build_session_manager()
+    service = ProcurementEnrichmentSyncService(session_manager)
+
+    result = service._parse_dgi_response(
+        """<?xml version='1.0' ?>
+<env:Envelope xmlns:env='http://schemas.xmlsoap.org/soap/envelope/'>
+<env:Body>
+<env:Fault>
+<faultcode>env:Client</faultcode>
+<faultstring>Internal Error</faultstring>
+</env:Fault>
+</env:Body>
+</env:Envelope>"""
+    )
+
+    assert result["status"] == "official_service_fault"
+
+
+def test_bcu_sync_falls_back_to_explicit_degraded_transport_when_tls_chain_is_broken() -> None:
+    class BcuTlsFallbackService(StubEnrichmentSyncService):
+        def _fetch_text_with_transport(
+            self,
+            url: str,
+            accept: str | None = None,
+            *,
+            allow_insecure_retry: bool = False,
+        ) -> tuple[str, str]:
+            if "Cotizaciones" not in url:
+                return super()._fetch_text_with_transport(url, accept=accept, allow_insecure_retry=allow_insecure_retry)
+            if allow_insecure_retry:
+                return BCU_HTML, "degraded_unverified_tls"
+            raise URLError(ssl.SSLCertVerificationError("broken chain"))
+
+    session_manager = build_session_manager()
+    service = BcuTlsFallbackService(session_manager)
+
+    result = service.sync_bcu_fx_rates()
+
+    assert result.status == "ok"
+    assert result.metadata["transport_mode"] == "degraded_unverified_tls"
+    with session_manager.session() as session:
+        usd_rate = session.scalar(select(FxRate).where(FxRate.currency_code == "USD", FxRate.rate_date == date(2026, 4, 10)))
+    assert usd_rate is not None
+    assert usd_rate.metadata_json["transport_mode"] == "degraded_unverified_tls"
+
+
+def test_rupe_upsert_chunks_large_postgres_batches_before_hitting_parameter_limit() -> None:
+    service = ProcurementEnrichmentSyncService(build_session_manager())
+    executed = []
+
+    class FakeSession:
+        bind = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+        def execute(self, statement):
+            executed.append(statement)
+
+        def flush(self):
+            return None
+
+    rows = [
+        {
+            "tax_id": f"{index:011d}",
+            "identity_source": "rupe",
+            "name": f"Supplier {index}",
+            "normalized_name": f"SUPPLIER {index}",
+            "rupe_status": "ACTIVO",
+            "rupe_country": "URUGUAY",
+            "rupe_address": "Address",
+            "rupe_locality": "Montevideo",
+            "rupe_department": "Montevideo",
+            "rupe_snapshot_id": None,
+            "rupe_raw_record_id": None,
+            "rupe_updated_at": datetime(2026, 4, 12, tzinfo=UTC),
+            "rupe_metadata_json": {},
+        }
+        for index in range(5000)
+    ]
+
+    written = service._upsert_rupe_batch(FakeSession(), rows)
+
+    assert written == 5000
+    assert len(executed) >= 2
+
+
+def test_rupe_upsert_deduplicates_duplicate_tax_ids_within_same_postgres_batch() -> None:
+    service = ProcurementEnrichmentSyncService(build_session_manager())
+    executed = []
+
+    class FakeSession:
+        bind = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+        def execute(self, statement):
+            executed.append(statement)
+
+        def flush(self):
+            return None
+
+    rows = [
+        {
+            "tax_id": "216684990015",
+            "identity_source": "rupe",
+            "name": "First",
+            "normalized_name": "FIRST",
+            "rupe_status": "ACTIVO",
+            "rupe_country": "URUGUAY",
+            "rupe_address": "Address 1",
+            "rupe_locality": "Montevideo",
+            "rupe_department": "Montevideo",
+            "rupe_snapshot_id": None,
+            "rupe_raw_record_id": None,
+            "rupe_updated_at": datetime(2026, 4, 12, tzinfo=UTC),
+            "rupe_metadata_json": {},
+        },
+        {
+            "tax_id": "216684990015",
+            "identity_source": "rupe",
+            "name": "Second",
+            "normalized_name": "SECOND",
+            "rupe_status": "INACTIVO",
+            "rupe_country": "URUGUAY",
+            "rupe_address": "Address 2",
+            "rupe_locality": "Montevideo",
+            "rupe_department": "Montevideo",
+            "rupe_snapshot_id": None,
+            "rupe_raw_record_id": None,
+            "rupe_updated_at": datetime(2026, 4, 12, tzinfo=UTC),
+            "rupe_metadata_json": {},
+        },
+    ]
+
+    written = service._upsert_rupe_batch(FakeSession(), rows)
+
+    assert written == 1
+    assert len(executed) == 1

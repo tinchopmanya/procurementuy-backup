@@ -1,6 +1,6 @@
 # ROADMAP STATUS
 
-Fecha de actualizacion: 2026-04-10
+Fecha de actualizacion: 2026-04-12
 
 ## Referencia vigente
 
@@ -23,6 +23,10 @@ Milestone 4C: completado
 Milestone 5A: completado
 Milestone 5B: completado
 Milestone 5E: completado
+Milestone 6: completado (lite)
+Milestone 6.1: completado
+Milestone 6.2: completado
+Milestone 7: operativo endurecido (M7.1)
 
 ## Milestone 1
 
@@ -219,7 +223,10 @@ Implementado:
 
 Causa raiz encontrada:
 
-- `Inbox` y `Ops` hacian carga all-or-nothing con `Promise.all(...)`
+- `Inbox` podia seguir expuesto a HTML viejo cacheado con un bootstrap que pedía `limit=200` a `/api/v1/tenders`
+- el `index.html` del dashboard se seguia sirviendo via `StaticFiles`, por lo que Starlette podia responder `304 Not Modified` y dejar al navegador ejecutando una version vieja del app shell
+- `Ops` cargaba endpoints que seleccionaban `Document` completos, incluyendo `content_bytes`, y en datos reales eso disparaba lecturas de mas de 1 GB
+- esos endpoints de `Ops` (`/api/v1/admin/downloads/recent`, `/by-source`, `/by-type`, `/issues`) llegaban a 11-38 s y terminaban viendose como `NetworkError` en UI
 - ante cualquier rechazo de `fetch` a nivel red, la pestaña completa quedaba en error generico
 - no habia degradacion parcial ni advertencia por endpoint fallido
 
@@ -229,6 +236,55 @@ Que se corrigio:
 - manejo explicito de `NetworkError` por request
 - carga parcial con advertencias visibles en UI
 - render defensivo cuando faltan subsets de datos
+- fix del bug de validacion en `Inbox`: el frontend pedia `limit=200` a `/api/v1/tenders` aunque el backend valida `limit <= 100`
+- centralizacion del page size en constantes de frontend para evitar repetir numeros magicos y volver a exceder el maximo permitido
+- app shell servido por rutas explicitas (`/app`, `/app/`, `/app/index.html`) con `HTMLResponse`, fuera del camino de `StaticFiles`
+- `Cache-Control: no-store, no-cache, must-revalidate`, `Pragma: no-cache` y `Expires: 0` sobre el app shell, sin `ETag` ni `Last-Modified`
+- `APP_VERSION` visible en HTML/JS y expuesto por `GET /api/v1/health/ui-version`
+- optimizacion de queries de `Ops` para calcular tamanos con `length(content_bytes)` y leer solo columnas minimas en vez de blobs completos
+
+## Milestone 6
+
+Objetivo: implementar `M6 — Dataset Discovery & Download Governance Lite` alineado al roadmap maestro, sin ampliar scope a verticales nuevos completos y sin romper el pipeline operativo actual de `procurement_uy`.
+
+- [x] Agregar tablas `dataset_catalog`, `dataset_resource`, `resource_priority_score`, `download_decision` y `download_run`
+- [x] Reutilizar `SourceSystem` e `IngestionRun` como base compartida
+- [x] Sembrar catalogo inicial para ARCE llamados vigentes, ARCE historico/OCDS, RUPE, BCU, TCR, MSP y MGAP
+- [x] Implementar jobs `discover_resources`, `probe_resources`, `score_resources` y `decide_download`
+- [x] Persistir metadata liviana por recurso: formato, tamaño, `etag`, `last-modified`, disponibilidad y errores de probe cuando aplica
+- [x] Implementar scoring deterministico y explicable con ejes `vertical_relevance`, `source_quality`, `freshness`, `joinability`, `structural_richness`, `size_efficiency`
+- [x] Implementar decisiones `download_now`, `priorizable_large`, `sample_only`, `hold_metadata`, `skip`
+- [x] Exponer `GET /api/v1/discovery/catalog`
+- [x] Exponer `GET /api/v1/discovery/catalog/{id}`
+- [x] Exponer `POST /api/v1/discovery/score/recalculate`
+- [x] Exponer `GET /api/v1/downloads/queue`
+- [x] Exponer `GET /api/v1/downloads/history`
+- [x] Exponer `GET /api/v1/downloads/rejected`
+- [x] Exponer `GET /api/v1/ingestion/sources`
+- [x] Agregar pestaña `#/discovery` dentro de `/app/`
+- [x] Validar migracion, seed, jobs y endpoints sobre PostgreSQL real
+
+## Estado del milestone 6
+
+Implementado:
+
+- catalogo lite preparado para enfoque `core x vertical x pais`
+- foco operativo actual mantenido en `procurement_uy`
+- triage explicito antes de descargar
+- thresholds configurables para descarga inmediata, archivos grandes y sample only
+- evidencias reales de decision:
+  - `uy.procurement.arce.current_calls.report` clasificado `download_now`
+  - `uy.finance.bcu.series.portal` clasificado `priorizable_large` usando `format_hint=zip` y `declared_size_mb=320`
+  - varios catalogos HTML clasificados `hold_metadata`
+- history persistida de decisiones en `download_run`
+- UI reutilizada sin abrir otra app
+
+Lite / parcial a proposito:
+
+- no se reescribio `fetch_tender_documents`
+- en M6 la gobernanza todavia no consumia la cola como fuente soberana; eso queda cubierto en M6.2
+- fuera de `procurement_uy`, el catalogo es semilla de discovery y no vertical implementado
+- probing deliberadamente liviano; no incorpora crawling profundo, auth compleja ni muestreo binario real
 - `Inbox` enriquecido con organismo, conteos y orden por fecha
 - `Alerts` y `Tasks` enriquecidos con tender, organismo, score, documentos y resumen derivado
 - `Documents` enriquecidos con tamaño, extension, dominio y `download_url`
@@ -246,6 +302,11 @@ Validacion cerrada en codigo:
 
 - tests de tenders, alerts, tasks, documents, admin y web UI en verde
 - endpoint de descarga de documento validado con contenido real de fixture PDF
+- test de frontend sobre `/app/` validando que los bootstrap fetch de `Inbox` y `Ops` mantengan `limit <= 100`
+- test del HTML servido validando `Cache-Control: no-store, no-cache, must-revalidate`, `Pragma` y `Expires`
+- test del app shell validando que ignora `If-None-Match` y `If-Modified-Since` y sigue respondiendo `200`
+- test del endpoint `GET /api/v1/health/ui-version`
+- test de admin validando que `Ops` no vuelva a seleccionar `documents.content_bytes` completos en scans agregados
 
 Pendiente de validacion manual:
 
@@ -257,6 +318,189 @@ Que sigue faltando:
 - capturar estados mas finos por documento individual para `unchanged`, `skipped` y `deferred` sin depender de agregados de run
 - filtros operativos dentro de `#/ops` si el volumen de datos real ya lo pide
 
+## Milestone 6.1
+
+Objetivo: integrar governance con el downloader operativo real de `procurement_uy` sin reescribir todo el pipeline documental.
+
+- [x] Hacer que `fetch_tender_documents` consulte governance por documento antes de descargar
+- [x] Respetar decisiones `download_now`, `priorizable_large`, `sample_only`, `hold_metadata`, `skip`
+- [x] Agregar override razonable para documentos operativos de procurement chicos (`pdf`, `doc`, `docx`, `xls`, `xlsx`, `odt`, `ods`, `rtf`) para no bloquear el vertical actual
+- [x] Persistir ejecucion real por documento en `download_run`
+- [x] Enriquecer `ingestion_runs.metadata_json` con estados operativos gobernados
+- [x] Exponer esos estados en `Ops` por API y UI
+- [x] Validar sobre stack Docker reconstruido y con corrida controlada del downloader
+
+## Estado del milestone 6.1
+
+Implementado:
+
+- `fetch_tender_documents` ya no baja ciegamente todo lo detectado
+- los documentos de procurement pasan por `ensure_procurement_document_governance(...)`
+- `.zip` grandes quedan `priorizable_large` y se registran como `deferred_large_file`
+- recursos `hold_metadata` o `skip` quedan visibles como `blocked_by_policy`
+- `sample_only` queda explicitado y no bloquea el job completo
+- `timeout` y `failed` quedan separados de `blocked_by_policy`
+- `Ops` agrega contadores para `timeout_documents`, `deferred_large_file_documents`, `blocked_by_policy_documents`, `sample_only_documents`
+- `Ops` agrega lista `governed_documents` en `/api/v1/admin/issues`
+- `#/ops` muestra ahora documentos gobernados por policy
+
+Validacion cerrada:
+
+- tests focalizados de downloader + policy, admin y UI en verde
+- `18 passed` en `tests/test_tender_documents.py`, `tests/test_admin.py`, `tests/test_web_ui.py`
+- reconstruccion real del stack con `docker compose up -d --build api worker`
+- `/app/` actualizado con `APP_VERSION=2026-04-11-m6.1-governance-1`
+- `/api/v1/health/ui-version` actualizado
+- corrida controlada del downloader sobre DB aislada con evidencia de:
+  - `download_now`
+  - `deferred_large_file`
+  - `blocked_by_policy`
+
+Todavia no soberano del todo:
+
+- M6.1 seguia dejando la ejecucion principal dentro de `fetch_tender_documents`; eso queda cerrado como camino recomendado en M6.2
+- no hay todavia job dedicado para reintentar o priorizar diferidos grandes desde queue
+- `sample_only` queda registrado, pero la muestra binaria real sigue pendiente
+
+## Milestone 6.2
+
+Objetivo: implementar `M6.2 — Queue-driven download execution` para que `download_decision` actue como cola operativa real sin romper el pipeline actual de `procurement_uy`.
+
+- [x] Convertir `download_decision` en cola operativa con estado explicito
+- [x] Usar `download_run` como intento ejecutable real con `status` normalizado y `result_status` detallado
+- [x] Implementar claiming atomico simple para evitar doble ejecucion
+- [x] Agregar job `execute_download_queue`
+- [x] Exponer `GET /api/v1/downloads/runs`
+- [x] Exponer `POST /api/v1/downloads/queue/execute`
+- [x] Exponer `POST /api/v1/downloads/{decision_id}/retry`
+- [x] Exponer `POST /api/v1/downloads/{decision_id}/override`
+- [x] Extender `#/discovery` con visibilidad de pendientes, activos, completados, fallidos, bloqueados y diferidos
+- [x] Mantener `fetch_tender_documents` como camino legado/transicional sin romper compatibilidad
+- [x] Validar cola + worker + estados sobre DB controlada y tests de integracion
+
+## Estado del milestone 6.2
+
+Implementado:
+
+- `download_decision` ahora guarda `queue_status`, `queue_status_updated_at`, `execution_fingerprint`, `claimed_at`, `claimed_by`, `last_run_id`, `last_run_at` y `last_run_status`
+- `download_run` ahora guarda `decision_id`, `status`, `result_status` y `worker_name`
+- `execute_download_queue` reclama solo decisiones elegibles `download_now` y las corre como descargas reales de `procurement_uy`
+- el claim es optimista/atomico por `UPDATE ... WHERE queue_status IN (...)`, suficiente para este stage sin meter microservicios ni orquestacion pesada
+- `retry` devuelve una decision terminal a `pending`
+- `override` permite cambiar decision y re-sincronizar la cola
+- `#/discovery` ya no muestra solo triage; ahora muestra cola operativa y runs reales
+
+Validacion cerrada:
+
+- tests focalizados en verde: `19 passed`
+- evidencia automatizada de `pending -> running -> completed`
+- evidencia automatizada de que el segundo run no reclama un item ya completado
+- evidencia automatizada de rerun seguro: `retry` seguido de resultado `unchanged`
+- entrypoint del worker validado con `python -m worker.jobs.execute_download_queue --help`
+
+Hotfix UI 2026-04-12:
+
+- causa raiz del bug en `#/discovery`: backticks crudos en texto HTML dentro de un template literal JS en `apps/web/index.html`
+- sintoma observado: `Uncaught SyntaxError: unexpected token: identifier app:1585:83`
+- fix aplicado: reemplazo por `<code>...</code>` y barrido de otros casos equivalentes en la misma vista
+- cobertura agregada: test de regresion sobre `/app/` para impedir que reaparezcan cadenas como `` `download_decision` `` dentro del app shell
+
+Transicion honesta:
+
+- camino recomendado nuevo: `execute_download_queue`
+- camino legado/transicional que sigue funcionando: `fetch_tender_documents`
+- el worker de cola hoy soporta el dataset operativo `uy.procurement.arce.documents`; otros recursos siguen visibles en governance pero no se ejecutan aun desde este worker
+
+Falta todavia:
+
+- mover mas caminos documentales al worker de cola hasta dejar el downloader legado fuera del camino recomendado
+- priorizacion real para `priorizable_large`
+- muestra binaria real para `sample_only`
+- validacion manual sobre stack Docker / base viva del entorno
+
+## Milestone 7
+
+Objetivo: implementar `M7 - Procurement enrichment real` para subir el valor operativo de `procurement_uy` con RUPE, DGI, BCU, TCR y supplier view sin abrir nuevos verticales.
+
+- [x] Agregar persistencia minima para `suppliers`, `dgi_certificate_checks`, `fx_rates` y `tcr_resolutions`
+- [x] Agregar migracion `20260412_0013_procurement_enrichment_real`
+- [x] Implementar jobs `sync_rupe_snapshot`, `sync_dgi_certificate_status`, `sync_bcu_fx_rates` y `sync_tcr_resolutions`
+- [x] Exponer `GET /api/v1/suppliers`
+- [x] Exponer `GET /api/v1/suppliers/{tax_id}`
+- [x] Exponer `GET /api/v1/suppliers/{tax_id}/awards`
+- [x] Exponer `GET /api/v1/tenders/{id}/enrichment`
+- [x] Exponer endpoints admin para sync manual
+- [x] Agregar supplier view dentro de `/app/` con `#/suppliers`
+- [x] Enriquecer tender detail con supplier context, monto normalizado y senales TCR
+- [x] Validar servicios y endpoints con tests controlados
+- [x] Validar migracion real y syncs puntuales sobre PostgreSQL vivo
+
+## Estado del milestone 7
+
+Implementado y util:
+
+- RUPE:
+  - `suppliers` se llena por `tax_id` desde snapshot vigente
+  - quedan guardados `name`, `normalized_name`, `rupe_status`, domicilio, localidad, departamento y metadata de snapshot
+  - `GET /api/v1/suppliers/{tax_id}` muestra evidencia RUPE
+  - el backfill completo ya corrio sobre Docker con la imagen actual
+- DGI:
+  - existe cache/auditoria real en `dgi_certificate_checks`
+  - el sistema no repite consultas frescas innecesariamente
+  - el resultado real observado hoy contra el endpoint oficial queda persistido aunque sea fault y se expone como estado degradado explicito
+- BCU:
+  - `fx_rates` queda poblado por fecha y moneda desde el portal oficial
+  - la conversion a `amount_uyu` ya se expone cuando el tender tiene `amount_reference` estructurado y existe cotizacion para esa fecha
+  - el sync deja trazado si tuvo que usar transporte degradado
+- TCR:
+  - `tcr_resolutions` indexa resoluciones y PDFs oficiales
+  - el matching actual es heuristico por organismo y queda mostrado como senal contextual, no como evidencia concluyente
+- Supplier view:
+  - lista y detalle de supplier ya disponibles por API y UI
+  - muestra identidad base, RUPE, DGI, actividad asociada y evidencia disponible
+
+Validacion viva razonable cerrada:
+
+- `docker compose up -d --build api worker`
+- `docker compose exec -T api alembic upgrade head`
+- `docker compose exec -T api alembic current -> 20260412_0013`
+- `docker compose exec -T api python -m worker.jobs.sync_rupe_snapshot` real sobre fuente oficial con resultado `seen=115305`, `written=115294`
+- `docker compose exec -T api python -m worker.jobs.sync_bcu_fx_rates` real sobre fuente oficial con cotizaciones persistidas para `USD` y `EUR` del `2026-04-10`
+- `docker compose exec -T api python -m worker.jobs.sync_tcr_resolutions --query Ministerio --limit-per-query 1` real con resolucion `39546` persistida y PDF oficial
+- `docker compose exec -T api python -m worker.jobs.sync_dgi_certificate_status --tax-id 216684990015 --force` real contra el endpoint oficial con fault SOAP persistido como `official_service_fault`
+- `GET /api/v1/suppliers?limit=3` devolviendo suppliers RUPE reales sin actividad
+- `GET /api/v1/suppliers/216684990015` devolviendo datos RUPE reales y evidencia DGI trazable
+- `GET /api/v1/tenders?limit=3` respondiendo con enrichment compatible sin romper el pipeline vigente
+- tests en verde:
+  - `tests/test_enrichment.py`
+  - `tests/test_structured_facts.py`
+  - `tests/test_tender_documents.py`
+  - `tests/test_discovery.py`
+  - `tests/test_web_ui.py`
+
+Parcial / honesto:
+
+- RUPE:
+  - el full backfill ya es viable, pero el endurecimiento requirio chunking defensivo por limite de parametros de Postgres y deduplicacion intra-batch por `tax_id`
+  - `--limit` queda como herramienta operativa para corridas acotadas, no como requisito
+  - la trazabilidad principal hoy queda en `source_snapshot`; el link fila-a-fila a `raw_records` no se materializa todavia
+- DGI:
+  - la integracion productiva no devuelve aun certificado usable en la validacion viva observada
+  - `official_service_fault` se muestra como degradado con nota explicita; no se persiste como si fuera un certificado positivo
+- BCU:
+  - el slice implementado cubre cotizacion vigente y monedas operativas detectables; `UI` y `UR` quedan explicitamente sin conversion
+  - el origen oficial de BCU sigue con problema de validacion TLS desde el contenedor; se usa fallback `degraded_unverified_tls` con trazabilidad en metadata
+- TCR:
+  - el parser/detail y matching ya son utiles pero siguen siendo una capa minima; no prometen precision perfecta
+- Awards history:
+  - la vista y API soportan un primer slice cuando existen facts de supplier/amount
+  - en la base viva actual falta una fuente soberana de adjudicaciones para volverlo una capa historica realmente util en produccion
+
+Riesgos o ajustes detectados y cerrados durante la recuperacion:
+
+- `GET /api/v1/suppliers` fallaba con `KeyError` para suppliers RUPE sin actividad asociada; se corrigio para que el listado soporte proveedores con `tender_count=0`
+- la consola de RUPE no siempre reflejo bien el primer backfill vivo; se confirmo el estado real revisando PostgreSQL y la API del supplier
+
 ## Siguiente foco recomendado
 
-Ejecutar una validacion manual del dashboard sobre la base real levantada en Docker y cerrar un packet corto de ajustes de microcopy, columnas y thresholds usando datos vivos.
+Conectar una fuente soberana de adjudicaciones/historial de awards para que `#/suppliers` y tender enrichment dejen de depender casi solo de facts documentales aislados y pasen a mostrar actividad historica realmente util en produccion.

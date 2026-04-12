@@ -68,6 +68,44 @@ class _FailureDownloadRow:
     extension: str
     status: str
     failure_reason: str | None
+    size_bytes: int | None
+
+
+@dataclass(slots=True)
+class _DocumentAggregateRow:
+    source_url: str
+    file_name: str | None
+    downloaded_at: datetime | None
+    created_at: datetime
+    size_bytes: int
+    text_extraction_status: str | None = None
+
+
+@dataclass(slots=True)
+class _IssueDocumentRow:
+    document_id: uuid.UUID
+    tender_id: uuid.UUID
+    tender_external_id: str
+    tender_title: str
+    file_name: str | None
+    source_url: str
+    size_bytes: int
+    text_extraction_status: str | None
+    text_extraction_error: str | None
+    downloaded_at: datetime | None
+
+
+@dataclass(slots=True)
+class _RecentDownloadRow:
+    document_id: uuid.UUID
+    tender_id: uuid.UUID
+    tender_external_id: str
+    tender_title: str
+    source_url: str
+    file_name: str | None
+    size_bytes: int
+    downloaded_at: datetime | None
+    created_at: datetime
 
 
 def _pct(numerator: int, denominator: int) -> float:
@@ -112,6 +150,15 @@ def _failure_status(error_type: str | None, error_message: str | None) -> str:
     return "failed"
 
 
+def _coerce_int(value) -> int | None:
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def _safe_datetime_max(values: list[datetime | None]) -> datetime | None:
     present = [value for value in values if value is not None]
     return max(present) if present else None
@@ -127,8 +174,13 @@ class OperationsSummaryService:
             recent_runs = self._recent_runs(session, run_limit=run_limit)
             fetch_runs = self._document_fetch_runs(session, run_limit=run_limit)
 
+        downloaded_documents = sum((run.metadata_json or {}).get("documents_downloaded", run.records_written) for run in fetch_runs)
         failed_documents = sum((run.metadata_json or {}).get("documents_failed", 0) for run in fetch_runs)
         skipped_documents = sum((run.metadata_json or {}).get("documents_skipped", 0) for run in fetch_runs)
+        timeout_documents = sum((run.metadata_json or {}).get("documents_timeout", 0) for run in fetch_runs)
+        deferred_large_file_documents = sum((run.metadata_json or {}).get("documents_deferred_large_file", 0) for run in fetch_runs)
+        blocked_by_policy_documents = sum((run.metadata_json or {}).get("documents_blocked_by_policy", 0) for run in fetch_runs)
+        sample_only_documents = sum((run.metadata_json or {}).get("documents_sample_only", 0) for run in fetch_runs)
 
         return OperationsSummaryResponse(
             kpis=OperationsKpiSummary(
@@ -169,9 +221,13 @@ class OperationsSummaryService:
                 coverage_pct_tenders=_pct(metrics["tenders_with_facts"], metrics["tenders_total"]),
             ),
             downloads=OperationsDownloadSummary(
-                downloaded_documents=metrics["total_documents"],
+                downloaded_documents=downloaded_documents,
                 failed_documents=failed_documents,
                 skipped_documents=skipped_documents,
+                timeout_documents=timeout_documents,
+                deferred_large_file_documents=deferred_large_file_documents,
+                blocked_by_policy_documents=blocked_by_policy_documents,
+                sample_only_documents=sample_only_documents,
                 last_download_at=metrics["last_download_at"],
             ),
             recent_runs=recent_runs,
@@ -267,34 +323,29 @@ class OperationsSummaryService:
 
     def get_recent_downloads(self, limit: int = 50, run_limit: int = 20) -> RecentDownloadsResponse:
         with self._session_manager.session() as session:
-            rows = session.execute(
-                select(Document, Tender)
-                .join(Tender, Tender.id == Document.tender_id)
-                .order_by(Document.downloaded_at.desc().nullslast(), Document.created_at.desc())
-                .limit(limit)
-            ).all()
+            rows = self._recent_download_rows(session, limit=limit)
             failed_rows = self._failed_download_rows(session, run_limit=run_limit)
 
         items = [
             RecentDownloadItem(
-                document_id=document.id,
+                document_id=document.document_id,
                 happened_at=document.downloaded_at,
                 run_started_at=None,
-                tender_id=tender.id,
-                tender_external_id=tender.external_id,
-                tender_title=tender.title,
+                tender_id=document.tender_id,
+                tender_external_id=document.tender_external_id,
+                tender_title=document.tender_title,
                 source_url=document.source_url,
                 source_label=_source_label(document.source_url),
                 source_domain=_source_domain(document.source_url),
                 file_name=document.file_name,
                 extension=_extension_from(document.file_name, document.source_url),
-                size_bytes=len(document.content_bytes or b""),
-                size_mb=_mb(len(document.content_bytes or b"")),
+                size_bytes=document.size_bytes,
+                size_mb=_mb(document.size_bytes),
                 status="downloaded",
                 failure_reason=None,
-                download_url=f"/api/v1/documents/{document.id}/download",
+                download_url=f"/api/v1/documents/{document.document_id}/download",
             )
-            for document, tender in rows
+            for document in rows
         ]
         items.extend(
             RecentDownloadItem(
@@ -322,7 +373,7 @@ class OperationsSummaryService:
 
     def get_downloads_by_source(self, run_limit: int = 20) -> DownloadsBySourceResponse:
         with self._session_manager.session() as session:
-            document_rows = session.scalars(select(Document)).all()
+            document_rows = self._document_aggregate_rows(session)
             failed_rows = self._failed_download_rows(session, run_limit=run_limit)
 
         grouped: dict[str, dict] = defaultdict(
@@ -342,7 +393,7 @@ class OperationsSummaryService:
             group["source_label"] = label
             group["source_domain"] = _source_domain(document.source_url)
             group["documents_total"] += 1
-            group["total_size_bytes"] += len(document.content_bytes or b"")
+            group["total_size_bytes"] += document.size_bytes
             group["file_types"][_extension_from(document.file_name, document.source_url)] += 1
             group["last_activity"].append(document.downloaded_at or document.created_at)
 
@@ -372,7 +423,7 @@ class OperationsSummaryService:
 
     def get_downloads_by_type(self, run_limit: int = 20) -> DownloadsByTypeResponse:
         with self._session_manager.session() as session:
-            documents = session.scalars(select(Document)).all()
+            documents = self._document_aggregate_rows(session)
             failed_rows = self._failed_download_rows(session, run_limit=run_limit)
 
         grouped: dict[str, dict[str, int]] = defaultdict(
@@ -386,7 +437,7 @@ class OperationsSummaryService:
         for document in documents:
             extension = _extension_from(document.file_name, document.source_url)
             grouped[extension]["documents_total"] += 1
-            grouped[extension]["total_size_bytes"] += len(document.content_bytes or b"")
+            grouped[extension]["total_size_bytes"] += document.size_bytes
             if document.text_extraction_status == "completed":
                 grouped[extension]["documents_with_text"] += 1
 
@@ -410,15 +461,9 @@ class OperationsSummaryService:
     def get_issues(self, limit: int = 10, run_limit: int = 20) -> OperationsIssuesResponse:
         with self._session_manager.session() as session:
             failed_rows = self._failed_download_rows(session, run_limit=run_limit)
-            all_documents = session.execute(select(Document, Tender).join(Tender, Tender.id == Document.tender_id)).all()
-            heavy_rows = sorted(
-                all_documents,
-                key=lambda row: (len(row[0].content_bytes or b""), row[0].downloaded_at or datetime.min.replace(tzinfo=UTC)),
-                reverse=True,
-            )[:limit]
-            missing_text_rows = [
-                row for row in all_documents if row[0].text_extraction_status != "completed"
-            ][:limit]
+            all_documents = self._issue_document_rows(session)
+            heavy_rows = self._heavy_issue_document_rows(session, limit=limit)
+            missing_text_rows = self._missing_text_issue_document_rows(session, limit=limit)
 
             tender_fact_counts = self._tender_fact_counts(session)
             tender_document_counts = self._tender_document_counts(session)
@@ -445,10 +490,10 @@ class OperationsSummaryService:
             ).all()
 
         problematic_types = defaultdict(lambda: {"documents_total": 0, "failed_total": 0, "without_text_total": 0, "total_size_bytes": 0})
-        for document, _tender in all_documents:
+        for document in all_documents:
             extension = _extension_from(document.file_name, document.source_url)
             problematic_types[extension]["documents_total"] += 1
-            problematic_types[extension]["total_size_bytes"] += len(document.content_bytes or b"")
+            problematic_types[extension]["total_size_bytes"] += document.size_bytes
             if document.text_extraction_status != "completed":
                 problematic_types[extension]["without_text_total"] += 1
         for failure in failed_rows:
@@ -474,18 +519,36 @@ class OperationsSummaryService:
                 for row in failed_rows
                 if row.status == "timeout"
             ][:limit],
+            governed_documents=[
+                IssueDocumentItem(
+                    document_id=None,
+                    tender_id=row.tender_id,
+                    tender_external_id=row.tender_external_id,
+                    tender_title=row.tender_title,
+                    file_name=row.file_name,
+                    source_url=row.source_url,
+                    extension=row.extension,
+                    size_bytes=row.size_bytes,
+                    size_mb=_mb(row.size_bytes),
+                    status=row.status,
+                    detail=row.failure_reason,
+                    happened_at=row.run_started_at,
+                    download_url=None,
+                )
+                for row in failed_rows
+                if row.status in {"deferred_large_file", "blocked_by_policy", "sample_only", "skipped"}
+            ][:limit],
             heavy_files=[
-                self._issue_document_from_document(document=document, tender=tender, status="downloaded", detail=None)
-                for document, tender in heavy_rows
+                self._issue_document_from_row(row=document, status="downloaded", detail=None)
+                for document in heavy_rows
             ],
             documents_without_text=[
-                self._issue_document_from_document(
-                    document=document,
-                    tender=tender,
+                self._issue_document_from_row(
+                    row=document,
                     status=document.text_extraction_status,
                     detail=document.text_extraction_error,
                 )
-                for document, tender in missing_text_rows
+                for document in missing_text_rows
             ],
             tenders_without_facts=[
                 self._issue_tender_from_tender(
@@ -793,6 +856,12 @@ class OperationsSummaryService:
             for item in (run.metadata_json or {}).get("failed_documents", [])
             if item.get("tender_external_id")
         }
+        tender_external_ids.update(
+            item.get("tender_external_id")
+            for run in fetch_runs
+            for item in (run.metadata_json or {}).get("document_events", [])
+            if item.get("tender_external_id")
+        )
         tenders = (
             {
                 tender.external_id: tender
@@ -804,7 +873,34 @@ class OperationsSummaryService:
 
         failed_rows: list[_FailureDownloadRow] = []
         for run in fetch_runs:
-            for item in (run.metadata_json or {}).get("failed_documents", []):
+            metadata = run.metadata_json or {}
+            event_rows = metadata.get("document_events", [])
+            if event_rows:
+                for item in event_rows:
+                    source_url = item.get("source_url")
+                    status = (item.get("status") or "").lower()
+                    if not source_url or status == "downloaded":
+                        continue
+                    tender = tenders.get(item.get("tender_external_id"))
+                    failed_rows.append(
+                        _FailureDownloadRow(
+                            run_started_at=run.started_at,
+                            tender_id=tender.id if tender else None,
+                            tender_external_id=item.get("tender_external_id"),
+                            tender_title=tender.title if tender else None,
+                            source_url=source_url,
+                            source_label=_source_label(source_url),
+                            source_domain=_source_domain(source_url),
+                            file_name=item.get("file_name") or (PurePosixPath(urlparse(source_url).path).name or None),
+                            extension=_extension_from(item.get("file_name"), source_url),
+                            status=status,
+                            failure_reason=item.get("detail") or item.get("decision"),
+                            size_bytes=_coerce_int(item.get("size_bytes")),
+                        )
+                    )
+                continue
+
+            for item in metadata.get("failed_documents", []):
                 source_url = item.get("source_url")
                 if not source_url:
                     continue
@@ -818,10 +914,11 @@ class OperationsSummaryService:
                         source_url=source_url,
                         source_label=_source_label(source_url),
                         source_domain=_source_domain(source_url),
-                        file_name=PurePosixPath(urlparse(source_url).path).name or None,
-                        extension=_extension_from(None, source_url),
+                        file_name=item.get("file_name") or (PurePosixPath(urlparse(source_url).path).name or None),
+                        extension=_extension_from(item.get("file_name"), source_url),
                         status=_failure_status(item.get("error_type"), item.get("error")),
                         failure_reason=item.get("error"),
+                        size_bytes=None,
                     )
                 )
         failed_rows.sort(key=lambda item: item.run_started_at or datetime.min.replace(tzinfo=UTC), reverse=True)
@@ -857,22 +954,219 @@ class OperationsSummaryService:
             ).all()
         }
 
-    def _issue_document_from_document(self, document: Document, tender: Tender, status: str, detail: str | None) -> IssueDocumentItem:
-        size_bytes = len(document.content_bytes or b"")
+    def _document_aggregate_rows(self, session) -> list[_DocumentAggregateRow]:
+        size_bytes = func.coalesce(func.length(Document.content_bytes), 0)
+        return [
+            _DocumentAggregateRow(
+                source_url=source_url,
+                file_name=file_name,
+                downloaded_at=downloaded_at,
+                created_at=created_at,
+                size_bytes=int(row_size_bytes or 0),
+                text_extraction_status=text_extraction_status,
+            )
+            for source_url, file_name, downloaded_at, created_at, row_size_bytes, text_extraction_status in session.execute(
+                select(
+                    Document.source_url,
+                    Document.file_name,
+                    Document.downloaded_at,
+                    Document.created_at,
+                    size_bytes,
+                    Document.text_extraction_status,
+                )
+            ).all()
+        ]
+
+    def _recent_download_rows(self, session, limit: int) -> list[_RecentDownloadRow]:
+        size_bytes = func.coalesce(func.length(Document.content_bytes), 0)
+        return [
+            _RecentDownloadRow(
+                document_id=document_id,
+                tender_id=tender_id,
+                tender_external_id=tender_external_id,
+                tender_title=tender_title,
+                source_url=source_url,
+                file_name=file_name,
+                size_bytes=int(row_size_bytes or 0),
+                downloaded_at=downloaded_at,
+                created_at=created_at,
+            )
+            for (
+                document_id,
+                tender_id,
+                tender_external_id,
+                tender_title,
+                source_url,
+                file_name,
+                row_size_bytes,
+                downloaded_at,
+                created_at,
+            ) in session.execute(
+                select(
+                    Document.id,
+                    Tender.id,
+                    Tender.external_id,
+                    Tender.title,
+                    Document.source_url,
+                    Document.file_name,
+                    size_bytes,
+                    Document.downloaded_at,
+                    Document.created_at,
+                )
+                .join(Tender, Tender.id == Document.tender_id)
+                .order_by(Document.downloaded_at.desc().nullslast(), Document.created_at.desc())
+                .limit(limit)
+            ).all()
+        ]
+
+    def _issue_document_rows(self, session) -> list[_IssueDocumentRow]:
+        size_bytes = func.coalesce(func.length(Document.content_bytes), 0)
+        return [
+            _IssueDocumentRow(
+                document_id=document_id,
+                tender_id=tender_id,
+                tender_external_id=tender_external_id,
+                tender_title=tender_title,
+                file_name=file_name,
+                source_url=source_url,
+                size_bytes=int(row_size_bytes or 0),
+                text_extraction_status=text_extraction_status,
+                text_extraction_error=text_extraction_error,
+                downloaded_at=downloaded_at,
+            )
+            for (
+                document_id,
+                tender_id,
+                tender_external_id,
+                tender_title,
+                file_name,
+                source_url,
+                row_size_bytes,
+                text_extraction_status,
+                text_extraction_error,
+                downloaded_at,
+            ) in session.execute(
+                select(
+                    Document.id,
+                    Tender.id,
+                    Tender.external_id,
+                    Tender.title,
+                    Document.file_name,
+                    Document.source_url,
+                    size_bytes,
+                    Document.text_extraction_status,
+                    Document.text_extraction_error,
+                    Document.downloaded_at,
+                ).join(Tender, Tender.id == Document.tender_id)
+            ).all()
+        ]
+
+    def _heavy_issue_document_rows(self, session, limit: int) -> list[_IssueDocumentRow]:
+        size_bytes = func.coalesce(func.length(Document.content_bytes), 0)
+        return [
+            _IssueDocumentRow(
+                document_id=document_id,
+                tender_id=tender_id,
+                tender_external_id=tender_external_id,
+                tender_title=tender_title,
+                file_name=file_name,
+                source_url=source_url,
+                size_bytes=int(row_size_bytes or 0),
+                text_extraction_status=text_extraction_status,
+                text_extraction_error=text_extraction_error,
+                downloaded_at=downloaded_at,
+            )
+            for (
+                document_id,
+                tender_id,
+                tender_external_id,
+                tender_title,
+                file_name,
+                source_url,
+                row_size_bytes,
+                text_extraction_status,
+                text_extraction_error,
+                downloaded_at,
+            ) in session.execute(
+                select(
+                    Document.id,
+                    Tender.id,
+                    Tender.external_id,
+                    Tender.title,
+                    Document.file_name,
+                    Document.source_url,
+                    size_bytes,
+                    Document.text_extraction_status,
+                    Document.text_extraction_error,
+                    Document.downloaded_at,
+                )
+                .join(Tender, Tender.id == Document.tender_id)
+                .order_by(size_bytes.desc(), Document.downloaded_at.desc().nullslast(), Document.created_at.desc())
+                .limit(limit)
+            ).all()
+        ]
+
+    def _missing_text_issue_document_rows(self, session, limit: int) -> list[_IssueDocumentRow]:
+        size_bytes = func.coalesce(func.length(Document.content_bytes), 0)
+        return [
+            _IssueDocumentRow(
+                document_id=document_id,
+                tender_id=tender_id,
+                tender_external_id=tender_external_id,
+                tender_title=tender_title,
+                file_name=file_name,
+                source_url=source_url,
+                size_bytes=int(row_size_bytes or 0),
+                text_extraction_status=text_extraction_status,
+                text_extraction_error=text_extraction_error,
+                downloaded_at=downloaded_at,
+            )
+            for (
+                document_id,
+                tender_id,
+                tender_external_id,
+                tender_title,
+                file_name,
+                source_url,
+                row_size_bytes,
+                text_extraction_status,
+                text_extraction_error,
+                downloaded_at,
+            ) in session.execute(
+                select(
+                    Document.id,
+                    Tender.id,
+                    Tender.external_id,
+                    Tender.title,
+                    Document.file_name,
+                    Document.source_url,
+                    size_bytes,
+                    Document.text_extraction_status,
+                    Document.text_extraction_error,
+                    Document.downloaded_at,
+                )
+                .join(Tender, Tender.id == Document.tender_id)
+                .where(Document.text_extraction_status != "completed")
+                .order_by(Document.downloaded_at.desc().nullslast(), Document.created_at.desc())
+                .limit(limit)
+            ).all()
+        ]
+
+    def _issue_document_from_row(self, row: _IssueDocumentRow, status: str | None, detail: str | None) -> IssueDocumentItem:
         return IssueDocumentItem(
-            document_id=document.id,
-            tender_id=tender.id,
-            tender_external_id=tender.external_id,
-            tender_title=tender.title,
-            file_name=document.file_name,
-            source_url=document.source_url,
-            extension=_extension_from(document.file_name, document.source_url),
-            size_bytes=size_bytes,
-            size_mb=_mb(size_bytes),
+            document_id=row.document_id,
+            tender_id=row.tender_id,
+            tender_external_id=row.tender_external_id,
+            tender_title=row.tender_title,
+            file_name=row.file_name,
+            source_url=row.source_url,
+            extension=_extension_from(row.file_name, row.source_url),
+            size_bytes=row.size_bytes,
+            size_mb=_mb(row.size_bytes),
             status=status,
             detail=detail,
-            happened_at=document.downloaded_at,
-            download_url=f"/api/v1/documents/{document.id}/download",
+            happened_at=row.downloaded_at,
+            download_url=f"/api/v1/documents/{row.document_id}/download",
         )
 
     def _issue_tender_from_tender(

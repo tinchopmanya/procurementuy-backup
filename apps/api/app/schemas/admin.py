@@ -40,6 +40,10 @@ class OperationsDownloadSummary(BaseModel):
     downloaded_documents: int
     failed_documents: int
     skipped_documents: int
+    timeout_documents: int
+    deferred_large_file_documents: int
+    blocked_by_policy_documents: int
+    sample_only_documents: int
     last_download_at: datetime | None
 
 
@@ -187,6 +191,7 @@ class ProblematicFileTypeItem(BaseModel):
 
 class OperationsIssuesResponse(BaseModel):
     recent_timeouts: list[IssueDocumentItem]
+    governed_documents: list[IssueDocumentItem]
     heavy_files: list[IssueDocumentItem]
     documents_without_text: list[IssueDocumentItem]
     tenders_without_facts: list[IssueTenderItem]

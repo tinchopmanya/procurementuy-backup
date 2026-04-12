@@ -113,6 +113,47 @@ def normalize_currency_or_percentage(raw_value: str) -> NormalizedValue | None:
     )
 
 
+def normalize_tax_id(raw_value: str) -> NormalizedValue | None:
+    digits = re.sub(r"\D+", "", raw_value)
+    if len(digits) < 8:
+        return None
+    return NormalizedValue(fact_value=digits, fact_value_text=digits)
+
+
+def normalize_money_amount(raw_value: str) -> NormalizedValue | None:
+    cleaned = normalize_spaces(raw_value)
+    match = re.search(
+        r"(?P<currency>usd|u\$s|us\$|d[oó]lares|eur|euro|euros|\$|ui|ur)\s*(?P<num>\d[\d\.\,]*)",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    if not match:
+        return None
+    value_num = parse_decimal(match.group("num"))
+    if value_num is None:
+        return None
+    currency_raw = match.group("currency").lower()
+    unit_map = {
+        "$": "uyu",
+        "usd": "usd",
+        "u$s": "usd",
+        "us$": "usd",
+        "dolares": "usd",
+        "dólares": "usd",
+        "eur": "eur",
+        "euro": "eur",
+        "euros": "eur",
+        "ui": "ui",
+        "ur": "ur",
+    }
+    return NormalizedValue(
+        fact_value=cleaned,
+        fact_value_text=cleaned,
+        fact_value_num=value_num,
+        unit=unit_map[currency_raw],
+    )
+
+
 def normalize_duration(raw_value: str) -> NormalizedValue | None:
     cleaned = normalize_spaces(raw_value).lower()
     match = re.search(r"(?P<num>\d+(?:[.,]\d+)?)\s+(?P<unit>d[ií]as?|mes(?:es)?|a[nñ]o(?:s)?)\s*(?P<qualifier>corridos|h[aá]biles)?", cleaned)
@@ -260,6 +301,27 @@ def extract_facts_from_page(page_number: int, page_text: str) -> list[CandidateF
                 (r"(?:criterio\s+de\s+adjudicaci[oó]n|criterio\s+precio|precio)\s*[:\-]?\s*(?P<value>menor precio|precio m[aá]s bajo|solo precio)", 0.97),
             ],
             normalize_lower_text,
+        ),
+        (
+            "supplier_tax_id",
+            [
+                (r"(?:rut|ruc)\s*(?:del\s+proveedor|del\s+adjudicatario|proveedor|adjudicatario)?\s*[:\-]?\s*(?P<value>\d[\d\.\-]{7,20})", 0.92),
+            ],
+            normalize_tax_id,
+        ),
+        (
+            "supplier_name",
+            [
+                (r"(?:proveedor|adjudicatario|raz[oó]n\s+social)\s*[:\-]\s*(?P<value>[A-ZÁÉÍÓÚÑ0-9][^\n\r:]{3,160})", 0.88),
+            ],
+            normalize_plain_text,
+        ),
+        (
+            "amount_reference",
+            [
+                (r"(?:monto\s+estimado|presupuesto\s+estimado|monto\s+total|precio\s+total|importe)\s*[:\-]?\s*(?P<value>(?:usd|u\$s|us\$|d[oó]lares|eur|euro|euros|\$|ui|ur)\s*\d[\d\.\,]*)", 0.9),
+            ],
+            normalize_money_amount,
         ),
         (
             "garantia_mantenimiento_oferta",

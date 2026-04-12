@@ -1,0 +1,1902 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Procurement Intelligence UY</title>
+    <style>
+      :root {
+        --bg: #f4f1e8;
+        --panel: #fffdf8;
+        --panel-alt: #f0ebe0;
+        --line: #d2c7b5;
+        --text: #1f2328;
+        --muted: #5f665f;
+        --accent: #0b6b61;
+        --accent-soft: #d6eee9;
+        --high: #a83f1f;
+        --high-soft: #f7ddd2;
+        --medium: #9b6b09;
+        --medium-soft: #f5e9c8;
+        --low: #2f6b2f;
+        --low-soft: #dcefdc;
+        --shadow: 0 18px 48px rgba(31, 35, 40, 0.08);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: Georgia, "Times New Roman", serif;
+        color: var(--text);
+        background:
+          radial-gradient(circle at top right, rgba(11, 107, 97, 0.12), transparent 28%),
+          linear-gradient(180deg, #f8f4ec 0%, var(--bg) 100%);
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      .layout {
+        display: grid;
+        grid-template-columns: 260px minmax(0, 1fr);
+        min-height: 100vh;
+      }
+
+      .sidebar {
+        padding: 28px 22px;
+        border-right: 1px solid var(--line);
+        background: rgba(255, 253, 248, 0.86);
+        backdrop-filter: blur(8px);
+      }
+
+      .brand {
+        margin-bottom: 28px;
+      }
+
+      .brand h1 {
+        margin: 0;
+        font-size: 1.35rem;
+        line-height: 1.1;
+      }
+
+      .brand p {
+        margin: 10px 0 0;
+        color: var(--muted);
+        font-size: 0.92rem;
+        line-height: 1.5;
+      }
+
+      .nav {
+        display: grid;
+        gap: 10px;
+      }
+
+      .nav a {
+        padding: 12px 14px;
+        border: 1px solid transparent;
+        border-radius: 14px;
+        font-size: 0.98rem;
+        color: var(--muted);
+      }
+
+      .nav a.active {
+        color: var(--text);
+        border-color: var(--line);
+        background: var(--panel-alt);
+      }
+
+      .content {
+        padding: 26px;
+      }
+
+      .hero {
+        display: flex;
+        justify-content: space-between;
+        gap: 20px;
+        align-items: end;
+        margin-bottom: 24px;
+      }
+
+      .hero h2 {
+        margin: 0;
+        font-size: 2rem;
+        line-height: 1.05;
+      }
+
+      .hero p {
+        margin: 10px 0 0;
+        color: var(--muted);
+        max-width: 780px;
+      }
+
+      .status {
+        font-size: 0.92rem;
+        color: var(--muted);
+      }
+
+      .grid {
+        display: grid;
+        gap: 18px;
+      }
+
+      .grid.two {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .grid.three {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 22px;
+        box-shadow: var(--shadow);
+        padding: 18px 20px;
+      }
+
+      .panel h3,
+      .panel h4 {
+        margin: 0 0 14px;
+        font-size: 1rem;
+      }
+
+      .stats {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 14px;
+        margin-bottom: 18px;
+      }
+
+      .stat {
+        background: rgba(240, 235, 224, 0.65);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 14px;
+      }
+
+      .stat-label {
+        display: block;
+        color: var(--muted);
+        font-size: 0.8rem;
+        margin-bottom: 8px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+
+      .stat-value {
+        font-size: 1.5rem;
+      }
+
+      .list {
+        display: grid;
+        gap: 12px;
+      }
+
+      .row-card {
+        display: grid;
+        gap: 10px;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 15px;
+        background: rgba(255, 253, 248, 0.72);
+      }
+
+      .row-card.compact {
+        gap: 8px;
+      }
+
+      .row-head {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        align-items: start;
+      }
+
+      .row-title {
+        font-size: 1.05rem;
+        margin: 0;
+      }
+
+      .meta,
+      .submeta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        color: var(--muted);
+        font-size: 0.92rem;
+      }
+
+      .submeta {
+        font-size: 0.84rem;
+      }
+
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        border-radius: 999px;
+        padding: 6px 10px;
+        font-size: 0.82rem;
+        border: 1px solid var(--line);
+        background: var(--panel-alt);
+      }
+
+      .chip.high,
+      .severity.high,
+      .bucket.high,
+      .deadline.high {
+        background: var(--high-soft);
+        color: var(--high);
+        border-color: rgba(168, 63, 31, 0.2);
+      }
+
+      .chip.medium,
+      .severity.medium,
+      .bucket.medium,
+      .deadline.medium {
+        background: var(--medium-soft);
+        color: var(--medium);
+        border-color: rgba(155, 107, 9, 0.2);
+      }
+
+      .chip.low,
+      .severity.low,
+      .bucket.low,
+      .deadline.low {
+        background: var(--low-soft);
+        color: var(--low);
+        border-color: rgba(47, 107, 47, 0.2);
+      }
+
+      .score-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+      }
+
+      .score-box,
+      .deadline-box,
+      .fact-highlight {
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 14px;
+        background: rgba(240, 235, 224, 0.55);
+      }
+
+      .score-box strong,
+      .deadline-box strong,
+      .fact-highlight strong {
+        display: block;
+        font-size: 1.4rem;
+        margin-top: 8px;
+      }
+
+      .score-box small,
+      .deadline-box small,
+      .fact-highlight small {
+        color: var(--muted);
+      }
+
+      .reason-list,
+      .kv-list {
+        display: grid;
+        gap: 10px;
+      }
+
+      .reason-item,
+      .kv-item {
+        border-bottom: 1px dashed var(--line);
+        padding-bottom: 10px;
+      }
+
+      .reason-item:last-child,
+      .kv-item:last-child {
+        border-bottom: none;
+        padding-bottom: 0;
+      }
+
+      .muted {
+        color: var(--muted);
+      }
+
+      .toolbar {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 10px;
+        margin-bottom: 18px;
+      }
+
+      .toolbar .wide {
+        grid-column: span 2;
+      }
+
+      input[type="search"],
+      select,
+      button {
+        font: inherit;
+        border-radius: 12px;
+        border: 1px solid var(--line);
+        padding: 10px 12px;
+        background: var(--panel);
+        color: var(--text);
+      }
+
+      button {
+        cursor: pointer;
+      }
+
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: white;
+      }
+
+      .button-link {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 42px;
+      }
+
+      .actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .empty,
+      .error,
+      .loading {
+        padding: 26px;
+        border: 1px dashed var(--line);
+        border-radius: 18px;
+        color: var(--muted);
+        background: rgba(255, 253, 248, 0.5);
+      }
+
+      .error {
+        color: var(--high);
+      }
+
+      .table-wrap {
+        overflow-x: auto;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.92rem;
+      }
+
+      th,
+      td {
+        text-align: left;
+        padding: 10px 8px;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+      }
+
+      th {
+        color: var(--muted);
+        font-size: 0.78rem;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+      }
+
+      .timeline {
+        display: grid;
+        gap: 10px;
+      }
+
+      .timeline-step {
+        display: grid;
+        grid-template-columns: 160px minmax(0, 1fr);
+        gap: 14px;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 14px;
+        background: rgba(255, 253, 248, 0.72);
+      }
+
+      .timeline-count {
+        font-size: 1.4rem;
+      }
+
+      @media (max-width: 1100px) {
+        .layout {
+          grid-template-columns: 1fr;
+        }
+
+        .sidebar {
+          border-right: none;
+          border-bottom: 1px solid var(--line);
+        }
+
+        .stats,
+        .grid.two,
+        .grid.three,
+        .score-grid,
+        .toolbar {
+          grid-template-columns: 1fr;
+        }
+
+        .toolbar .wide {
+          grid-column: span 1;
+        }
+
+        .timeline-step {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="brand">
+          <h1>Procurement Intelligence UY</h1>
+          <p>Inbox operativo para tenders, facts, score, alerts y workflow tasks.</p>
+        </div>
+        <nav class="nav">
+          <a href="#/inbox" data-nav="inbox">Inbox</a>
+          <a href="#/alerts" data-nav="alerts">Alerts</a>
+          <a href="#/tasks" data-nav="tasks">Tasks</a>
+          <a href="#/discovery" data-nav="discovery">Discovery</a>
+          <a href="#/ops" data-nav="ops">Ops</a>
+        </nav>
+      </aside>
+      <main class="content">
+        <section class="hero">
+          <div>
+            <h2 id="page-title">Inbox</h2>
+            <p id="page-subtitle">Cargando capa operativa...</p>
+          </div>
+          <div class="status" id="api-status">API status: pendiente</div>
+        </section>
+        <section id="app"></section>
+      </main>
+    </div>
+    <script>
+      window.__APP_VERSION__ = "2026-04-11-m6.2-download-queue-1";
+      const API_MAX_PAGE_SIZE = 100;
+      const BOOTSTRAP_PAGE_SIZE = API_MAX_PAGE_SIZE;
+      const OPS_RECENT_DOWNLOADS_PAGE_SIZE = API_MAX_PAGE_SIZE;
+      const APP_VERSION = window.__APP_VERSION__;
+
+      const state = {
+        tenders: [],
+        alerts: [],
+        tasks: [],
+        tenderScores: new Map(),
+        detailCache: new Map(),
+        opsSummary: null,
+        opsFunnel: null,
+        opsRecentDownloads: null,
+        opsDownloadsBySource: null,
+        opsDownloadsByType: null,
+        opsIssues: null,
+        discoveryCatalog: null,
+        downloadQueue: null,
+        downloadHistory: null,
+        downloadRejected: null,
+        ingestionSources: null,
+        tenderLineageCache: new Map(),
+        apiErrors: {},
+        bootstrapLoaded: false,
+        filters: {
+          search: "",
+          scoreBucket: "all",
+          alertSeverity: "all",
+          taskStatus: "all",
+          orderBy: "closing_at_asc",
+          inboxPage: 1,
+          inboxPageSize: 10,
+          alertsSeverity: "all",
+          alertsSearch: "",
+          alertsOrderBy: "triggered_desc",
+          alertsPage: 1,
+          alertsPageSize: 10,
+          tasksStatus: "all",
+          tasksSearch: "",
+          tasksOrderBy: "updated_desc",
+          tasksPage: 1,
+          tasksPageSize: 10,
+          opsDownloadsPage: 1,
+          opsDownloadsPageSize: 8,
+          opsDownloadsOrderBy: "date_desc",
+        },
+      };
+
+      const appEl = document.getElementById("app");
+      const titleEl = document.getElementById("page-title");
+      const subtitleEl = document.getElementById("page-subtitle");
+      const apiStatusEl = document.getElementById("api-status");
+      console.info(`ProcurementUY UI version ${APP_VERSION}`);
+      const keyFactNames = [
+        "nro_licitacion",
+        "organismo",
+        "opening_at",
+        "closing_at",
+        "fecha_limite_consultas",
+        "procurement_method",
+        "criterio_precio",
+        "criterio_tecnico",
+        "criterio_antecedentes",
+        "criterio_plazo",
+        "garantia_mantenimiento_oferta",
+        "garantia_cumplimiento",
+        "multa_diaria_pct",
+        "plazo_entrega",
+        "vigencia_contrato",
+      ];
+
+      function escapeHtml(value) {
+        return String(value ?? "")
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;")
+          .replaceAll("'", "&#39;");
+      }
+
+      function formatDate(value) {
+        if (!value) return "Sin dato";
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? value : date.toLocaleString("es-UY");
+      }
+
+      function formatNumber(value) {
+        return new Intl.NumberFormat("es-UY").format(Number(value || 0));
+      }
+
+      function formatMb(value) {
+        return `${Number(value || 0).toFixed(2)} MB`;
+      }
+
+      function formatSizeBytes(value) {
+        if (value === null || value === undefined) return "Sin dato";
+        if (value >= 1024 * 1024) return formatMb(value / (1024 * 1024));
+        if (value >= 1024) return `${(value / 1024).toFixed(1)} KB`;
+        return `${value} B`;
+      }
+
+      function formatFactValue(fact) {
+        if (!fact) return "Sin dato";
+        if (fact.fact_value_text) return fact.fact_value_text;
+        if (fact.fact_value_num !== null && fact.fact_value_num !== undefined && fact.unit) {
+          return `${fact.fact_value_num} ${fact.unit}`;
+        }
+        return fact.fact_value || "Sin dato";
+      }
+
+      function severityRank(value) {
+        if (value === "high") return 3;
+        if (value === "medium") return 2;
+        if (value === "low") return 1;
+        return 0;
+      }
+
+      function severityChip(value, label = null) {
+        const normalized = (value || "low").toLowerCase();
+        return `<span class="chip ${escapeHtml(normalized)}">${escapeHtml(label || normalized)}</span>`;
+      }
+
+      function statusChip(value) {
+        const normalized = (value || "unknown").toLowerCase();
+        const bucket = normalized === "failed" || normalized === "timeout"
+          ? "high"
+          : normalized === "pending" || normalized === "running" || normalized === "skipped" || normalized === "deferred_large_file" || normalized === "blocked_by_policy" || normalized === "sample_only"
+            ? "medium"
+            : "low";
+        return `<span class="chip ${escapeHtml(bucket)}">${escapeHtml(normalized)}</span>`;
+      }
+
+      function navState(route) {
+        document.querySelectorAll("[data-nav]").forEach((link) => {
+          link.classList.toggle("active", link.dataset.nav === route);
+        });
+      }
+
+      function buildApiUrl(path) {
+        return new URL(path, window.location.origin).toString();
+      }
+
+      async function apiFetch(path, options = {}) {
+        let response;
+        try {
+          response = await fetch(buildApiUrl(path), {
+            ...options,
+            headers: {
+              ...(options.body ? { "Content-Type": "application/json" } : {}),
+              ...(options.headers || {}),
+            },
+          });
+        } catch (error) {
+          throw new Error(`NetworkError on ${path}: ${error.message || error}`);
+        }
+        if (!response.ok) {
+          let detail = `${response.status} ${response.statusText}`;
+          try {
+            const body = await response.json();
+            detail = body?.detail?.detail || JSON.stringify(body);
+          } catch (error) {}
+          throw new Error(detail);
+        }
+        if (response.status === 204) return null;
+        return response.json();
+      }
+
+      async function safeApiFetch(path, options = {}) {
+        try {
+          const data = await apiFetch(path, options);
+          return { ok: true, data, error: null, path };
+        } catch (error) {
+          return { ok: false, data: null, error: error.message || String(error), path };
+        }
+      }
+
+      function getRoute() {
+        const hash = window.location.hash || "#/inbox";
+        const [, route, id] = hash.match(/^#\/([^/]+)(?:\/(.+))?$/) || [];
+        return { route: route || "inbox", id };
+      }
+
+      function renderLoading(message = "Cargando...") {
+        appEl.innerHTML = `<div class="loading">${escapeHtml(message)}</div>`;
+      }
+
+      function renderError(error, retryLabel = "Reintentar") {
+        appEl.innerHTML = `
+          <div class="error">
+            <div>No se pudo cargar la UI: ${escapeHtml(error.message || error)}</div>
+            <div class="actions" style="margin-top: 14px;">
+              <button class="primary" data-action="retry-route">${escapeHtml(retryLabel)}</button>
+            </div>
+          </div>
+        `;
+        bindCommonButtons();
+      }
+
+      function setApiError(key, message) {
+        if (!message) delete state.apiErrors[key];
+        else state.apiErrors[key] = message;
+      }
+
+      function renderApiWarnings(keys) {
+        const warnings = keys.map((key) => state.apiErrors[key]).filter(Boolean);
+        if (!warnings.length) return "";
+        return `
+          <div class="panel">
+            <h3>Advertencias de carga</h3>
+            <div class="list">${warnings.map((warning) => `<div class="row-card compact">${escapeHtml(warning)}</div>`).join("")}</div>
+          </div>
+        `;
+      }
+
+      function paginateItems(items, page, pageSize) {
+        const safePageSize = Math.max(1, Number(pageSize || 10));
+        const totalPages = Math.max(1, Math.ceil(items.length / safePageSize));
+        const safePage = Math.min(Math.max(1, Number(page || 1)), totalPages);
+        const start = (safePage - 1) * safePageSize;
+        return {
+          items: items.slice(start, start + safePageSize),
+          page: safePage,
+          pageSize: safePageSize,
+          totalPages,
+          totalItems: items.length,
+        };
+      }
+
+      function renderPaginationControls(prefix, page, totalPages) {
+        if (totalPages <= 1) return "";
+        return `
+          <div class="actions" style="margin-top: 14px;">
+            <button data-page-target="${escapeHtml(prefix)}" data-page-action="prev" ${page <= 1 ? "disabled" : ""}>Anterior</button>
+            <span class="chip">Pagina ${escapeHtml(page)} de ${escapeHtml(totalPages)}</span>
+            <button data-page-target="${escapeHtml(prefix)}" data-page-action="next" ${page >= totalPages ? "disabled" : ""}>Siguiente</button>
+          </div>
+        `;
+      }
+
+      function parseDeadline(value) {
+        if (!value) return null;
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? null : date;
+      }
+
+      function deadlineStatus(value) {
+        const date = parseDeadline(value);
+        if (!date) return { bucket: "low", label: "Sin dato", sortValue: Number.MAX_SAFE_INTEGER };
+        const diffHours = (date.getTime() - Date.now()) / 3600000;
+        if (diffHours <= 0) return { bucket: "high", label: "Vencido", sortValue: diffHours };
+        if (diffHours <= 48) return { bucket: "high", label: "Proximo", sortValue: diffHours };
+        if (diffHours <= 120) return { bucket: "medium", label: "Esta semana", sortValue: diffHours };
+        return { bucket: "low", label: "Lejano", sortValue: diffHours };
+      }
+
+      function scoreForTender(tenderId) {
+        return state.tenderScores.get(tenderId) || null;
+      }
+
+      function alertsForTender(tenderId) {
+        return state.alerts.filter((item) => item.tender_id === tenderId);
+      }
+
+      function tasksForTender(tenderId) {
+        return state.tasks.filter((item) => item.tender_id === tenderId);
+      }
+
+      function detailForTender(tenderId) {
+        return state.detailCache.get(tenderId) || { documents: [], facts: [] };
+      }
+
+      function worstAlertSeverity(tenderId) {
+        return alertsForTender(tenderId)
+          .map((item) => item.severity)
+          .sort((left, right) => severityRank(right) - severityRank(left))[0] || null;
+      }
+
+      function factMap(facts) {
+        const map = new Map();
+        [...facts]
+          .sort((left, right) => left.page_from - right.page_from || left.fact_name.localeCompare(right.fact_name))
+          .forEach((fact) => {
+            if (!map.has(fact.fact_name)) map.set(fact.fact_name, fact);
+          });
+        return map;
+      }
+
+      function consultasDeadline(tenderId) {
+        return factMap(detailForTender(tenderId).facts).get("fecha_limite_consultas")?.fact_value || null;
+      }
+
+      async function loadBootstrapData(force = false) {
+        if (state.bootstrapLoaded && !force) return;
+        const [tendersResponse, alertsResponse, tasksResponse] = await Promise.all([
+          safeApiFetch(`/api/v1/tenders?limit=${BOOTSTRAP_PAGE_SIZE}&order=published_desc`),
+          safeApiFetch(`/api/v1/alerts?limit=${BOOTSTRAP_PAGE_SIZE}&order=triggered_desc`),
+          safeApiFetch(`/api/v1/tasks?limit=${BOOTSTRAP_PAGE_SIZE}&order=updated_desc`),
+        ]);
+        state.tenders = tendersResponse.ok ? (tendersResponse.data.items || []) : [];
+        state.alerts = alertsResponse.ok ? (alertsResponse.data.items || []) : [];
+        state.tasks = tasksResponse.ok ? (tasksResponse.data.items || []) : [];
+        setApiError("bootstrap-tenders", tendersResponse.ok ? null : `Inbox no pudo cargar tenders: ${tendersResponse.error}`);
+        setApiError("bootstrap-alerts", alertsResponse.ok ? null : `No se pudieron cargar alerts base: ${alertsResponse.error}`);
+        setApiError("bootstrap-tasks", tasksResponse.ok ? null : `No se pudieron cargar tasks base: ${tasksResponse.error}`);
+        state.tenderScores = new Map();
+        state.detailCache = new Map();
+        await Promise.all(
+          state.tenders.map(async (tender) => {
+            const [score, documents, facts] = await Promise.all([
+              safeApiFetch(`/api/v1/tenders/${tender.id}/score`),
+              safeApiFetch(`/api/v1/tenders/${tender.id}/documents`),
+              safeApiFetch(`/api/v1/tenders/${tender.id}/facts`),
+            ]);
+            state.tenderScores.set(tender.id, score.ok ? score.data : null);
+            state.detailCache.set(tender.id, {
+              documents: documents.ok ? (documents.data.items || []) : [],
+              facts: facts.ok ? (facts.data.items || []) : [],
+            });
+          })
+        );
+        state.bootstrapLoaded = true;
+      }
+
+      async function loadOperationsDashboard(force = false) {
+        if (state.opsSummary && state.opsFunnel && state.opsRecentDownloads && state.opsDownloadsBySource && state.opsDownloadsByType && state.opsIssues && !force) return;
+        const [summary, funnel, recentDownloads, bySource, byType, issues] = await Promise.all([
+          safeApiFetch("/api/v1/admin/operations/summary"),
+          safeApiFetch("/api/v1/admin/pipeline/funnel"),
+          safeApiFetch(`/api/v1/admin/downloads/recent?limit=${OPS_RECENT_DOWNLOADS_PAGE_SIZE}`),
+          safeApiFetch("/api/v1/admin/downloads/by-source"),
+          safeApiFetch("/api/v1/admin/downloads/by-type"),
+          safeApiFetch("/api/v1/admin/issues?limit=20"),
+        ]);
+        state.opsSummary = summary.ok ? summary.data : null;
+        state.opsFunnel = funnel.ok ? funnel.data : { stages: [] };
+        state.opsRecentDownloads = recentDownloads.ok ? recentDownloads.data : { items: [] };
+        state.opsDownloadsBySource = bySource.ok ? bySource.data : { items: [] };
+        state.opsDownloadsByType = byType.ok ? byType.data : { items: [] };
+        state.opsIssues = issues.ok ? issues.data : null;
+        setApiError("ops-summary", summary.ok ? null : `Ops no pudo cargar summary: ${summary.error}`);
+        setApiError("ops-funnel", funnel.ok ? null : `Ops no pudo cargar funnel: ${funnel.error}`);
+        setApiError("ops-downloads", recentDownloads.ok ? null : `Ops no pudo cargar descargas recientes: ${recentDownloads.error}`);
+        setApiError("ops-source", bySource.ok ? null : `Ops no pudo cargar origenes: ${bySource.error}`);
+        setApiError("ops-type", byType.ok ? null : `Ops no pudo cargar tipos de archivo: ${byType.error}`);
+        setApiError("ops-issues", issues.ok ? null : `Ops no pudo cargar problemas: ${issues.error}`);
+      }
+
+      async function loadDiscoveryDashboard(force = false) {
+        if (state.discoveryCatalog && state.downloadQueue && state.downloadHistory && state.downloadRejected && state.ingestionSources && !force) return;
+        const [catalog, queue, history, rejected, sources] = await Promise.all([
+          safeApiFetch("/api/v1/discovery/catalog"),
+          safeApiFetch("/api/v1/downloads/queue"),
+          safeApiFetch("/api/v1/downloads/runs?limit=25"),
+          safeApiFetch("/api/v1/downloads/rejected"),
+          safeApiFetch("/api/v1/ingestion/sources"),
+        ]);
+        state.discoveryCatalog = catalog.ok ? catalog.data : { items: [] };
+        state.downloadQueue = queue.ok ? queue.data : { items: [] };
+        state.downloadHistory = history.ok ? history.data : { items: [] };
+        state.downloadRejected = rejected.ok ? rejected.data : { items: [] };
+        state.ingestionSources = sources.ok ? sources.data : { items: [] };
+        setApiError("discovery-catalog", catalog.ok ? null : `Discovery no pudo cargar catalogo: ${catalog.error}`);
+        setApiError("discovery-queue", queue.ok ? null : `Discovery no pudo cargar queue: ${queue.error}`);
+        setApiError("discovery-history", history.ok ? null : `Discovery no pudo cargar history: ${history.error}`);
+        setApiError("discovery-rejected", rejected.ok ? null : `Discovery no pudo cargar rechazados: ${rejected.error}`);
+        setApiError("discovery-sources", sources.ok ? null : `Discovery no pudo cargar sources: ${sources.error}`);
+      }
+
+      async function loadTenderLineage(tenderId, force = false) {
+        if (state.tenderLineageCache.has(tenderId) && !force) return state.tenderLineageCache.get(tenderId);
+        const lineage = await safeApiFetch(`/api/v1/admin/tenders/${tenderId}/lineage`);
+        if (!lineage.ok) {
+          setApiError(`lineage-${tenderId}`, `No se pudo cargar lineage para ${tenderId}: ${lineage.error}`);
+          return null;
+        }
+        setApiError(`lineage-${tenderId}`, null);
+        state.tenderLineageCache.set(tenderId, lineage.data);
+        return lineage.data;
+      }
+      function buildInboxStats(items) {
+        const scored = items.filter((tender) => scoreForTender(tender.id)).length;
+        const nearDeadlines = items.filter((tender) => deadlineStatus(tender.closing_at).bucket === "high").length;
+        const openTasks = state.tasks.filter((task) => task.status === "open" || task.status === "in_progress").length;
+        return `
+          <div class="stats">
+            <div class="stat"><span class="stat-label">Tenders</span><span class="stat-value">${items.length}</span></div>
+            <div class="stat"><span class="stat-label">Con score</span><span class="stat-value">${scored}</span></div>
+            <div class="stat"><span class="stat-label">Cierres proximos</span><span class="stat-value">${nearDeadlines}</span></div>
+            <div class="stat"><span class="stat-label">Tasks abiertas</span><span class="stat-value">${openTasks}</span></div>
+          </div>
+        `;
+      }
+
+      function renderInbox() {
+        navState("inbox");
+        titleEl.textContent = "Inbox de oportunidades";
+        subtitleEl.textContent = "Llamados reales con fechas, organismo, documentos, score y contexto operativo.";
+        const search = state.filters.search.trim().toLowerCase();
+        const filteredItems = state.tenders
+          .filter((tender) => {
+            if (search) {
+              const haystack = `${tender.title} ${tender.external_id} ${tender.procurement_method || ""} ${tender.organization_name || ""}`.toLowerCase();
+              if (!haystack.includes(search)) return false;
+            }
+            if (state.filters.scoreBucket !== "all") {
+              const score = scoreForTender(tender.id);
+              if (!score || (score.opportunity_bucket !== state.filters.scoreBucket && score.risk_bucket !== state.filters.scoreBucket)) return false;
+            }
+            if (state.filters.alertSeverity !== "all" && worstAlertSeverity(tender.id) !== state.filters.alertSeverity) return false;
+            if (state.filters.taskStatus !== "all" && !tasksForTender(tender.id).some((task) => task.status === state.filters.taskStatus)) return false;
+            return true;
+          })
+          .sort((left, right) => {
+            if (state.filters.orderBy === "opportunity_desc") return (scoreForTender(right.id)?.opportunity_score || -1) - (scoreForTender(left.id)?.opportunity_score || -1);
+            if (state.filters.orderBy === "risk_desc") return (scoreForTender(right.id)?.risk_score || -1) - (scoreForTender(left.id)?.risk_score || -1);
+            if (state.filters.orderBy === "published_desc") return new Date(right.published_at || right.created_at).getTime() - new Date(left.published_at || left.created_at).getTime();
+            if (state.filters.orderBy === "published_asc") return new Date(left.published_at || left.created_at).getTime() - new Date(right.published_at || right.created_at).getTime();
+            if (state.filters.orderBy === "consultas_asc") return deadlineStatus(consultasDeadline(left.id)).sortValue - deadlineStatus(consultasDeadline(right.id)).sortValue;
+            return deadlineStatus(left.closing_at).sortValue - deadlineStatus(right.closing_at).sortValue;
+          });
+        const pageState = paginateItems(filteredItems, state.filters.inboxPage, state.filters.inboxPageSize);
+        state.filters.inboxPage = pageState.page;
+        const cards = pageState.items.map((tender) => {
+          const score = scoreForTender(tender.id);
+          const closing = deadlineStatus(tender.closing_at);
+          const consultas = deadlineStatus(consultasDeadline(tender.id));
+          const details = detailForTender(tender.id);
+          return `
+            <a class="row-card" href="#/tender/${escapeHtml(tender.id)}">
+              <div class="row-head">
+                <div>
+                  <h3 class="row-title">${escapeHtml(tender.title)}</h3>
+                  <div class="meta">
+                    <span>${escapeHtml(tender.external_id)}</span>
+                    <span>${escapeHtml(tender.procurement_method || "Sin metodo")}</span>
+                    <span>Status: ${escapeHtml(tender.status)}</span>
+                    <span>${escapeHtml(tender.organization_name || "Organismo sin identificar")}</span>
+                  </div>
+                </div>
+                <div class="chips">
+                  ${score ? `<span class="chip ${escapeHtml(score.opportunity_bucket)}">Opp ${escapeHtml(score.opportunity_bucket)} ${escapeHtml(score.opportunity_score)}</span>` : `<span class="chip">Sin score</span>`}
+                  ${score ? `<span class="chip ${escapeHtml(score.risk_bucket)}">Risk ${escapeHtml(score.risk_bucket)} ${escapeHtml(score.risk_score)}</span>` : ""}
+                  ${worstAlertSeverity(tender.id) ? severityChip(worstAlertSeverity(tender.id), `Alert ${worstAlertSeverity(tender.id)}`) : ""}
+                </div>
+              </div>
+              <div class="meta">
+                <span class="chip ${escapeHtml(closing.bucket)}">Cierre ${escapeHtml(closing.label)}</span>
+                <span>${escapeHtml(formatDate(tender.closing_at))}</span>
+                <span class="chip ${escapeHtml(consultas.bucket)}">Consultas ${escapeHtml(consultas.label)}</span>
+              </div>
+              <div class="submeta">
+                <span>Publicado: ${escapeHtml(formatDate(tender.published_at || tender.created_at))}</span>
+                <span>Alerts: ${alertsForTender(tender.id).length || tender.alerts_count || 0}</span>
+                <span>Tasks: ${tasksForTender(tender.id).length || tender.tasks_count || 0}</span>
+                <span>Docs: ${details.documents.length || tender.document_count || 0}</span>
+                <span>Facts: ${details.facts.length || tender.facts_count || 0}</span>
+              </div>
+            </a>
+          `;
+        }).join("");
+        appEl.innerHTML = `
+          ${renderApiWarnings(["bootstrap-tenders", "bootstrap-alerts", "bootstrap-tasks"])}
+          ${buildInboxStats(filteredItems)}
+          <div class="panel">
+            <div class="toolbar">
+              <input class="wide" type="search" id="inbox-search" placeholder="Buscar por titulo, id, metodo u organismo" value="${escapeHtml(state.filters.search)}" />
+              <select id="inbox-score-bucket">
+                <option value="all">Score bucket: todos</option>
+                <option value="high" ${state.filters.scoreBucket === "high" ? "selected" : ""}>Score bucket: high</option>
+                <option value="medium" ${state.filters.scoreBucket === "medium" ? "selected" : ""}>Score bucket: medium</option>
+                <option value="low" ${state.filters.scoreBucket === "low" ? "selected" : ""}>Score bucket: low</option>
+              </select>
+              <select id="inbox-alert-severity">
+                <option value="all">Alert severity: todas</option>
+                <option value="high" ${state.filters.alertSeverity === "high" ? "selected" : ""}>Alert severity: high</option>
+                <option value="medium" ${state.filters.alertSeverity === "medium" ? "selected" : ""}>Alert severity: medium</option>
+                <option value="low" ${state.filters.alertSeverity === "low" ? "selected" : ""}>Alert severity: low</option>
+              </select>
+              <select id="inbox-task-status">
+                <option value="all">Task status: todos</option>
+                <option value="open" ${state.filters.taskStatus === "open" ? "selected" : ""}>Task status: open</option>
+                <option value="in_progress" ${state.filters.taskStatus === "in_progress" ? "selected" : ""}>Task status: in_progress</option>
+                <option value="done" ${state.filters.taskStatus === "done" ? "selected" : ""}>Task status: done</option>
+                <option value="dismissed" ${state.filters.taskStatus === "dismissed" ? "selected" : ""}>Task status: dismissed</option>
+              </select>
+              <select id="inbox-order-by">
+                <option value="closing_at_asc" ${state.filters.orderBy === "closing_at_asc" ? "selected" : ""}>Ordenar por cierre</option>
+                <option value="published_desc" ${state.filters.orderBy === "published_desc" ? "selected" : ""}>Mas recientes primero</option>
+                <option value="published_asc" ${state.filters.orderBy === "published_asc" ? "selected" : ""}>Mas viejos primero</option>
+                <option value="consultas_asc" ${state.filters.orderBy === "consultas_asc" ? "selected" : ""}>Ordenar por consultas</option>
+                <option value="opportunity_desc" ${state.filters.orderBy === "opportunity_desc" ? "selected" : ""}>Ordenar por opportunity score</option>
+                <option value="risk_desc" ${state.filters.orderBy === "risk_desc" ? "selected" : ""}>Ordenar por risk score</option>
+              </select>
+            </div>
+            ${cards ? `<div class="list">${cards}</div>${renderPaginationControls("inbox", pageState.page, pageState.totalPages)}` : `<div class="empty">No hay tenders para los filtros activos. <button data-action="reset-inbox-filters">Limpiar filtros</button></div>`}
+          </div>
+        `;
+        bindInboxControls();
+        bindCommonButtons();
+        bindPaginationControls();
+      }
+
+      function renderFactHighlights(facts) {
+        const factsByName = factMap(facts);
+        const names = [
+          ["garantia_mantenimiento_oferta", "Garantia oferta"],
+          ["garantia_cumplimiento", "Garantia cumplimiento"],
+          ["multa_diaria_pct", "Multa diaria"],
+          ["plazo_entrega", "Plazo entrega"],
+          ["vigencia_contrato", "Vigencia contrato"],
+          ["criterio_precio", "Criterio precio"],
+          ["criterio_tecnico", "Criterio tecnico"],
+          ["criterio_antecedentes", "Criterio antecedentes"],
+          ["criterio_plazo", "Criterio plazo"],
+        ];
+        const blocks = names.map(([factName, label]) => {
+          const fact = factsByName.get(factName);
+          return fact ? `<div class="fact-highlight"><small>${escapeHtml(label)}</small><strong>${escapeHtml(formatFactValue(fact))}</strong><small>Pagina ${escapeHtml(fact.page_from)}</small></div>` : "";
+        }).filter(Boolean).join("");
+        return blocks || `<div class="empty">No hay facts operativos destacados para este tender.</div>`;
+      }
+
+      function renderFactsList(facts) {
+        const ordered = [...facts].sort((left, right) => {
+          const leftRank = keyFactNames.indexOf(left.fact_name);
+          const rightRank = keyFactNames.indexOf(right.fact_name);
+          return (leftRank === -1 ? 999 : leftRank) - (rightRank === -1 ? 999 : rightRank) || left.page_from - right.page_from;
+        });
+        return ordered.length ? ordered.map((fact) => `
+          <div class="row-card compact">
+            <div class="row-head">
+              <strong>${escapeHtml(fact.fact_name)}</strong>
+              <span class="chip">${escapeHtml(fact.confidence)}</span>
+            </div>
+            <div>${escapeHtml(formatFactValue(fact))}</div>
+            <div class="submeta">
+              <span>Pagina ${escapeHtml(fact.page_from)}</span>
+              <span>${escapeHtml(fact.unit || "sin unidad")}</span>
+            </div>
+            <div class="muted">${escapeHtml(fact.source_snippet)}</div>
+          </div>
+        `).join("") : `<div class="empty">Sin facts.</div>`;
+      }
+
+      function renderScoreSection(score) {
+        if (!score) return `<div class="panel"><h3>Score</h3><div class="empty">Este tender todavia no tiene score persistido.</div></div>`;
+        const reasons = [...(score.reasons || [])].sort((left, right) => Math.abs(right.points) - Math.abs(left.points));
+        return `
+          <div class="panel">
+            <h3>Score y razones</h3>
+            <div class="score-grid">
+              <div class="score-box">
+                <small>Opportunity</small>
+                <strong>${escapeHtml(score.opportunity_score)}</strong>
+                ${severityChip(score.opportunity_bucket, `Bucket ${score.opportunity_bucket}`)}
+              </div>
+              <div class="score-box">
+                <small>Risk</small>
+                <strong>${escapeHtml(score.risk_score)}</strong>
+                ${severityChip(score.risk_bucket, `Bucket ${score.risk_bucket}`)}
+              </div>
+            </div>
+            <div class="reason-list" style="margin-top: 16px;">
+              ${reasons.length ? reasons.map((reason) => `
+                <div class="reason-item">
+                  <div class="row-head">
+                    <strong>${escapeHtml(reason.signal)}</strong>
+                    <span class="chip">${escapeHtml(reason.points)} pts</span>
+                  </div>
+                  <div class="meta">
+                    <span>${escapeHtml(reason.kind)}</span>
+                    <span>${escapeHtml(reason.effect)}</span>
+                  </div>
+                  <div>${escapeHtml(reason.detail)}</div>
+                </div>
+              `).join("") : `<div class="empty">Sin razones persistidas.</div>`}
+            </div>
+          </div>
+        `;
+      }
+
+      function renderTenderLineage(lineage) {
+        if (!lineage) return `<div class="panel"><h3>Lineage simple</h3><div class="empty">Sin lineage disponible.</div></div>`;
+        return `
+          <div class="panel">
+            <h3>Lineage simple</h3>
+            <p class="muted">Tender -> Documents -> Page text -> Facts -> Score -> Alerts -> Workflow tasks</p>
+            <div class="timeline">${lineage.stages.map((stage) => `
+              <div class="timeline-step">
+                <div>
+                  <small class="muted">${escapeHtml(stage.label)}</small>
+                  <div class="timeline-count">${formatNumber(stage.count)}</div>
+                  ${statusChip(stage.status)}
+                </div>
+                <div>
+                  <div>${escapeHtml(stage.detail || "Sin detalle")}</div>
+                  <div class="submeta"><span>${escapeHtml(formatDate(stage.last_updated_at))}</span></div>
+                </div>
+              </div>
+            `).join("")}</div>
+          </div>
+        `;
+      }
+
+      function renderSimpleTable(headers, rows, emptyMessage) {
+        if (!rows.length) return `<div class="empty">${escapeHtml(emptyMessage)}</div>`;
+        return `
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>${headers.map((header) => `<th>${escapeHtml(header)}</th>`).join("")}</tr>
+              </thead>
+              <tbody>
+                ${rows.map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join("")}</tr>`).join("")}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+      async function renderTenderDetail(tenderId) {
+        navState("inbox");
+        titleEl.textContent = "Detalle de tender";
+        subtitleEl.textContent = "Deadlines, facts operativos, score explicable, alerts y tasks en una sola vista.";
+        const tender = state.tenders.find((item) => item.id === tenderId);
+        if (!tender) {
+          appEl.innerHTML = `<div class="empty">No se encontro el tender solicitado. <div class="actions" style="margin-top: 14px;"><a class="button-link primary" href="#/inbox">Volver al inbox</a></div></div>`;
+          return;
+        }
+        renderLoading("Cargando detalle del tender...");
+        const lineage = await loadTenderLineage(tender.id).catch(() => null);
+        const detail = detailForTender(tender.id);
+        const facts = detail.facts;
+        const documents = detail.documents;
+        const factsByName = factMap(facts);
+        const closing = deadlineStatus(tender.closing_at);
+        const consultas = factsByName.get("fecha_limite_consultas");
+        const consultasStatus = deadlineStatus(consultas?.fact_value);
+        const opening = factsByName.get("opening_at");
+        appEl.innerHTML = `
+          <div class="grid">
+            <div class="panel">
+              <div class="row-head">
+                <div>
+                  <h3>${escapeHtml(tender.title)}</h3>
+                  <div class="meta">
+                    <span>${escapeHtml(tender.external_id)}</span>
+                    <span>${escapeHtml(tender.procurement_method || "Sin metodo")}</span>
+                    <span>Status: ${escapeHtml(tender.status)}</span>
+                  </div>
+                </div>
+                <a class="button-link" href="#/inbox">Volver al inbox</a>
+              </div>
+            </div>
+            <div class="panel">
+              <h3>Deadlines destacados</h3>
+              <div class="grid three">
+                <div class="deadline-box deadline ${escapeHtml(closing.bucket)}"><small>Cierre</small><strong>${escapeHtml(formatDate(tender.closing_at))}</strong>${severityChip(closing.bucket, closing.label)}</div>
+                <div class="deadline-box deadline ${escapeHtml(consultasStatus.bucket)}"><small>Fecha limite consultas</small><strong>${escapeHtml(consultas ? formatFactValue(consultas) : "Sin dato")}</strong>${consultas ? severityChip(consultasStatus.bucket, consultasStatus.label) : `<span class="chip">Sin dato</span>`}</div>
+                <div class="deadline-box"><small>Apertura</small><strong>${escapeHtml(opening ? formatFactValue(opening) : "Sin dato")}</strong><span class="chip">Timeline</span></div>
+              </div>
+            </div>
+            <div class="panel">
+              <h3>Revision operativa</h3>
+              <div class="grid three">${renderFactHighlights(facts)}</div>
+            </div>
+            ${renderTenderLineage(lineage)}
+            ${renderScoreSection(scoreForTender(tender.id))}
+            <div class="grid two">
+              <div class="panel">
+                <h3>Documents</h3>
+                <div class="list">${documents.length ? documents.map((doc) => `
+                  <div class="row-card compact">
+                    <div class="row-head">
+                      <div>
+                        <strong>${escapeHtml(doc.file_name)}</strong>
+                        <div class="submeta">
+                          <span>${escapeHtml(doc.file_extension || "sin ext")}</span>
+                          <span>${escapeHtml(formatSizeBytes(doc.file_size_bytes))}</span>
+                          <span>${escapeHtml(doc.source_domain || "sin dominio")}</span>
+                        </div>
+                      </div>
+                      <span class="chip">${escapeHtml(doc.document_type)}</span>
+                    </div>
+                    <div class="submeta">
+                      <span>${escapeHtml(doc.mime_type || "Sin MIME")}</span>
+                      <span>${escapeHtml(formatDate(doc.downloaded_at))}</span>
+                      <span>${escapeHtml(doc.text_extraction_status || "sin texto")}</span>
+                    </div>
+                    <div class="muted">${escapeHtml(doc.source_url)}</div>
+                    <div class="actions">
+                      ${doc.download_url ? `<a class="button-link" href="${escapeHtml(doc.download_url)}" target="_blank" rel="noopener noreferrer">Abrir archivo</a>` : ""}
+                      <a class="button-link" href="${escapeHtml(doc.source_url)}" target="_blank" rel="noopener noreferrer">Abrir URL origen</a>
+                    </div>
+                  </div>
+                `).join("") : `<div class="empty">Sin documentos asociados.</div>`}</div>
+              </div>
+              <div class="panel">
+                <h3>Facts</h3>
+                <div class="list">${renderFactsList(facts)}</div>
+              </div>
+            </div>
+            <div class="grid two">
+              <div class="panel">
+                <h3>Alerts</h3>
+                <div class="list">${alertsForTender(tender.id).length ? alertsForTender(tender.id).map((alert) => `
+                  <div class="row-card compact">
+                    <div class="row-head">
+                      <strong>${escapeHtml(alert.alert_type)}</strong>
+                      ${severityChip(alert.severity)}
+                    </div>
+                    <div>${escapeHtml(alert.message)}</div>
+                    <div class="submeta"><span>${escapeHtml(formatDate(alert.triggered_at))}</span></div>
+                  </div>
+                `).join("") : `<div class="empty">Sin alerts.</div>`}</div>
+              </div>
+              <div class="panel">
+                <h3>Tasks</h3>
+                <div class="list">${tasksForTender(tender.id).length ? tasksForTender(tender.id).map((task) => taskCard(task)).join("") : `<div class="empty">Sin tasks.</div>`}</div>
+              </div>
+            </div>
+          </div>
+        `;
+        bindTaskButtons();
+      }
+
+      function taskCard(task) {
+        const tender = state.tenders.find((item) => item.id === task.tender_id);
+        const actions = task.status === "done" || task.status === "dismissed" ? "" : `
+          <div class="actions">
+            <button data-task-id="${escapeHtml(task.id)}" data-status="in_progress">Marcar in_progress</button>
+            <button class="primary" data-task-id="${escapeHtml(task.id)}" data-status="done">Marcar done</button>
+            <button data-task-id="${escapeHtml(task.id)}" data-status="dismissed">Dismiss</button>
+          </div>
+        `;
+        return `
+          <div class="row-card">
+            <div class="row-head">
+              <div>
+                <strong>${escapeHtml(task.title)}</strong>
+                <div class="submeta">
+                  <span>${escapeHtml(task.task_type)}</span>
+                  <span>${escapeHtml(task.related_alert_type || "sin alert asociada")}</span>
+                  <span>${escapeHtml(formatDate(task.updated_at))}</span>
+                </div>
+              </div>
+              ${statusChip(task.status)}
+            </div>
+            <div>${escapeHtml(task.summary || "")}</div>
+            <div class="meta">${tender ? `<a href="#/tender/${escapeHtml(tender.id)}">${escapeHtml(task.tender_title || tender.title)}</a>` : `Tender ${escapeHtml(task.tender_id)}`}</div>
+            <div class="submeta">
+              <span>${escapeHtml(task.organization_name || "Organismo sin identificar")}</span>
+              <span>Docs: ${escapeHtml(task.document_count || 0)}</span>
+              <span>Ultimo doc: ${escapeHtml(formatDate(task.latest_document_at))}</span>
+              <span>Opp: ${escapeHtml(task.opportunity_score ?? "Sin score")}</span>
+              <span>Risk: ${escapeHtml(task.risk_score ?? "Sin score")}</span>
+            </div>
+            ${actions}
+          </div>
+        `;
+      }
+
+      function renderAlertsView() {
+        navState("alerts");
+        titleEl.textContent = "Alerts";
+        subtitleEl.textContent = "Alertas explicables con tender, organismo, score y contexto documental.";
+        const search = state.filters.alertsSearch.trim().toLowerCase();
+        const filteredItems = state.alerts.filter((alert) => {
+          if (state.filters.alertsSeverity !== "all" && alert.severity !== state.filters.alertsSeverity) return false;
+          if (!search) return true;
+          return `${alert.alert_type} ${alert.message} ${alert.tender_title || ""} ${alert.organization_name || ""}`.toLowerCase().includes(search);
+        }).sort((left, right) => {
+          if (state.filters.alertsOrderBy === "updated_asc") return new Date(left.updated_at).getTime() - new Date(right.updated_at).getTime();
+          if (state.filters.alertsOrderBy === "updated_desc") return new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime();
+          if (state.filters.alertsOrderBy === "triggered_asc") return new Date(left.triggered_at).getTime() - new Date(right.triggered_at).getTime();
+          return new Date(right.triggered_at).getTime() - new Date(left.triggered_at).getTime();
+        });
+        const pageState = paginateItems(filteredItems, state.filters.alertsPage, state.filters.alertsPageSize);
+        state.filters.alertsPage = pageState.page;
+        appEl.innerHTML = `
+          ${renderApiWarnings(["bootstrap-alerts", "bootstrap-tenders"])}
+          <div class="panel">
+            <div class="toolbar">
+              <input class="wide" type="search" id="alerts-search" placeholder="Buscar alert, mensaje o tender" value="${escapeHtml(state.filters.alertsSearch)}" />
+              <select id="alerts-severity">
+                <option value="all">Severity: todas</option>
+                <option value="high" ${state.filters.alertsSeverity === "high" ? "selected" : ""}>Severity: high</option>
+                <option value="medium" ${state.filters.alertsSeverity === "medium" ? "selected" : ""}>Severity: medium</option>
+                <option value="low" ${state.filters.alertsSeverity === "low" ? "selected" : ""}>Severity: low</option>
+              </select>
+              <select id="alerts-order-by">
+                <option value="triggered_desc" ${state.filters.alertsOrderBy === "triggered_desc" ? "selected" : ""}>Mas recientes primero</option>
+                <option value="triggered_asc" ${state.filters.alertsOrderBy === "triggered_asc" ? "selected" : ""}>Mas viejas primero</option>
+                <option value="updated_desc" ${state.filters.alertsOrderBy === "updated_desc" ? "selected" : ""}>Ultima actualizacion desc</option>
+                <option value="updated_asc" ${state.filters.alertsOrderBy === "updated_asc" ? "selected" : ""}>Ultima actualizacion asc</option>
+              </select>
+            </div>
+            <div class="list">${pageState.items.length ? pageState.items.map((alert) => {
+              return `
+                <div class="row-card">
+                  <div class="row-head">
+                    <div>
+                      <strong>${escapeHtml(alert.alert_type)}</strong>
+                      <div class="submeta">
+                        <span>${escapeHtml(formatDate(alert.triggered_at))}</span>
+                        <span>${escapeHtml(formatDate(alert.updated_at))}</span>
+                      </div>
+                    </div>
+                    ${severityChip(alert.severity)}
+                  </div>
+                  <div>${escapeHtml(alert.summary || alert.message)}</div>
+                  <div class="meta">${alert.tender_id ? `<a href="#/tender/${escapeHtml(alert.tender_id)}">${escapeHtml(alert.tender_title || alert.tender_external_id || "Tender")}</a>` : `Tender ${escapeHtml(alert.tender_id)}`}</div>
+                  <div class="submeta">
+                    <span>${escapeHtml(alert.organization_name || "Organismo sin identificar")}</span>
+                    <span>Docs: ${escapeHtml(alert.document_count || 0)}</span>
+                    <span>Ultimo doc: ${escapeHtml(formatDate(alert.latest_document_at))}</span>
+                    <span>Opp: ${escapeHtml(alert.opportunity_score ?? "Sin score")}</span>
+                    <span>Risk: ${escapeHtml(alert.risk_score ?? "Sin score")}</span>
+                  </div>
+                </div>
+              `;
+            }).join("") : `<div class="empty">No hay alerts para los filtros activos.</div>`}</div>
+            ${renderPaginationControls("alerts", pageState.page, pageState.totalPages)}
+          </div>
+        `;
+        bindAlertsControls();
+        bindPaginationControls();
+      }
+      function renderTasksView() {
+        navState("tasks");
+        titleEl.textContent = "Tasks";
+        subtitleEl.textContent = "Tareas operativas con motivo, tender, score, organismo y estado.";
+        const search = state.filters.tasksSearch.trim().toLowerCase();
+        const filteredItems = state.tasks.filter((task) => {
+          if (state.filters.tasksStatus !== "all" && task.status !== state.filters.tasksStatus) return false;
+          if (!search) return true;
+          return `${task.title} ${task.task_type} ${task.tender_title || ""} ${task.organization_name || ""}`.toLowerCase().includes(search);
+        }).sort((left, right) => {
+          if (state.filters.tasksOrderBy === "created_asc") return new Date(left.created_at).getTime() - new Date(right.created_at).getTime();
+          if (state.filters.tasksOrderBy === "created_desc") return new Date(right.created_at).getTime() - new Date(left.created_at).getTime();
+          if (state.filters.tasksOrderBy === "updated_asc") return new Date(left.updated_at).getTime() - new Date(right.updated_at).getTime();
+          return new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime();
+        });
+        const pageState = paginateItems(filteredItems, state.filters.tasksPage, state.filters.tasksPageSize);
+        state.filters.tasksPage = pageState.page;
+        appEl.innerHTML = `
+          ${renderApiWarnings(["bootstrap-tasks", "bootstrap-tenders"])}
+          <div class="panel">
+            <div class="toolbar">
+              <input class="wide" type="search" id="tasks-search" placeholder="Buscar task, tender u organismo" value="${escapeHtml(state.filters.tasksSearch)}" />
+              <select id="tasks-status-filter">
+                <option value="all">Status: todos</option>
+                <option value="open" ${state.filters.tasksStatus === "open" ? "selected" : ""}>Status: open</option>
+                <option value="in_progress" ${state.filters.tasksStatus === "in_progress" ? "selected" : ""}>Status: in_progress</option>
+                <option value="done" ${state.filters.tasksStatus === "done" ? "selected" : ""}>Status: done</option>
+                <option value="dismissed" ${state.filters.tasksStatus === "dismissed" ? "selected" : ""}>Status: dismissed</option>
+              </select>
+              <select id="tasks-order-by">
+                <option value="updated_desc" ${state.filters.tasksOrderBy === "updated_desc" ? "selected" : ""}>Mas recientes primero</option>
+                <option value="updated_asc" ${state.filters.tasksOrderBy === "updated_asc" ? "selected" : ""}>Mas viejas primero</option>
+                <option value="created_desc" ${state.filters.tasksOrderBy === "created_desc" ? "selected" : ""}>Creacion desc</option>
+                <option value="created_asc" ${state.filters.tasksOrderBy === "created_asc" ? "selected" : ""}>Creacion asc</option>
+              </select>
+            </div>
+            <div class="list">${pageState.items.length ? pageState.items.map((task) => taskCard(task)).join("") : `<div class="empty">No hay tasks para los filtros activos.</div>`}</div>
+            ${renderPaginationControls("tasks", pageState.page, pageState.totalPages)}
+          </div>
+        `;
+        bindTasksControls();
+        bindTaskButtons();
+        bindPaginationControls();
+      }
+
+      function renderOpsView() {
+        navState("ops");
+        titleEl.textContent = "Explainable Ops Dashboard";
+        subtitleEl.textContent = "Panorama operativo para entender datos, origen, pipeline, peso descargado y pendientes sin leer SQL.";
+        const summary = state.opsSummary || {
+          kpis: {
+            tenders_total: state.tenders.length,
+            documents_total: 0,
+            total_downloaded_mb: 0,
+            documents_with_text: 0,
+            facts_total: 0,
+            tenders_scored: 0,
+            alerts_total: state.alerts.length,
+            tasks_total: state.tasks.length,
+          },
+          downloads: {
+            downloaded_documents: 0,
+            failed_documents: 0,
+            skipped_documents: 0,
+            timeout_documents: 0,
+            deferred_large_file_documents: 0,
+            blocked_by_policy_documents: 0,
+            sample_only_documents: 0,
+            last_download_at: null,
+          },
+          recent_runs: [],
+        };
+        const funnel = state.opsFunnel?.stages || [];
+        const recentDownloads = [...(state.opsRecentDownloads?.items || [])].sort((left, right) => {
+          const leftDate = new Date(left.happened_at || left.run_started_at || 0).getTime();
+          const rightDate = new Date(right.happened_at || right.run_started_at || 0).getTime();
+          if (state.filters.opsDownloadsOrderBy === "date_asc") return leftDate - rightDate;
+          return rightDate - leftDate;
+        });
+        const downloadsPage = paginateItems(recentDownloads, state.filters.opsDownloadsPage, state.filters.opsDownloadsPageSize);
+        state.filters.opsDownloadsPage = downloadsPage.page;
+        const bySource = state.opsDownloadsBySource?.items || [];
+        const byType = state.opsDownloadsByType?.items || [];
+        const issues = state.opsIssues || {
+          recent_timeouts: [],
+          governed_documents: [],
+          heavy_files: [],
+          documents_without_text: [],
+          tenders_without_facts: [],
+          tenders_without_score: [],
+          duplicate_signals: [],
+          problematic_file_types: [],
+        };
+        appEl.innerHTML = `
+          <div class="grid">
+            ${renderApiWarnings(["ops-summary", "ops-funnel", "ops-downloads", "ops-source", "ops-type", "ops-issues"])}
+            <div class="panel">
+              <h3>Panorama general</h3>
+              <p class="muted">Que existe hoy y cuanto ya fue procesado.</p>
+              <div class="stats">
+                <div class="stat"><span class="stat-label">Llamados detectados</span><span class="stat-value">${formatNumber(summary.kpis.tenders_total)}</span></div>
+                <div class="stat"><span class="stat-label">Documentos descargados</span><span class="stat-value">${formatNumber(summary.kpis.documents_total)}</span></div>
+                <div class="stat"><span class="stat-label">Peso total descargado</span><span class="stat-value">${formatMb(summary.kpis.total_downloaded_mb)}</span></div>
+                <div class="stat"><span class="stat-label">Texto extraido</span><span class="stat-value">${formatNumber(summary.kpis.documents_with_text)}</span></div>
+                <div class="stat"><span class="stat-label">Hechos estructurados</span><span class="stat-value">${formatNumber(summary.kpis.facts_total)}</span></div>
+                <div class="stat"><span class="stat-label">Tenders scored</span><span class="stat-value">${formatNumber(summary.kpis.tenders_scored)}</span></div>
+                <div class="stat"><span class="stat-label">Alertas generadas</span><span class="stat-value">${formatNumber(summary.kpis.alerts_total)}</span></div>
+                <div class="stat"><span class="stat-label">Tareas operativas</span><span class="stat-value">${formatNumber(summary.kpis.tasks_total)}</span></div>
+              </div>
+              <div class="submeta">
+                <span>Descargas reales recientes: ${formatNumber(summary.downloads.downloaded_documents)}</span>
+                <span>Descargas fallidas recientes: ${formatNumber(summary.downloads.failed_documents)}</span>
+                <span>Descargas omitidas recientes: ${formatNumber(summary.downloads.skipped_documents)}</span>
+                <span>Timeouts: ${formatNumber(summary.downloads.timeout_documents)}</span>
+                <span>Diferidos por tamano: ${formatNumber(summary.downloads.deferred_large_file_documents)}</span>
+                <span>Bloqueados por policy: ${formatNumber(summary.downloads.blocked_by_policy_documents)}</span>
+                <span>Sample only: ${formatNumber(summary.downloads.sample_only_documents)}</span>
+                <span>Ultima descarga: ${escapeHtml(formatDate(summary.downloads.last_download_at))}</span>
+              </div>
+            </div>
+            <div class="panel">
+              <h3>Funnel del pipeline</h3>
+              <p class="muted">Tenders -> Documents -> Page text -> Extracted facts -> Scores -> Alerts -> Workflow tasks</p>
+              <div class="timeline">${funnel.map((stage) => `
+                <div class="timeline-step">
+                  <div>
+                    <small class="muted">${escapeHtml(stage.label)}</small>
+                    <div class="timeline-count">${formatNumber(stage.item_count)}</div>
+                    <div class="muted">${escapeHtml(stage.item_label)}</div>
+                  </div>
+                  <div>
+                    <div>${stage.coverage_pct !== null ? `${escapeHtml(stage.coverage_label || "Cobertura")}: <strong>${escapeHtml(stage.coverage_pct)}%</strong>` : `<strong>Etapa base</strong>`}</div>
+                    <div class="submeta">
+                      ${stage.coverage_count !== null ? `<span>${escapeHtml(formatNumber(stage.coverage_count))}</span>` : ""}
+                      <span>Ultima actividad: ${escapeHtml(formatDate(stage.last_updated_at))}</span>
+                    </div>
+                    <div class="muted">${escapeHtml(stage.notes || "")}</div>
+                  </div>
+                </div>
+              `).join("")}</div>
+            </div>
+            <div class="grid two">
+              <div class="panel">
+                <h3>Origen de los datos</h3>
+                <p class="muted">De donde salen los documentos y donde hubo mas peso o mas fallos.</p>
+                ${renderSimpleTable(
+                  ["Origen", "Docs", "Peso", "Fallos", "Tipos", "Ultima actividad"],
+                  bySource.map((item) => [
+                    escapeHtml(item.source_label),
+                    escapeHtml(formatNumber(item.documents_total)),
+                    escapeHtml(formatMb(item.total_size_mb)),
+                    escapeHtml(formatNumber(item.failed_total)),
+                    escapeHtml(item.file_types.join(", ") || "Sin dato"),
+                    escapeHtml(formatDate(item.last_activity_at)),
+                  ]),
+                  "Sin datos por origen."
+                )}
+              </div>
+              <div class="panel">
+                <h3>Tipos de archivo predominantes</h3>
+                <p class="muted">Que formatos pesan mas y cuales convierten mejor a texto.</p>
+                ${renderSimpleTable(
+                  ["Tipo", "Docs", "Peso", "Con texto", "Fallos"],
+                  byType.map((item) => [
+                    escapeHtml(item.extension),
+                    escapeHtml(formatNumber(item.documents_total)),
+                    escapeHtml(formatMb(item.total_size_mb)),
+                    escapeHtml(formatNumber(item.documents_with_text)),
+                    escapeHtml(formatNumber(item.failed_total)),
+                  ]),
+                  "Sin datos por tipo."
+                )}
+              </div>
+            </div>
+            <div class="panel">
+              <h3>Descargas recientes</h3>
+              <p class="muted">Tabla operativa para ver que se bajo, de donde vino y que fallo.</p>
+              <div class="actions" style="margin-bottom: 14px;">
+                <select id="ops-downloads-order-by">
+                  <option value="date_desc" ${state.filters.opsDownloadsOrderBy === "date_desc" ? "selected" : ""}>Mas recientes primero</option>
+                  <option value="date_asc" ${state.filters.opsDownloadsOrderBy === "date_asc" ? "selected" : ""}>Mas viejas primero</option>
+                </select>
+              </div>
+              ${renderSimpleTable(
+                ["Fecha", "Tender", "Origen", "Tipo", "Tamano", "Estado", "Detalle"],
+                downloadsPage.items.map((item) => [
+                  escapeHtml(formatDate(item.happened_at || item.run_started_at)),
+                  item.tender_id ? `<a href="#/tender/${escapeHtml(item.tender_id)}">${escapeHtml(item.tender_external_id || item.tender_title || "Tender")}</a>` : escapeHtml(item.tender_external_id || "Sin tender"),
+                  `${escapeHtml(item.source_label)}<div class="muted">${escapeHtml(item.source_url)}</div>`,
+                  `${escapeHtml(item.extension)}${item.download_url ? `<div><a href="${escapeHtml(item.download_url)}" target="_blank" rel="noopener noreferrer">Abrir archivo</a></div>` : ""}`,
+                  escapeHtml(item.size_mb !== null ? formatMb(item.size_mb) : "Sin dato"),
+                  statusChip(item.status),
+                  escapeHtml(item.failure_reason || ""),
+                ]),
+                "Sin descargas recientes."
+              )}
+              ${renderPaginationControls("ops-downloads", downloadsPage.page, downloadsPage.totalPages)}
+            </div>
+            <div class="grid two">
+              <div class="panel">
+                <h3>Archivos mas pesados</h3>
+                <p class="muted">Top de archivos que mas pesan hoy en la base.</p>
+                ${renderSimpleTable(
+                  ["Tender", "Archivo", "URL", "Tipo", "Tamano", "Estado"],
+                  issues.heavy_files.map((item) => [
+                    item.tender_id ? `<a href="#/tender/${escapeHtml(item.tender_id)}">${escapeHtml(item.tender_external_id || item.tender_title || "Tender")}</a>` : escapeHtml(item.tender_external_id || "Sin tender"),
+                    `${escapeHtml(item.file_name || "Sin nombre")}${item.download_url ? `<div><a href="${escapeHtml(item.download_url)}" target="_blank" rel="noopener noreferrer">Abrir archivo</a></div>` : ""}`,
+                    `<div class="muted">${escapeHtml(item.source_url)}</div>`,
+                    escapeHtml(item.extension),
+                    escapeHtml(item.size_mb !== null ? formatMb(item.size_mb) : "Sin dato"),
+                    statusChip(item.status || "unknown"),
+                  ]),
+                  "Sin archivos pesados detectados."
+                )}
+              </div>
+              <div class="panel">
+                <h3>Problemas y cuellos de botella</h3>
+                <p class="muted">Lo que esta fallando, omitido o pendiente hoy.</p>
+                <div class="list">
+                  <div class="row-card compact"><strong>Timeouts recientes</strong><div class="muted">${issues.recent_timeouts.map((item) => `${item.tender_external_id || "Sin tender"} -> ${item.file_name || item.source_url}`).join(" | ") || "Sin timeouts recientes."}</div></div>
+                  <div class="row-card compact"><strong>Gobernados por policy</strong><div class="muted">${issues.governed_documents.map((item) => `${item.status || "sin status"}: ${item.file_name || item.source_url}`).join(" | ") || "Sin documentos diferidos o bloqueados."}</div></div>
+                  <div class="row-card compact"><strong>Documentos sin texto</strong><div class="muted">${issues.documents_without_text.map((item) => `${item.file_name || item.source_url} (${item.status || "sin status"})`).join(" | ") || "Sin pendientes de texto."}</div></div>
+                  <div class="row-card compact"><strong>Tenders sin facts</strong><div class="muted">${issues.tenders_without_facts.map((item) => item.external_id).join(" | ") || "Sin tenders sin facts."}</div></div>
+                  <div class="row-card compact"><strong>Tenders sin score</strong><div class="muted">${issues.tenders_without_score.map((item) => item.external_id).join(" | ") || "Sin tenders sin score."}</div></div>
+                  <div class="row-card compact"><strong>Duplicados detectados</strong><div class="muted">${issues.duplicate_signals.map((item) => `${item.tender_external_id} x${item.duplicate_count}`).join(" | ") || "Sin duplicados activos."}</div></div>
+                  <div class="row-card compact"><strong>Tipos problematicos</strong><div class="muted">${issues.problematic_file_types.map((item) => `${item.extension}: fallos ${item.failed_total}, sin texto ${item.without_text_total}`).join(" | ") || "Sin tipos problematicos."}</div></div>
+                </div>
+              </div>
+            </div>
+            <div class="panel">
+              <h3>Runs recientes</h3>
+              <div class="list">${summary.recent_runs.length ? summary.recent_runs.map((run) => `
+                <div class="row-card compact">
+                  <div class="row-head">
+                    <div>
+                      <strong>${escapeHtml(run.job_name)}</strong>
+                      <div class="submeta">
+                        <span>${escapeHtml(run.run_type)}</span>
+                        <span>${escapeHtml(formatDate(run.started_at))}</span>
+                        <span>${escapeHtml(formatDate(run.finished_at))}</span>
+                      </div>
+                    </div>
+                    <span class="chip ${escapeHtml(run.status === "failed" ? "high" : run.status === "running" ? "medium" : "low")}">${escapeHtml(run.status)}</span>
+                  </div>
+                  <div class="meta">
+                    <span>records_seen: ${formatNumber(run.records_seen)}</span>
+                    <span>records_written: ${formatNumber(run.records_written)}</span>
+                  </div>
+                  <div class="muted">${escapeHtml(run.error_summary || "")}</div>
+                </div>
+              `).join("") : `<div class="empty">Sin runs recientes.</div>`}</div>
+            </div>
+          </div>
+        `;
+        bindOpsControls();
+        bindPaginationControls();
+      }
+
+      function renderDiscoveryView() {
+        navState("discovery");
+        titleEl.textContent = "Discovery & Download Governance";
+        subtitleEl.textContent = "Catalogar, puntuar, decidir y luego descargar. Version lite alineada al core x vertical x pais.";
+        const catalog = state.discoveryCatalog?.items || [];
+        const queue = state.downloadQueue?.items || [];
+        const history = state.downloadHistory?.items || [];
+        const rejected = state.downloadRejected?.items || [];
+        const sources = state.ingestionSources?.items || [];
+        const candidateVerticals = new Set(catalog.map((item) => item.candidate_vertical));
+        const nowCount = queue.filter((item) => item.decision === "download_now").length;
+        const pendingCount = queue.filter((item) => item.queue_status === "pending").length;
+        const runningCount = queue.filter((item) => item.queue_status === "running").length;
+        const completedCount = queue.filter((item) => item.queue_status === "completed").length;
+        const failedCount = queue.filter((item) => item.queue_status === "failed" || item.queue_status === "partial").length;
+        const blockedCount = queue.filter((item) => item.queue_status === "blocked").length;
+        const deferredCount = queue.filter((item) => item.queue_status === "deferred").length;
+        const sampleCount = queue.filter((item) => item.decision === "sample_only").length;
+        const pendingLargeCount = queue.filter((item) => item.decision === "priorizable_large").length;
+        appEl.innerHTML = `
+          <div class="grid">
+            ${renderApiWarnings(["discovery-catalog", "discovery-queue", "discovery-history", "discovery-rejected", "discovery-sources"])}
+            <div class="panel">
+              <div class="row-head">
+                <div>
+                  <h3>Panorama M6 Lite</h3>
+                  <p class="muted">Cola operativa gobernada para procurement_uy: `download_decision` decide, `download_run` ejecuta y audita.</p>
+                </div>
+                <div class="actions-inline">
+                  <button class="secondary" data-action="execute-download-queue">Ejecutar queue</button>
+                  <button class="primary" data-action="recalculate-discovery">Recalcular score y decisiones</button>
+                </div>
+              </div>
+              <div class="stats">
+                <div class="stat"><span class="stat-label">Datasets catalogados</span><span class="stat-value">${formatNumber(catalog.length)}</span></div>
+                <div class="stat"><span class="stat-label">Verticales candidatas</span><span class="stat-value">${formatNumber(candidateVerticals.size)}</span></div>
+                <div class="stat"><span class="stat-label">Download now</span><span class="stat-value">${formatNumber(nowCount)}</span></div>
+                <div class="stat"><span class="stat-label">Pending</span><span class="stat-value">${formatNumber(pendingCount)}</span></div>
+                <div class="stat"><span class="stat-label">Running</span><span class="stat-value">${formatNumber(runningCount)}</span></div>
+                <div class="stat"><span class="stat-label">Completed</span><span class="stat-value">${formatNumber(completedCount)}</span></div>
+                <div class="stat"><span class="stat-label">Failed / partial</span><span class="stat-value">${formatNumber(failedCount)}</span></div>
+                <div class="stat"><span class="stat-label">Blocked</span><span class="stat-value">${formatNumber(blockedCount)}</span></div>
+                <div class="stat"><span class="stat-label">Diferidos</span><span class="stat-value">${formatNumber(deferredCount)}</span></div>
+                <div class="stat"><span class="stat-label">Sample only</span><span class="stat-value">${formatNumber(sampleCount)}</span></div>
+                <div class="stat"><span class="stat-label">Pending large</span><span class="stat-value">${formatNumber(pendingLargeCount)}</span></div>
+                <div class="stat"><span class="stat-label">Sources operativas</span><span class="stat-value">${formatNumber(sources.length)}</span></div>
+              </div>
+            </div>
+            <div class="grid two">
+              <div class="panel">
+                <h3>Catalogo de datasets</h3>
+                <p class="muted">Semilla inicial preparada para procurement_uy y siguientes verticales candidatos.</p>
+                ${renderSimpleTable(
+                  ["Dataset", "Owner", "Vertical", "Recurso", "Score", "Decision"],
+                  catalog.flatMap((dataset) => (dataset.resources.length ? dataset.resources.map((resource) => [
+                    `<strong>${escapeHtml(dataset.title)}</strong><div class="muted">${escapeHtml(dataset.dataset_key)}</div>`,
+                    escapeHtml(dataset.owner_name),
+                    escapeHtml(dataset.candidate_vertical),
+                    `${escapeHtml(resource.name)}<div class="muted">${escapeHtml(resource.format_hint || resource.content_type || "unknown")} | ${escapeHtml(resource.size_mb !== null ? formatMb(resource.size_mb) : "Sin tamano")}</div>`,
+                    escapeHtml(resource.score ? `${resource.score.total_score}` : "Sin score"),
+                    resource.decision ? `<strong>${escapeHtml(resource.decision.decision)}</strong><div class="muted">${escapeHtml(resource.decision.decision_reason)}</div>` : "Sin decision",
+                  ]) : [[
+                    `<strong>${escapeHtml(dataset.title)}</strong><div class="muted">${escapeHtml(dataset.dataset_key)}</div>`,
+                    escapeHtml(dataset.owner_name),
+                    escapeHtml(dataset.candidate_vertical),
+                    "Sin recursos",
+                    "Sin score",
+                    "Sin decision",
+                  ]])),
+                  "Sin datasets catalogados."
+                )}
+              </div>
+              <div class="panel">
+                <h3>Sources e ingestions</h3>
+                <p class="muted">Reutiliza `SourceSystem` y `IngestionRun` para no duplicar arquitectura.</p>
+                ${renderSimpleTable(
+                  ["Source", "Datasets", "Recursos", "Ultimo run", "Status"],
+                  sources.map((item) => [
+                    `${escapeHtml(item.name)}<div class="muted">${escapeHtml(item.code)}</div>`,
+                    escapeHtml(formatNumber(item.datasets_total)),
+                    escapeHtml(formatNumber(item.active_resources_total)),
+                    escapeHtml(formatDate(item.latest_ingestion_started_at)),
+                    item.latest_ingestion_status ? statusChip(item.latest_ingestion_status) : "Sin runs",
+                  ]),
+                  "Sin sources disponibles."
+                )}
+              </div>
+            </div>
+            <div class="grid two">
+              <div class="panel">
+                <h3>Queue de descargas</h3>
+                <p class="muted">Pendientes, activos, bloqueados y diferidos sin abrir otro frontend.</p>
+                ${renderSimpleTable(
+                  ["Dataset", "Recurso", "Formato", "Tamano", "Score", "Decision", "Queue"],
+                  queue.map((item) => [
+                    `<strong>${escapeHtml(item.dataset_title)}</strong><div class="muted">${escapeHtml(item.dataset_key)}</div>`,
+                    `${escapeHtml(item.resource_name)}<div class="muted">${escapeHtml(item.resource_url)}</div>`,
+                    escapeHtml(item.format_hint || "unknown"),
+                    escapeHtml(item.size_mb !== null ? formatMb(item.size_mb) : "Sin tamano"),
+                    escapeHtml(item.total_score !== null && item.total_score !== undefined ? item.total_score : "Sin score"),
+                    `<strong>${escapeHtml(item.decision)}</strong><div class="muted">${escapeHtml(item.decision_reason)}</div>`,
+                    `${statusChip(item.queue_status)}<div class="muted">${escapeHtml(item.last_run_status || "sin run")} | ${escapeHtml(formatDate(item.last_run_at))}</div>`,
+                  ]),
+                  "Sin recursos en queue."
+                )}
+              </div>
+              <div class="panel">
+                <h3>Rechazados o diferidos</h3>
+                <p class="muted">Metadata retenida o recursos descartados por score, formato o peso.</p>
+                ${renderSimpleTable(
+                  ["Dataset", "Recurso", "Formato", "Tamano", "Decision", "Motivo"],
+                  rejected.map((item) => [
+                    `<strong>${escapeHtml(item.dataset_title)}</strong><div class="muted">${escapeHtml(item.dataset_key)}</div>`,
+                    `${escapeHtml(item.resource_name)}<div class="muted">${escapeHtml(item.resource_url)}</div>`,
+                    escapeHtml(item.format_hint || "unknown"),
+                    escapeHtml(item.size_mb !== null ? formatMb(item.size_mb) : "Sin tamano"),
+                    escapeHtml(item.decision),
+                    escapeHtml(item.decision_reason),
+                  ]),
+                  "Sin recursos rechazados."
+                )}
+              </div>
+            </div>
+            <div class="panel">
+              <h3>Runs de descarga</h3>
+              <p class="muted">Intentos concretos de la cola con estado terminal claro y `result_status` detallado.</p>
+              ${renderSimpleTable(
+                ["Fecha", "Dataset", "Recurso", "Status", "Resultado", "Decision", "Bytes", "Detalle"],
+                history.map((item) => [
+                  escapeHtml(formatDate(item.started_at)),
+                  `<strong>${escapeHtml(item.dataset_title)}</strong><div class="muted">${escapeHtml(item.dataset_key)}</div>`,
+                  escapeHtml(item.resource_name),
+                  statusChip(item.status),
+                  escapeHtml(item.result_status || "n/a"),
+                  escapeHtml(item.decision_snapshot || "Sin decision"),
+                  escapeHtml(formatSizeBytes(item.bytes_downloaded)),
+                  escapeHtml(item.error_summary || ""),
+                ]),
+                "Sin history de gobernanza."
+              )}
+            </div>
+          </div>
+        `;
+        bindDiscoveryControls();
+      }
+
+      function bindCommonButtons() {
+        document.querySelector("[data-action='retry-route']")?.addEventListener("click", async () => {
+          await route(true);
+        });
+        document.querySelector("[data-action='reset-inbox-filters']")?.addEventListener("click", () => {
+          state.filters.search = "";
+          state.filters.scoreBucket = "all";
+          state.filters.alertSeverity = "all";
+          state.filters.taskStatus = "all";
+          state.filters.orderBy = "closing_at_asc";
+          state.filters.inboxPage = 1;
+          renderInbox();
+        });
+      }
+
+      function bindInboxControls() {
+        document.getElementById("inbox-search")?.addEventListener("input", (event) => {
+          state.filters.search = event.target.value;
+          state.filters.inboxPage = 1;
+          renderInbox();
+        });
+        document.getElementById("inbox-score-bucket")?.addEventListener("change", (event) => {
+          state.filters.scoreBucket = event.target.value;
+          state.filters.inboxPage = 1;
+          renderInbox();
+        });
+        document.getElementById("inbox-alert-severity")?.addEventListener("change", (event) => {
+          state.filters.alertSeverity = event.target.value;
+          state.filters.inboxPage = 1;
+          renderInbox();
+        });
+        document.getElementById("inbox-task-status")?.addEventListener("change", (event) => {
+          state.filters.taskStatus = event.target.value;
+          state.filters.inboxPage = 1;
+          renderInbox();
+        });
+        document.getElementById("inbox-order-by")?.addEventListener("change", (event) => {
+          state.filters.orderBy = event.target.value;
+          state.filters.inboxPage = 1;
+          renderInbox();
+        });
+      }
+
+      function bindAlertsControls() {
+        document.getElementById("alerts-search")?.addEventListener("input", (event) => {
+          state.filters.alertsSearch = event.target.value;
+          state.filters.alertsPage = 1;
+          renderAlertsView();
+        });
+        document.getElementById("alerts-severity")?.addEventListener("change", (event) => {
+          state.filters.alertsSeverity = event.target.value;
+          state.filters.alertsPage = 1;
+          renderAlertsView();
+        });
+        document.getElementById("alerts-order-by")?.addEventListener("change", (event) => {
+          state.filters.alertsOrderBy = event.target.value;
+          state.filters.alertsPage = 1;
+          renderAlertsView();
+        });
+      }
+
+      function bindTasksControls() {
+        document.getElementById("tasks-search")?.addEventListener("input", (event) => {
+          state.filters.tasksSearch = event.target.value;
+          state.filters.tasksPage = 1;
+          renderTasksView();
+        });
+        document.getElementById("tasks-status-filter")?.addEventListener("change", (event) => {
+          state.filters.tasksStatus = event.target.value;
+          state.filters.tasksPage = 1;
+          renderTasksView();
+        });
+        document.getElementById("tasks-order-by")?.addEventListener("change", (event) => {
+          state.filters.tasksOrderBy = event.target.value;
+          state.filters.tasksPage = 1;
+          renderTasksView();
+        });
+      }
+
+      function bindOpsControls() {
+        document.getElementById("ops-downloads-order-by")?.addEventListener("change", (event) => {
+          state.filters.opsDownloadsOrderBy = event.target.value;
+          state.filters.opsDownloadsPage = 1;
+          renderOpsView();
+        });
+      }
+
+      function bindDiscoveryControls() {
+        document.querySelector("[data-action='execute-download-queue']")?.addEventListener("click", async (event) => {
+          const button = event.currentTarget;
+          button.disabled = true;
+          try {
+            const result = await apiFetch("/api/v1/downloads/queue/execute?limit=10", { method: "POST" });
+            await loadDiscoveryDashboard(true);
+            renderDiscoveryView();
+            window.alert(`Queue ejecutada: claimed=${result.claimed} completed=${result.completed} failed=${result.failed} partial=${result.partial}`);
+          } catch (error) {
+            window.alert(`No se pudo ejecutar la queue: ${error.message}`);
+          } finally {
+            button.disabled = false;
+          }
+        });
+        document.querySelector("[data-action='recalculate-discovery']")?.addEventListener("click", async (event) => {
+          const button = event.currentTarget;
+          button.disabled = true;
+          try {
+            const result = await apiFetch("/api/v1/discovery/score/recalculate", { method: "POST" });
+            await loadDiscoveryDashboard(true);
+            renderDiscoveryView();
+            window.alert(`Discovery recalculado: resources_seen=${result.resources_seen} resources_changed=${result.resources_changed}`);
+          } catch (error) {
+            window.alert(`No se pudo recalcular discovery: ${error.message}`);
+          } finally {
+            button.disabled = false;
+          }
+        });
+      }
+
+      function bindPaginationControls() {
+        document.querySelectorAll("[data-page-target]").forEach((button) => {
+          button.addEventListener("click", () => {
+            const target = button.getAttribute("data-page-target");
+            const action = button.getAttribute("data-page-action");
+            if (target === "inbox") state.filters.inboxPage += action === "next" ? 1 : -1;
+            if (target === "alerts") state.filters.alertsPage += action === "next" ? 1 : -1;
+            if (target === "tasks") state.filters.tasksPage += action === "next" ? 1 : -1;
+            if (target === "ops-downloads") state.filters.opsDownloadsPage += action === "next" ? 1 : -1;
+            if (target === "inbox") renderInbox();
+            if (target === "alerts") renderAlertsView();
+            if (target === "tasks") renderTasksView();
+            if (target === "ops-downloads") renderOpsView();
+          });
+        });
+      }
+
+      function bindTaskButtons() {
+        document.querySelectorAll("[data-task-id]").forEach((button) => {
+          button.addEventListener("click", async (event) => {
+            event.preventDefault();
+            const taskId = button.getAttribute("data-task-id");
+            const nextStatus = button.getAttribute("data-status");
+            button.disabled = true;
+            try {
+              const updated = await apiFetch(`/api/v1/tasks/${taskId}`, {
+                method: "PATCH",
+                body: JSON.stringify({ status: nextStatus }),
+              });
+              state.tasks = state.tasks.map((task) => (task.id === updated.id ? updated : task));
+              const current = getRoute();
+              if (current.route === "tasks") renderTasksView();
+              else if (current.route === "tender" && current.id) {
+                state.tenderLineageCache.delete(current.id);
+                await renderTenderDetail(current.id);
+              }
+              else renderInbox();
+            } catch (error) {
+              window.alert(`No se pudo actualizar la task: ${error.message}`);
+            } finally {
+              button.disabled = false;
+            }
+          });
+        });
+      }
+
+      async function route(force = false) {
+        const current = getRoute();
+        try {
+          renderLoading("Cargando datos operativos desde la API...");
+          await loadBootstrapData(force);
+          if (current.route === "ops") {
+            await loadOperationsDashboard(force);
+          }
+          if (current.route === "discovery") {
+            await loadDiscoveryDashboard(force);
+          }
+          const errorCount = Object.values(state.apiErrors).filter(Boolean).length;
+          apiStatusEl.textContent = errorCount
+            ? `API status: parcial | tenders ${state.tenders.length} | alerts ${state.alerts.length} | tasks ${state.tasks.length} | warnings ${errorCount} | ui ${APP_VERSION}`
+            : `API status: conectada | tenders ${state.tenders.length} | alerts ${state.alerts.length} | tasks ${state.tasks.length} | ui ${APP_VERSION}`;
+          if (current.route === "discovery") return renderDiscoveryView();
+          if (current.route === "ops") return renderOpsView();
+          if (current.route === "alerts") return renderAlertsView();
+          if (current.route === "tasks") return renderTasksView();
+          if (current.route === "tender" && current.id) return renderTenderDetail(current.id);
+          return renderInbox();
+        } catch (error) {
+          apiStatusEl.textContent = "API status: error";
+          renderError(error);
+        }
+      }
+
+      window.addEventListener("hashchange", () => {
+        route();
+      });
+      route();
+    </script>
+  </body>
+</html>

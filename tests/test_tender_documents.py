@@ -13,8 +13,8 @@ from app.dependencies import tender as tender_dependencies
 from app.main import create_app
 from app.services.tender import TenderQueryService
 from procurement_db.base import Base
-from procurement_db.models import Document, IngestionRun, RawRecord, SourceSnapshot, SourceSystem, Tender
-from worker.tender_documents import DownloadedDocument, FetchTenderDocumentsService, HttpDocumentDownloader, detect_arce_tender_documents
+from procurement_db.models import DatasetResource, Document, DownloadDecision, DownloadRun, IngestionRun, RawRecord, SourceSnapshot, SourceSystem, Tender
+from worker.tender_documents import DownloadedDocument, FetchTenderDocumentsService, HttpDocumentDownloader, ProbedDocument, detect_arce_tender_documents
 
 
 RAW_TENDER_XML = """
@@ -22,6 +22,16 @@ RAW_TENDER_XML = """
   <aclaraciones_lla>
     <aclaracion texto="Aclaracion 1" fecha="19/03/2026 15:13" nom_archivo="aclar_llamado_1326663_0.xls" />
     <aclaracion texto="Aclaracion 2" fecha="20/03/2026 15:13" nom_archivo="aclar_llamado_1326663_1.pdf" />
+  </aclaraciones_lla>
+</compra>
+""".strip()
+
+
+RAW_TENDER_XML_WITH_GOVERNANCE = """
+<compra id_compra="1327777" nombre_pliego="pedido_1327777.doc" objeto="Compra con governance">
+  <aclaraciones_lla>
+    <aclaracion texto="Paquete pesado" fecha="19/03/2026 15:13" nom_archivo="paquete_1327777.zip" />
+    <aclaracion texto="Ficha html" fecha="20/03/2026 15:13" nom_archivo="ficha_1327777.html" />
   </aclaraciones_lla>
 </compra>
 """.strip()
@@ -41,7 +51,24 @@ class StubSessionManager:
 
 
 class StubDocumentDownloader:
+    def __init__(self) -> None:
+        self.probe_calls: list[str] = []
+        self.download_calls: list[str] = []
+
+    def probe(self, source_url: str) -> ProbedDocument:
+        self.probe_calls.append(source_url)
+        file_name = source_url.rsplit("/", 1)[-1]
+        return ProbedDocument(
+            source_url=source_url,
+            mime_type="application/pdf" if file_name.lower().endswith(".pdf") else "application/octet-stream",
+            size_bytes=2048,
+            etag=f"etag:{file_name}",
+            last_modified="Fri, 11 Apr 2026 12:00:00 GMT",
+            probed_at=datetime(2026, 4, 7, 23, 35, tzinfo=UTC),
+        )
+
     def download(self, source_url: str) -> DownloadedDocument:
+        self.download_calls.append(source_url)
         file_name = source_url.rsplit("/", 1)[-1]
         return DownloadedDocument(
             source_url=source_url,
@@ -53,6 +80,7 @@ class StubDocumentDownloader:
 
 class FailOnMatchingDocumentDownloader(StubDocumentDownloader):
     def __init__(self, needle: str, exc: Exception) -> None:
+        super().__init__()
         self._needle = needle
         self._exc = exc
 
@@ -60,6 +88,29 @@ class FailOnMatchingDocumentDownloader(StubDocumentDownloader):
         if self._needle in source_url:
             raise self._exc
         return super().download(source_url)
+
+
+class GovernanceDocumentDownloader(StubDocumentDownloader):
+    def probe(self, source_url: str) -> ProbedDocument:
+        self.probe_calls.append(source_url)
+        file_name = source_url.rsplit("/", 1)[-1].lower()
+        if file_name.endswith(".zip"):
+            mime_type = "application/zip"
+            size_bytes = 120 * 1024 * 1024
+        elif file_name.endswith(".html"):
+            mime_type = "text/html"
+            size_bytes = 8 * 1024
+        else:
+            mime_type = "application/msword"
+            size_bytes = 256 * 1024
+        return ProbedDocument(
+            source_url=source_url,
+            mime_type=mime_type,
+            size_bytes=size_bytes,
+            etag=f"etag:{file_name}",
+            last_modified="Fri, 11 Apr 2026 12:00:00 GMT",
+            probed_at=datetime(2026, 4, 7, 23, 35, tzinfo=UTC),
+        )
 
 
 class StubHeaders:
@@ -90,7 +141,7 @@ def build_session_manager() -> StubSessionManager:
     return StubSessionManager(session_factory)
 
 
-def seed_tender_with_raw_record(session_manager: StubSessionManager) -> Tender:
+def seed_tender_with_raw_record(session_manager: StubSessionManager, *, raw_xml: str = RAW_TENDER_XML, source_record_id: str = "1326663") -> Tender:
     with session_manager.session() as session:
         source_system = SourceSystem(code="arce_current_calls", name="ARCE current calls", base_url="https://example.test", active=True)
         source_snapshot = SourceSnapshot(
@@ -102,10 +153,10 @@ def seed_tender_with_raw_record(session_manager: StubSessionManager) -> Tender:
             metadata_json={},
         )
         tender = Tender(
-            external_id="arce-current-calls:1326663",
+            external_id=f"arce-current-calls:{source_record_id}",
             title="Compra con pliego",
             status="active",
-            source_record_id="1326663",
+            source_record_id=source_record_id,
             source_system=source_system,
             published_at=datetime(2026, 4, 7, 20, 0, tzinfo=UTC),
         )
@@ -115,7 +166,7 @@ def seed_tender_with_raw_record(session_manager: StubSessionManager) -> Tender:
             record_type="tender",
             external_id=tender.external_id,
             content_sha256="abc123",
-            payload_text=RAW_TENDER_XML,
+            payload_text=raw_xml,
             metadata_json={},
         )
         session.add_all([source_system, source_snapshot, tender, raw_record])
@@ -170,6 +221,8 @@ def test_fetch_tender_documents_persists_downloaded_documents() -> None:
     assert run.status == "completed"
     assert run.metadata_json["documents_detected"] == 3
     assert run.metadata_json["documents_written"] == 3
+    assert run.metadata_json["documents_downloaded"] == 3
+    assert run.metadata_json["documents_unchanged"] == 0
     assert run.metadata_json["documents_failed"] == 0
     assert run.metadata_json["bytes_downloaded"] > 0
     assert run.metadata_json["mb_downloaded"] >= 0
@@ -200,6 +253,7 @@ def test_fetch_tender_documents_continues_after_document_timeout() -> None:
     assert run.records_seen == 1
     assert run.records_written == 2
     assert run.metadata_json["documents_failed"] == 1
+    assert run.metadata_json["documents_timeout"] == 1
     assert run.metadata_json["documents_written"] == 2
     assert run.metadata_json["bytes_downloaded"] > 0
     assert run.metadata_json["failed_documents"][0]["tender_external_id"] == tender.external_id
@@ -254,8 +308,62 @@ def test_fetch_tender_documents_is_idempotent_for_unchanged_documents() -> None:
     assert latest_run is not None
     assert latest_run.status == "completed"
     assert latest_run.metadata_json["documents_skipped"] == 3
+    assert latest_run.metadata_json["documents_unchanged"] == 3
     assert latest_run.metadata_json["documents_deduplicated"] == 0
     assert latest_run.records_written == 0
+
+
+def test_fetch_tender_documents_respects_governance_policy_states() -> None:
+    session_manager = build_session_manager()
+    tender = seed_tender_with_raw_record(
+        session_manager,
+        raw_xml=RAW_TENDER_XML_WITH_GOVERNANCE,
+        source_record_id="1327777",
+    )
+    downloader = GovernanceDocumentDownloader()
+    service = FetchTenderDocumentsService(session_manager=session_manager, downloader=downloader)
+
+    result = service.run(limit=10)
+
+    assert result.tenders_seen == 1
+    assert result.documents_detected == 3
+    assert result.documents_written == 1
+    assert len(downloader.download_calls) == 1
+    assert downloader.download_calls[0].endswith("pedido_1327777.doc")
+
+    with session_manager.session() as session:
+        documents = session.scalars(select(Document).where(Document.tender_id == tender.id).order_by(Document.file_name)).all()
+        run = session.scalar(select(IngestionRun).order_by(IngestionRun.started_at.desc()))
+        resources = session.scalars(select(DatasetResource).order_by(DatasetResource.resource_key)).all()
+        decisions = session.scalars(select(DownloadDecision).order_by(DownloadDecision.decided_at.asc())).all()
+        download_runs = session.scalars(select(DownloadRun).order_by(DownloadRun.started_at.asc())).all()
+
+    assert len(documents) == 1
+    assert documents[0].file_name == "pedido_1327777.doc"
+    assert run is not None
+    assert run.metadata_json["documents_downloaded"] == 1
+    assert run.metadata_json["documents_deferred_large_file"] == 1
+    assert run.metadata_json["documents_blocked_by_policy"] == 1
+    assert run.metadata_json["documents_sample_only"] == 0
+    assert any(item["status"] == "downloaded" for item in run.metadata_json["document_events"])
+    assert any(item["status"] == "deferred_large_file" for item in run.metadata_json["document_events"])
+    assert any(item["status"] == "blocked_by_policy" for item in run.metadata_json["document_events"])
+
+    assert len(resources) == 3
+    resource_key_by_id = {str(resource.id): resource.resource_key for resource in resources}
+    decision_map = {resource_key_by_id[str(decision.resource_id)]: decision.decision for decision in decisions}
+    assert decision_map["uy.procurement.arce.documents::1327777::pedido_1327777.doc"] == "download_now"
+    assert decision_map["uy.procurement.arce.documents::1327777::paquete_1327777.zip"] == "priorizable_large"
+    assert decision_map["uy.procurement.arce.documents::1327777::ficha_1327777.html"] == "hold_metadata"
+
+    statuses = [item.status for item in download_runs]
+    result_statuses = [item.result_status for item in download_runs]
+    assert statuses.count("completed") == 1
+    assert statuses.count("deferred") == 1
+    assert statuses.count("blocked") == 1
+    assert result_statuses.count("downloaded") == 1
+    assert result_statuses.count("deferred_large_file") == 1
+    assert result_statuses.count("blocked_by_policy") == 1
 
 
 def test_list_tender_documents_endpoint() -> None:

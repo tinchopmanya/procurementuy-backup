@@ -24,6 +24,13 @@ class TenderListItem(BaseModel):
     scored_at: datetime | None = None
     opportunity_bucket: str | None = None
     risk_bucket: str | None = None
+    primary_supplier_tax_id: str | None = None
+    primary_supplier_name: str | None = None
+    amount_reference: float | None = None
+    amount_currency: str | None = None
+    amount_uyu: float | None = None
+    amount_uyu_rate_date: str | None = None
+    tcr_signal_count: int = 0
 
 
 class TenderListResponse(BaseModel):
@@ -52,3 +59,37 @@ class TenderDocumentItem(BaseModel):
 
 class TenderDocumentsResponse(BaseModel):
     items: list[TenderDocumentItem]
+
+
+class TenderSupplierSummary(BaseModel):
+    tax_id: str
+    name: str | None = None
+    normalized_name: str | None = None
+    rupe_status: str | None = None
+    dgi_cert_status: str | None = None
+    source_fact: str | None = None
+
+
+class TenderTcrSignalItem(BaseModel):
+    resolution_id: str
+    resolution_date: str | None = None
+    title: str
+    organization_name: str | None = None
+    topic: str | None = None
+    summary: str | None = None
+    source_url: str
+    pdf_url: str | None = None
+    match_basis: str
+
+
+class TenderEnrichmentResponse(BaseModel):
+    tender_id: uuid.UUID
+    organization_name: str | None = None
+    amount_reference: float | None = None
+    amount_currency: str | None = None
+    amount_uyu: float | None = None
+    amount_uyu_rate_date: str | None = None
+    amount_conversion_status: str
+    amount_conversion_note: str | None = None
+    suppliers: list[TenderSupplierSummary]
+    tcr_signals: list[TenderTcrSignalItem]

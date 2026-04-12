@@ -10,6 +10,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.13,<2.0",
+    "certifi>=2026.0.0",
     "fastapi>=0.115,<1.0",
     "neo4j>=5.28,<6.0",
     "pypdf>=6.9,<7.0",
@@ -27,6 +28,15 @@ extract_structured_facts = "worker.jobs.extract_structured_facts:main"
 score_tenders = "worker.jobs.score_tenders:main"
 refresh_alerts = "worker.jobs.refresh_alerts:main"
 refresh_workflow_tasks = "worker.jobs.refresh_workflow_tasks:main"
+discover_resources = "worker.jobs.discover_resources:main"
+probe_resources = "worker.jobs.probe_resources:main"
+score_resources = "worker.jobs.score_resources:main"
+decide_download = "worker.jobs.decide_download:main"
+execute_download_queue = "worker.jobs.execute_download_queue:main"
+sync_rupe_snapshot = "worker.jobs.sync_rupe_snapshot:main"
+sync_dgi_certificate_status = "worker.jobs.sync_dgi_certificate_status:main"
+sync_bcu_fx_rates = "worker.jobs.sync_bcu_fx_rates:main"
+sync_tcr_resolutions = "worker.jobs.sync_tcr_resolutions:main"
 
 [project.optional-dependencies]
 dev = [

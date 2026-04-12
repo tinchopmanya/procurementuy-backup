@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -226,14 +227,60 @@ def seed_operations_fixture(session_manager: StubSessionManager) -> dict[str, st
                         "source_code": "arce_tender_documents",
                         "documents_detected": 5,
                         "documents_written": 3,
+                        "documents_downloaded": 3,
                         "documents_failed": 2,
                         "documents_skipped": 1,
+                        "documents_unchanged": 1,
+                        "documents_timeout": 1,
+                        "documents_deferred_large_file": 1,
+                        "documents_blocked_by_policy": 1,
+                        "documents_sample_only": 0,
                         "documents_deduplicated": 0,
                         "mb_downloaded": 0.01,
+                        "document_events": [
+                            {
+                                "tender_external_id": tender_one.external_id,
+                                "source_url": "https://www.comprasestatales.gub.uy/Pliegos/pliego_ops_1.pdf",
+                                "file_name": "pliego_ops_1.pdf",
+                                "status": "downloaded",
+                                "size_bytes": 1024,
+                            },
+                            {
+                                "tender_external_id": tender_two.external_id,
+                                "source_url": "https://www.comprasestatales.gub.uy/Pliegos/timeout_ops_2.pdf",
+                                "file_name": "timeout_ops_2.pdf",
+                                "status": "timeout",
+                                "detail": "document download exceeded 20s wall-clock timeout",
+                            },
+                            {
+                                "tender_external_id": tender_two.external_id,
+                                "source_url": "https://www.comprasestatales.gub.uy/Pliegos/paquete_ops_2.zip",
+                                "file_name": "paquete_ops_2.zip",
+                                "status": "deferred_large_file",
+                                "detail": "zip potencialmente pesado; priorizar segun score antes de descargar completo",
+                                "size_bytes": 125829120,
+                            },
+                            {
+                                "tender_external_id": tender_one.external_id,
+                                "source_url": "https://www.comprasestatales.gub.uy/Aclaraciones/ficha_ops_1.html",
+                                "file_name": "ficha_ops_1.html",
+                                "status": "blocked_by_policy",
+                                "detail": "recurso interesante pero sin justificacion suficiente para descargar ahora",
+                                "size_bytes": 8192,
+                            },
+                            {
+                                "tender_external_id": tender_one.external_id,
+                                "source_url": "https://www.comprasestatales.gub.uy/Aclaraciones/fallo_ops_1.pdf",
+                                "file_name": "fallo_ops_1.pdf",
+                                "status": "failed",
+                                "detail": "404 not found",
+                            },
+                        ],
                         "failed_documents": [
                             {
                                 "tender_external_id": tender_two.external_id,
                                 "source_url": "https://www.comprasestatales.gub.uy/Pliegos/timeout_ops_2.pdf",
+                                "file_name": "timeout_ops_2.pdf",
                                 "error_type": "TimeoutError",
                                 "error": "document download exceeded 20s wall-clock timeout",
                             },
@@ -274,6 +321,10 @@ def test_admin_operations_summary_endpoint() -> None:
     assert payload["facts"]["total_facts"] == 2
     assert payload["downloads"]["failed_documents"] == 2
     assert payload["downloads"]["skipped_documents"] == 1
+    assert payload["downloads"]["downloaded_documents"] == 3
+    assert payload["downloads"]["timeout_documents"] == 1
+    assert payload["downloads"]["deferred_large_file_documents"] == 1
+    assert payload["downloads"]["blocked_by_policy_documents"] == 1
     assert any(run["job_code"] == "arce_tender_documents" for run in payload["recent_runs"])
 
 
@@ -301,6 +352,8 @@ def test_admin_dashboard_support_endpoints() -> None:
     recent_payload = recent.json()
     assert any(item["status"] == "downloaded" for item in recent_payload["items"])
     assert any(item["status"] == "timeout" for item in recent_payload["items"])
+    assert any(item["status"] == "deferred_large_file" for item in recent_payload["items"])
+    assert any(item["status"] == "blocked_by_policy" for item in recent_payload["items"])
 
     by_source = client.get("/api/v1/admin/downloads/by-source")
     assert by_source.status_code == 200
@@ -316,6 +369,8 @@ def test_admin_dashboard_support_endpoints() -> None:
     assert issues.status_code == 200
     issues_payload = issues.json()
     assert issues_payload["recent_timeouts"][0]["status"] == "timeout"
+    assert any(item["status"] == "deferred_large_file" for item in issues_payload["governed_documents"])
+    assert any(item["status"] == "blocked_by_policy" for item in issues_payload["governed_documents"])
     assert issues_payload["documents_without_text"][0]["status"] == "pending"
     assert issues_payload["tenders_without_facts"][0]["external_id"] == "arce-current-calls:ops-2"
     assert issues_payload["tenders_without_score"][0]["external_id"] == "arce-current-calls:ops-2"
@@ -337,3 +392,33 @@ def test_admin_tender_lineage_returns_404_for_unknown_tender() -> None:
     response = client.get("/api/v1/admin/tenders/does-not-exist/lineage")
 
     assert response.status_code == 404
+
+
+def test_admin_ops_aggregations_do_not_select_document_blobs() -> None:
+    session_manager = build_session_manager()
+    seed_operations_fixture(session_manager)
+    service = OperationsSummaryService(session_manager)
+    engine = session_manager._session_factory.kw["bind"]
+    statements: list[str] = []
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def capture_sql(_conn, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement)
+
+    try:
+        service.get_recent_downloads(limit=5)
+        service.get_downloads_by_source()
+        service.get_downloads_by_type()
+        service.get_issues(limit=5)
+    finally:
+        event.remove(engine, "before_cursor_execute", capture_sql)
+
+    document_scan_statements = [
+        statement
+        for statement in statements
+        if "FROM documents" in statement and "content_bytes AS" not in statement
+    ]
+
+    assert document_scan_statements
+    assert any("length(documents.content_bytes)" in statement for statement in document_scan_statements)
+    assert not any("documents.content_bytes AS documents_content_bytes" in statement for statement in statements)

@@ -5,10 +5,11 @@ from app.dependencies.score import get_tender_score_query_service
 from app.dependencies.tender import get_tender_query_service
 from app.schemas.fact import ExtractedFactsResponse
 from app.schemas.score import TenderScoreResponse
-from app.schemas.tender import TenderDocumentsResponse, TenderListResponse
+from app.schemas.tender import TenderDocumentsResponse, TenderEnrichmentResponse, TenderListResponse
 from app.services.fact import FactQueryService
 from app.services.score import TenderScoreQueryService
 from app.services.tender import TenderQueryService
+from app.services.supplier import get_tender_enrichment
 
 router = APIRouter()
 
@@ -62,6 +63,20 @@ def get_tender_score(
 ) -> TenderScoreResponse:
     try:
         return service.get_tender_score(tender_id)
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"status": "error", "service": "postgres", "detail": str(exc)},
+        ) from exc
+
+
+@router.get("/tenders/{tender_id}/enrichment", response_model=TenderEnrichmentResponse)
+def get_tender_enrichment_view(
+    tender_id: str,
+    service: TenderQueryService = Depends(get_tender_query_service),
+) -> TenderEnrichmentResponse:
+    try:
+        return get_tender_enrichment(service._session_manager, tender_id)
     except LookupError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

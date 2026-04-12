@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from app.core.ui import APP_VERSION
 from app.dependencies.health import get_db_health_service, get_neo4j_health_service
-from app.schemas.health import BasicHealthResponse, DependencyHealthResponse
+from app.schemas.health import BasicHealthResponse, DependencyHealthResponse, UiVersionResponse
 from app.services.health import DatabaseHealthService, Neo4jHealthService
 
 router = APIRouter()
@@ -10,6 +11,11 @@ router = APIRouter()
 @router.get("/health", response_model=BasicHealthResponse)
 def health() -> BasicHealthResponse:
     return BasicHealthResponse(status="ok", service="api")
+
+
+@router.get("/health/ui-version", response_model=UiVersionResponse)
+def health_ui_version() -> UiVersionResponse:
+    return UiVersionResponse(status="ok", service="ui", version=APP_VERSION)
 
 
 @router.get("/health/db", response_model=DependencyHealthResponse)
@@ -40,4 +46,3 @@ def health_neo4j(
         ) from exc
 
     return DependencyHealthResponse(status="ok", service="neo4j", latency_ms=latency_ms)
-

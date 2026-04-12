@@ -453,6 +453,8 @@
           <a href="#/inbox" data-nav="inbox">Inbox</a>
           <a href="#/alerts" data-nav="alerts">Alerts</a>
           <a href="#/tasks" data-nav="tasks">Tasks</a>
+          <a href="#/suppliers" data-nav="suppliers">Suppliers</a>
+          <a href="#/discovery" data-nav="discovery">Discovery</a>
           <a href="#/ops" data-nav="ops">Ops</a>
         </nav>
       </aside>
@@ -468,6 +470,12 @@
       </main>
     </div>
     <script>
+      window.__APP_VERSION__ = "__APP_VERSION_VALUE__";
+      const API_MAX_PAGE_SIZE = 100;
+      const BOOTSTRAP_PAGE_SIZE = API_MAX_PAGE_SIZE;
+      const OPS_RECENT_DOWNLOADS_PAGE_SIZE = API_MAX_PAGE_SIZE;
+      const APP_VERSION = window.__APP_VERSION__;
+
       const state = {
         tenders: [],
         alerts: [],
@@ -480,7 +488,15 @@
         opsDownloadsBySource: null,
         opsDownloadsByType: null,
         opsIssues: null,
+        discoveryCatalog: null,
+        downloadQueue: null,
+        downloadHistory: null,
+        downloadRejected: null,
+        ingestionSources: null,
         tenderLineageCache: new Map(),
+        tenderEnrichmentCache: new Map(),
+        supplierList: null,
+        supplierDetailCache: new Map(),
         apiErrors: {},
         bootstrapLoaded: false,
         filters: {
@@ -511,6 +527,7 @@
       const titleEl = document.getElementById("page-title");
       const subtitleEl = document.getElementById("page-subtitle");
       const apiStatusEl = document.getElementById("api-status");
+      console.info(`ProcurementUY UI version ${APP_VERSION}`);
       const keyFactNames = [
         "nro_licitacion",
         "organismo",
@@ -582,7 +599,11 @@
 
       function statusChip(value) {
         const normalized = (value || "unknown").toLowerCase();
-        const bucket = normalized === "failed" || normalized === "timeout" ? "high" : normalized === "pending" || normalized === "running" || normalized === "skipped" ? "medium" : "low";
+        const bucket = normalized === "failed" || normalized === "timeout"
+          ? "high"
+          : normalized === "pending" || normalized === "running" || normalized === "skipped" || normalized === "deferred_large_file" || normalized === "blocked_by_policy" || normalized === "sample_only"
+            ? "medium"
+            : "low";
         return `<span class="chip ${escapeHtml(bucket)}">${escapeHtml(normalized)}</span>`;
       }
 
@@ -748,9 +769,9 @@
       async function loadBootstrapData(force = false) {
         if (state.bootstrapLoaded && !force) return;
         const [tendersResponse, alertsResponse, tasksResponse] = await Promise.all([
-          safeApiFetch("/api/v1/tenders?limit=200&order=published_desc"),
-          safeApiFetch("/api/v1/alerts?limit=200&order=triggered_desc"),
-          safeApiFetch("/api/v1/tasks?limit=200&order=updated_desc"),
+          safeApiFetch(`/api/v1/tenders?limit=${BOOTSTRAP_PAGE_SIZE}&order=published_desc`),
+          safeApiFetch(`/api/v1/alerts?limit=${BOOTSTRAP_PAGE_SIZE}&order=triggered_desc`),
+          safeApiFetch(`/api/v1/tasks?limit=${BOOTSTRAP_PAGE_SIZE}&order=updated_desc`),
         ]);
         state.tenders = tendersResponse.ok ? (tendersResponse.data.items || []) : [];
         state.alerts = alertsResponse.ok ? (alertsResponse.data.items || []) : [];
@@ -782,7 +803,7 @@
         const [summary, funnel, recentDownloads, bySource, byType, issues] = await Promise.all([
           safeApiFetch("/api/v1/admin/operations/summary"),
           safeApiFetch("/api/v1/admin/pipeline/funnel"),
-          safeApiFetch("/api/v1/admin/downloads/recent?limit=100"),
+          safeApiFetch(`/api/v1/admin/downloads/recent?limit=${OPS_RECENT_DOWNLOADS_PAGE_SIZE}`),
           safeApiFetch("/api/v1/admin/downloads/by-source"),
           safeApiFetch("/api/v1/admin/downloads/by-type"),
           safeApiFetch("/api/v1/admin/issues?limit=20"),
@@ -801,6 +822,27 @@
         setApiError("ops-issues", issues.ok ? null : `Ops no pudo cargar problemas: ${issues.error}`);
       }
 
+      async function loadDiscoveryDashboard(force = false) {
+        if (state.discoveryCatalog && state.downloadQueue && state.downloadHistory && state.downloadRejected && state.ingestionSources && !force) return;
+        const [catalog, queue, history, rejected, sources] = await Promise.all([
+          safeApiFetch("/api/v1/discovery/catalog"),
+          safeApiFetch("/api/v1/downloads/queue"),
+          safeApiFetch("/api/v1/downloads/runs?limit=25"),
+          safeApiFetch("/api/v1/downloads/rejected"),
+          safeApiFetch("/api/v1/ingestion/sources"),
+        ]);
+        state.discoveryCatalog = catalog.ok ? catalog.data : { items: [] };
+        state.downloadQueue = queue.ok ? queue.data : { items: [] };
+        state.downloadHistory = history.ok ? history.data : { items: [] };
+        state.downloadRejected = rejected.ok ? rejected.data : { items: [] };
+        state.ingestionSources = sources.ok ? sources.data : { items: [] };
+        setApiError("discovery-catalog", catalog.ok ? null : `Discovery no pudo cargar catalogo: ${catalog.error}`);
+        setApiError("discovery-queue", queue.ok ? null : `Discovery no pudo cargar queue: ${queue.error}`);
+        setApiError("discovery-history", history.ok ? null : `Discovery no pudo cargar history: ${history.error}`);
+        setApiError("discovery-rejected", rejected.ok ? null : `Discovery no pudo cargar rechazados: ${rejected.error}`);
+        setApiError("discovery-sources", sources.ok ? null : `Discovery no pudo cargar sources: ${sources.error}`);
+      }
+
       async function loadTenderLineage(tenderId, force = false) {
         if (state.tenderLineageCache.has(tenderId) && !force) return state.tenderLineageCache.get(tenderId);
         const lineage = await safeApiFetch(`/api/v1/admin/tenders/${tenderId}/lineage`);
@@ -811,6 +853,49 @@
         setApiError(`lineage-${tenderId}`, null);
         state.tenderLineageCache.set(tenderId, lineage.data);
         return lineage.data;
+      }
+
+      async function loadTenderEnrichment(tenderId, force = false) {
+        if (state.tenderEnrichmentCache.has(tenderId) && !force) return state.tenderEnrichmentCache.get(tenderId);
+        const enrichment = await safeApiFetch(`/api/v1/tenders/${tenderId}/enrichment`);
+        if (!enrichment.ok) {
+          setApiError(`tender-enrichment-${tenderId}`, `No se pudo cargar enrichment para ${tenderId}: ${enrichment.error}`);
+          return null;
+        }
+        setApiError(`tender-enrichment-${tenderId}`, null);
+        state.tenderEnrichmentCache.set(tenderId, enrichment.data);
+        return enrichment.data;
+      }
+
+      async function loadSupplierList(force = false) {
+        if (state.supplierList && !force) return state.supplierList;
+        const suppliers = await safeApiFetch(`/api/v1/suppliers?limit=${API_MAX_PAGE_SIZE}`);
+        if (!suppliers.ok) {
+          setApiError("suppliers-list", `No se pudo cargar suppliers: ${suppliers.error}`);
+          return { items: [] };
+        }
+        setApiError("suppliers-list", null);
+        state.supplierList = suppliers.data;
+        return suppliers.data;
+      }
+
+      async function loadSupplierDetail(taxId, force = false) {
+        if (state.supplierDetailCache.has(taxId) && !force) return state.supplierDetailCache.get(taxId);
+        const [detail, awards] = await Promise.all([
+          safeApiFetch(`/api/v1/suppliers/${taxId}`),
+          safeApiFetch(`/api/v1/suppliers/${taxId}/awards`),
+        ]);
+        if (!detail.ok) {
+          setApiError(`supplier-${taxId}`, `No se pudo cargar supplier ${taxId}: ${detail.error}`);
+          return null;
+        }
+        setApiError(`supplier-${taxId}`, null);
+        const payload = {
+          detail: detail.data,
+          awards: awards.ok ? awards.data : { items: [] },
+        };
+        state.supplierDetailCache.set(taxId, payload);
+        return payload;
       }
       function buildInboxStats(items) {
         const scored = items.filter((tender) => scoreForTender(tender.id)).length;
@@ -1063,6 +1148,7 @@
         }
         renderLoading("Cargando detalle del tender...");
         const lineage = await loadTenderLineage(tender.id).catch(() => null);
+        const enrichment = await loadTenderEnrichment(tender.id).catch(() => null);
         const detail = detailForTender(tender.id);
         const facts = detail.facts;
         const documents = detail.documents;
@@ -1097,6 +1183,62 @@
             <div class="panel">
               <h3>Revision operativa</h3>
               <div class="grid three">${renderFactHighlights(facts)}</div>
+            </div>
+            <div class="grid two">
+              <div class="panel">
+                <h3>Supplier context</h3>
+                <div class="list">${enrichment && enrichment.suppliers && enrichment.suppliers.length ? enrichment.suppliers.map((supplier) => `
+                  <div class="row-card compact">
+                    <div class="row-head">
+                      <div>
+                        <strong>${escapeHtml(supplier.name || "Proveedor sin nombre")}</strong>
+                        <div class="submeta">
+                          <span>${escapeHtml(supplier.tax_id)}</span>
+                          <span>${escapeHtml(supplier.source_fact || "sin fact source")}</span>
+                        </div>
+                      </div>
+                      <a class="button-link" href="#/supplier/${escapeHtml(supplier.tax_id)}">Ver supplier</a>
+                    </div>
+                    <div class="chips">
+                      ${supplier.rupe_status ? statusChip(supplier.rupe_status) : `<span class="chip">RUPE sin dato</span>`}
+                      ${supplier.dgi_cert_status ? statusChip(supplier.dgi_cert_status) : `<span class="chip">DGI sin dato</span>`}
+                    </div>
+                  </div>
+                `).join("") : `<div class="empty">Sin supplier asociado en facts estructurados.</div>`}</div>
+              </div>
+              <div class="panel">
+                <h3>Monto y contexto TCR</h3>
+                <div class="list">
+                  <div class="row-card compact">
+                    <strong>Monto de referencia</strong>
+                    <div class="submeta">
+                      <span>${escapeHtml(enrichment?.amount_reference !== null && enrichment?.amount_reference !== undefined ? enrichment.amount_reference : "Sin dato")}</span>
+                      <span>${escapeHtml(enrichment?.amount_currency || "Sin moneda")}</span>
+                    </div>
+                    <div class="muted">
+                      ${escapeHtml(enrichment?.amount_uyu !== null && enrichment?.amount_uyu !== undefined ? `UYU ${enrichment.amount_uyu}` : enrichment?.amount_conversion_note || "Sin conversion")}
+                    </div>
+                  </div>
+                  <div class="row-card compact">
+                    <strong>Senales TCR del organismo</strong>
+                    <div class="muted">${escapeHtml(enrichment?.organization_name || "Sin organismo estructurado")} | matching heuristico explicable.</div>
+                    ${enrichment && enrichment.tcr_signals && enrichment.tcr_signals.length ? enrichment.tcr_signals.map((signal) => `
+                      <div class="kv-item">
+                        <strong>${escapeHtml(signal.title)}</strong>
+                        <div class="submeta">
+                          <span>${escapeHtml(signal.resolution_date || "Sin fecha")}</span>
+                          <span>${escapeHtml(signal.topic || "Sin tema")}</span>
+                        </div>
+                        <div class="muted">${escapeHtml(signal.summary || "")}</div>
+                        <div class="actions">
+                          <a class="button-link" href="${escapeHtml(signal.source_url)}" target="_blank" rel="noopener noreferrer">Abrir TCR</a>
+                          ${signal.pdf_url ? `<a class="button-link" href="${escapeHtml(signal.pdf_url)}" target="_blank" rel="noopener noreferrer">Abrir PDF</a>` : ""}
+                        </div>
+                      </div>
+                    `).join("") : `<div class="empty">Sin resoluciones TCR matcheadas para este organismo.</div>`}
+                  </div>
+                </div>
+              </div>
             </div>
             ${renderTenderLineage(lineage)}
             ${renderScoreSection(scoreForTender(tender.id))}
@@ -1320,7 +1462,16 @@
             alerts_total: state.alerts.length,
             tasks_total: state.tasks.length,
           },
-          downloads: { failed_documents: 0, skipped_documents: 0, last_download_at: null },
+          downloads: {
+            downloaded_documents: 0,
+            failed_documents: 0,
+            skipped_documents: 0,
+            timeout_documents: 0,
+            deferred_large_file_documents: 0,
+            blocked_by_policy_documents: 0,
+            sample_only_documents: 0,
+            last_download_at: null,
+          },
           recent_runs: [],
         };
         const funnel = state.opsFunnel?.stages || [];
@@ -1336,6 +1487,7 @@
         const byType = state.opsDownloadsByType?.items || [];
         const issues = state.opsIssues || {
           recent_timeouts: [],
+          governed_documents: [],
           heavy_files: [],
           documents_without_text: [],
           tenders_without_facts: [],
@@ -1360,8 +1512,13 @@
                 <div class="stat"><span class="stat-label">Tareas operativas</span><span class="stat-value">${formatNumber(summary.kpis.tasks_total)}</span></div>
               </div>
               <div class="submeta">
+                <span>Descargas reales recientes: ${formatNumber(summary.downloads.downloaded_documents)}</span>
                 <span>Descargas fallidas recientes: ${formatNumber(summary.downloads.failed_documents)}</span>
                 <span>Descargas omitidas recientes: ${formatNumber(summary.downloads.skipped_documents)}</span>
+                <span>Timeouts: ${formatNumber(summary.downloads.timeout_documents)}</span>
+                <span>Diferidos por tamano: ${formatNumber(summary.downloads.deferred_large_file_documents)}</span>
+                <span>Bloqueados por policy: ${formatNumber(summary.downloads.blocked_by_policy_documents)}</span>
+                <span>Sample only: ${formatNumber(summary.downloads.sample_only_documents)}</span>
                 <span>Ultima descarga: ${escapeHtml(formatDate(summary.downloads.last_download_at))}</span>
               </div>
             </div>
@@ -1465,6 +1622,7 @@
                 <p class="muted">Lo que esta fallando, omitido o pendiente hoy.</p>
                 <div class="list">
                   <div class="row-card compact"><strong>Timeouts recientes</strong><div class="muted">${issues.recent_timeouts.map((item) => `${item.tender_external_id || "Sin tender"} -> ${item.file_name || item.source_url}`).join(" | ") || "Sin timeouts recientes."}</div></div>
+                  <div class="row-card compact"><strong>Gobernados por policy</strong><div class="muted">${issues.governed_documents.map((item) => `${item.status || "sin status"}: ${item.file_name || item.source_url}`).join(" | ") || "Sin documentos diferidos o bloqueados."}</div></div>
                   <div class="row-card compact"><strong>Documentos sin texto</strong><div class="muted">${issues.documents_without_text.map((item) => `${item.file_name || item.source_url} (${item.status || "sin status"})`).join(" | ") || "Sin pendientes de texto."}</div></div>
                   <div class="row-card compact"><strong>Tenders sin facts</strong><div class="muted">${issues.tenders_without_facts.map((item) => item.external_id).join(" | ") || "Sin tenders sin facts."}</div></div>
                   <div class="row-card compact"><strong>Tenders sin score</strong><div class="muted">${issues.tenders_without_score.map((item) => item.external_id).join(" | ") || "Sin tenders sin score."}</div></div>
@@ -1500,6 +1658,294 @@
         `;
         bindOpsControls();
         bindPaginationControls();
+      }
+
+      async function renderSuppliersView() {
+        navState("suppliers");
+        titleEl.textContent = "Suppliers";
+        subtitleEl.textContent = "Vista util de proveedores con RUPE, DGI y relacion observable con tenders.";
+        renderLoading("Cargando suppliers...");
+        const suppliers = await loadSupplierList();
+        const items = suppliers?.items || [];
+        appEl.innerHTML = `
+          <div class="grid">
+            ${renderApiWarnings(["suppliers-list"])}
+            <div class="panel">
+              <div class="stats">
+                <div class="stat"><span class="stat-label">Suppliers</span><span class="stat-value">${formatNumber(items.length)}</span></div>
+                <div class="stat"><span class="stat-label">Con RUPE</span><span class="stat-value">${formatNumber(items.filter((item) => item.rupe_status).length)}</span></div>
+                <div class="stat"><span class="stat-label">Con DGI</span><span class="stat-value">${formatNumber(items.filter((item) => item.dgi_cert_status).length)}</span></div>
+                <div class="stat"><span class="stat-label">Con actividad</span><span class="stat-value">${formatNumber(items.filter((item) => item.tender_count > 0).length)}</span></div>
+              </div>
+            </div>
+            <div class="panel">
+              <h3>Supplier view</h3>
+              ${renderSimpleTable(
+                ["Proveedor", "RUT", "RUPE", "DGI", "Tenders", "Ultima actividad"],
+                items.map((item) => [
+                  `<a href="#/supplier/${escapeHtml(item.tax_id)}"><strong>${escapeHtml(item.name || "Sin nombre")}</strong></a>`,
+                  escapeHtml(item.tax_id),
+                  item.rupe_status ? statusChip(item.rupe_status) : "Sin dato",
+                  item.dgi_cert_status ? statusChip(item.dgi_cert_status) : "Sin dato",
+                  escapeHtml(formatNumber(item.tender_count || 0)),
+                  escapeHtml(formatDate(item.last_activity_at)),
+                ]),
+                "Sin suppliers sincronizados."
+              )}
+            </div>
+          </div>
+        `;
+      }
+
+      async function renderSupplierDetail(taxId) {
+        navState("suppliers");
+        titleEl.textContent = "Detalle de supplier";
+        subtitleEl.textContent = "RUPE, DGI, awards/tenders asociados y evidencia explicable.";
+        renderLoading("Cargando supplier...");
+        const payload = await loadSupplierDetail(taxId);
+        if (!payload || !payload.detail) {
+          appEl.innerHTML = `<div class="empty">No se encontro el supplier solicitado. <div class="actions" style="margin-top: 14px;"><a class="button-link primary" href="#/suppliers">Volver a suppliers</a></div></div>`;
+          return;
+        }
+        const detail = payload.detail;
+        const awards = payload.awards?.items || [];
+        appEl.innerHTML = `
+          <div class="grid">
+            ${renderApiWarnings([`supplier-${taxId}`])}
+            <div class="panel">
+              <div class="row-head">
+                <div>
+                  <h3>${escapeHtml(detail.name || "Supplier sin nombre")}</h3>
+                  <div class="meta">
+                    <span>${escapeHtml(detail.tax_id)}</span>
+                    <span>${escapeHtml(detail.normalized_name || "Sin normalized_name")}</span>
+                  </div>
+                </div>
+                <a class="button-link" href="#/suppliers">Volver a suppliers</a>
+              </div>
+            </div>
+            <div class="grid two">
+              <div class="panel">
+                <h3>RUPE / DGI</h3>
+                <div class="list">
+                  <div class="row-card compact">
+                    <strong>RUPE</strong>
+                    <div class="submeta">
+                      <span>${escapeHtml(detail.rupe_status || "Sin dato")}</span>
+                      <span>${escapeHtml(formatDate(detail.rupe_updated_at))}</span>
+                    </div>
+                    <div class="muted">${escapeHtml([detail.rupe_address, detail.rupe_locality, detail.rupe_department].filter(Boolean).join(" | ") || "Sin domicilio")}</div>
+                  </div>
+                  <div class="row-card compact">
+                    <strong>DGI</strong>
+                    <div class="submeta">
+                      <span>${escapeHtml(detail.dgi_cert_status || "Sin dato")}</span>
+                      <span>${escapeHtml(formatDate(detail.dgi_checked_at))}</span>
+                    </div>
+                    <div class="muted">${escapeHtml(detail.dgi_status_note || detail.dgi_fiscal_address || detail.dgi_denomination || "Sin detalle")}</div>
+                  </div>
+                </div>
+              </div>
+              <div class="panel">
+                <h3>Actividad</h3>
+                <div class="stats">
+                  <div class="stat"><span class="stat-label">Tenders</span><span class="stat-value">${formatNumber(detail.tender_count || 0)}</span></div>
+                  <div class="stat"><span class="stat-label">Awards</span><span class="stat-value">${formatNumber(detail.award_count || 0)}</span></div>
+                  <div class="stat"><span class="stat-label">Ultima actividad</span><span class="stat-value" style="font-size:1rem;">${escapeHtml(formatDate(detail.last_activity_at))}</span></div>
+                  <div class="stat"><span class="stat-label">Evidence</span><span class="stat-value">${formatNumber((detail.evidence || []).length)}</span></div>
+                </div>
+                <div class="list">
+                  <div class="row-card compact">
+                    <strong>Organismos frecuentes</strong>
+                    <div class="chips">${detail.frequent_organizations && detail.frequent_organizations.length ? detail.frequent_organizations.map((item) => `<span class="chip">${escapeHtml(item.value)} (${escapeHtml(item.count)})</span>`).join("") : `<span class="chip">Sin dato</span>`}</div>
+                  </div>
+                  <div class="row-card compact">
+                    <strong>Categorias / rubros frecuentes</strong>
+                    <div class="chips">${detail.frequent_categories && detail.frequent_categories.length ? detail.frequent_categories.map((item) => `<span class="chip">${escapeHtml(item.value)} (${escapeHtml(item.count)})</span>`).join("") : `<span class="chip">Sin dato</span>`}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="grid two">
+              <div class="panel">
+                <h3>Awards / tenders asociados</h3>
+                ${renderSimpleTable(
+                  ["Tender", "Relacion", "Organismo", "Monto", "UYU"],
+                  awards.map((item) => [
+                    `<a href="#/tender/${escapeHtml(item.tender_id)}">${escapeHtml(item.tender_title)}</a><div class="muted">${escapeHtml(item.tender_external_id)}</div>`,
+                    escapeHtml(item.relation_type),
+                    escapeHtml(item.organization_name || "Sin dato"),
+                    escapeHtml(item.amount_reference !== null && item.amount_reference !== undefined ? `${item.amount_reference} ${item.amount_currency || ""}` : "Sin dato"),
+                    escapeHtml(item.amount_uyu !== null && item.amount_uyu !== undefined ? item.amount_uyu : "Sin dato"),
+                  ]),
+                  "Sin awards o tenders asociados."
+                )}
+              </div>
+              <div class="panel">
+                <h3>Evidencia</h3>
+                <div class="list">${detail.evidence && detail.evidence.length ? detail.evidence.map((item) => `
+                  <div class="row-card compact">
+                    <div class="row-head">
+                      <strong>${escapeHtml(item.label)}</strong>
+                      <span class="chip">${escapeHtml(item.source_type)}</span>
+                    </div>
+                    <div class="submeta">
+                      <span>${escapeHtml(formatDate(item.checked_at))}</span>
+                      <span>${escapeHtml(item.detail || "")}</span>
+                    </div>
+                    ${item.source_url ? `<div class="actions"><a class="button-link" href="${escapeHtml(item.source_url)}" target="_blank" rel="noopener noreferrer">Abrir fuente</a></div>` : ""}
+                  </div>
+                `).join("") : `<div class="empty">Sin evidencia cargada.</div>`}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderDiscoveryView() {
+        navState("discovery");
+        titleEl.textContent = "Discovery & Download Governance";
+        subtitleEl.textContent = "Catalogar, puntuar, decidir y luego descargar. Version lite alineada al core x vertical x pais.";
+        const catalog = state.discoveryCatalog?.items || [];
+        const queue = state.downloadQueue?.items || [];
+        const history = state.downloadHistory?.items || [];
+        const rejected = state.downloadRejected?.items || [];
+        const sources = state.ingestionSources?.items || [];
+        const candidateVerticals = new Set(catalog.map((item) => item.candidate_vertical));
+        const nowCount = queue.filter((item) => item.decision === "download_now").length;
+        const pendingCount = queue.filter((item) => item.queue_status === "pending").length;
+        const runningCount = queue.filter((item) => item.queue_status === "running").length;
+        const completedCount = queue.filter((item) => item.queue_status === "completed").length;
+        const failedCount = queue.filter((item) => item.queue_status === "failed" || item.queue_status === "partial").length;
+        const blockedCount = queue.filter((item) => item.queue_status === "blocked").length;
+        const deferredCount = queue.filter((item) => item.queue_status === "deferred").length;
+        const sampleCount = queue.filter((item) => item.decision === "sample_only").length;
+        const pendingLargeCount = queue.filter((item) => item.decision === "priorizable_large").length;
+        appEl.innerHTML = `
+          <div class="grid">
+            ${renderApiWarnings(["discovery-catalog", "discovery-queue", "discovery-history", "discovery-rejected", "discovery-sources"])}
+            <div class="panel">
+              <div class="row-head">
+                <div>
+                  <h3>Panorama M6 Lite</h3>
+                  <p class="muted">Cola operativa gobernada para procurement_uy: <code>download_decision</code> decide, <code>download_run</code> ejecuta y audita.</p>
+                </div>
+                <div class="actions-inline">
+                  <button class="secondary" data-action="execute-download-queue">Ejecutar queue</button>
+                  <button class="primary" data-action="recalculate-discovery">Recalcular score y decisiones</button>
+                </div>
+              </div>
+              <div class="stats">
+                <div class="stat"><span class="stat-label">Datasets catalogados</span><span class="stat-value">${formatNumber(catalog.length)}</span></div>
+                <div class="stat"><span class="stat-label">Verticales candidatas</span><span class="stat-value">${formatNumber(candidateVerticals.size)}</span></div>
+                <div class="stat"><span class="stat-label">Download now</span><span class="stat-value">${formatNumber(nowCount)}</span></div>
+                <div class="stat"><span class="stat-label">Pending</span><span class="stat-value">${formatNumber(pendingCount)}</span></div>
+                <div class="stat"><span class="stat-label">Running</span><span class="stat-value">${formatNumber(runningCount)}</span></div>
+                <div class="stat"><span class="stat-label">Completed</span><span class="stat-value">${formatNumber(completedCount)}</span></div>
+                <div class="stat"><span class="stat-label">Failed / partial</span><span class="stat-value">${formatNumber(failedCount)}</span></div>
+                <div class="stat"><span class="stat-label">Blocked</span><span class="stat-value">${formatNumber(blockedCount)}</span></div>
+                <div class="stat"><span class="stat-label">Diferidos</span><span class="stat-value">${formatNumber(deferredCount)}</span></div>
+                <div class="stat"><span class="stat-label">Sample only</span><span class="stat-value">${formatNumber(sampleCount)}</span></div>
+                <div class="stat"><span class="stat-label">Pending large</span><span class="stat-value">${formatNumber(pendingLargeCount)}</span></div>
+                <div class="stat"><span class="stat-label">Sources operativas</span><span class="stat-value">${formatNumber(sources.length)}</span></div>
+              </div>
+            </div>
+            <div class="grid two">
+              <div class="panel">
+                <h3>Catalogo de datasets</h3>
+                <p class="muted">Semilla inicial preparada para procurement_uy y siguientes verticales candidatos.</p>
+                ${renderSimpleTable(
+                  ["Dataset", "Owner", "Vertical", "Recurso", "Score", "Decision"],
+                  catalog.flatMap((dataset) => (dataset.resources.length ? dataset.resources.map((resource) => [
+                    `<strong>${escapeHtml(dataset.title)}</strong><div class="muted">${escapeHtml(dataset.dataset_key)}</div>`,
+                    escapeHtml(dataset.owner_name),
+                    escapeHtml(dataset.candidate_vertical),
+                    `${escapeHtml(resource.name)}<div class="muted">${escapeHtml(resource.format_hint || resource.content_type || "unknown")} | ${escapeHtml(resource.size_mb !== null ? formatMb(resource.size_mb) : "Sin tamano")}</div>`,
+                    escapeHtml(resource.score ? `${resource.score.total_score}` : "Sin score"),
+                    resource.decision ? `<strong>${escapeHtml(resource.decision.decision)}</strong><div class="muted">${escapeHtml(resource.decision.decision_reason)}</div>` : "Sin decision",
+                  ]) : [[
+                    `<strong>${escapeHtml(dataset.title)}</strong><div class="muted">${escapeHtml(dataset.dataset_key)}</div>`,
+                    escapeHtml(dataset.owner_name),
+                    escapeHtml(dataset.candidate_vertical),
+                    "Sin recursos",
+                    "Sin score",
+                    "Sin decision",
+                  ]])),
+                  "Sin datasets catalogados."
+                )}
+              </div>
+              <div class="panel">
+                <h3>Sources e ingestions</h3>
+                <p class="muted">Reutiliza <code>SourceSystem</code> e <code>IngestionRun</code> para no duplicar arquitectura.</p>
+                ${renderSimpleTable(
+                  ["Source", "Datasets", "Recursos", "Ultimo run", "Status"],
+                  sources.map((item) => [
+                    `${escapeHtml(item.name)}<div class="muted">${escapeHtml(item.code)}</div>`,
+                    escapeHtml(formatNumber(item.datasets_total)),
+                    escapeHtml(formatNumber(item.active_resources_total)),
+                    escapeHtml(formatDate(item.latest_ingestion_started_at)),
+                    item.latest_ingestion_status ? statusChip(item.latest_ingestion_status) : "Sin runs",
+                  ]),
+                  "Sin sources disponibles."
+                )}
+              </div>
+            </div>
+            <div class="grid two">
+              <div class="panel">
+                <h3>Queue de descargas</h3>
+                <p class="muted">Pendientes, activos, bloqueados y diferidos sin abrir otro frontend.</p>
+                ${renderSimpleTable(
+                  ["Dataset", "Recurso", "Formato", "Tamano", "Score", "Decision", "Queue"],
+                  queue.map((item) => [
+                    `<strong>${escapeHtml(item.dataset_title)}</strong><div class="muted">${escapeHtml(item.dataset_key)}</div>`,
+                    `${escapeHtml(item.resource_name)}<div class="muted">${escapeHtml(item.resource_url)}</div>`,
+                    escapeHtml(item.format_hint || "unknown"),
+                    escapeHtml(item.size_mb !== null ? formatMb(item.size_mb) : "Sin tamano"),
+                    escapeHtml(item.total_score !== null && item.total_score !== undefined ? item.total_score : "Sin score"),
+                    `<strong>${escapeHtml(item.decision)}</strong><div class="muted">${escapeHtml(item.decision_reason)}</div>`,
+                    `${statusChip(item.queue_status)}<div class="muted">${escapeHtml(item.last_run_status || "sin run")} | ${escapeHtml(formatDate(item.last_run_at))}</div>`,
+                  ]),
+                  "Sin recursos en queue."
+                )}
+              </div>
+              <div class="panel">
+                <h3>Rechazados o diferidos</h3>
+                <p class="muted">Metadata retenida o recursos descartados por score, formato o peso.</p>
+                ${renderSimpleTable(
+                  ["Dataset", "Recurso", "Formato", "Tamano", "Decision", "Motivo"],
+                  rejected.map((item) => [
+                    `<strong>${escapeHtml(item.dataset_title)}</strong><div class="muted">${escapeHtml(item.dataset_key)}</div>`,
+                    `${escapeHtml(item.resource_name)}<div class="muted">${escapeHtml(item.resource_url)}</div>`,
+                    escapeHtml(item.format_hint || "unknown"),
+                    escapeHtml(item.size_mb !== null ? formatMb(item.size_mb) : "Sin tamano"),
+                    escapeHtml(item.decision),
+                    escapeHtml(item.decision_reason),
+                  ]),
+                  "Sin recursos rechazados."
+                )}
+              </div>
+            </div>
+            <div class="panel">
+              <h3>Runs de descarga</h3>
+              <p class="muted">Intentos concretos de la cola con estado terminal claro y <code>result_status</code> detallado.</p>
+              ${renderSimpleTable(
+                ["Fecha", "Dataset", "Recurso", "Status", "Resultado", "Decision", "Bytes", "Detalle"],
+                history.map((item) => [
+                  escapeHtml(formatDate(item.started_at)),
+                  `<strong>${escapeHtml(item.dataset_title)}</strong><div class="muted">${escapeHtml(item.dataset_key)}</div>`,
+                  escapeHtml(item.resource_name),
+                  statusChip(item.status),
+                  escapeHtml(item.result_status || "n/a"),
+                  escapeHtml(item.decision_snapshot || "Sin decision"),
+                  escapeHtml(formatSizeBytes(item.bytes_downloaded)),
+                  escapeHtml(item.error_summary || ""),
+                ]),
+                "Sin history de gobernanza."
+              )}
+            </div>
+          </div>
+        `;
+        bindDiscoveryControls();
       }
 
       function bindCommonButtons() {
@@ -1589,6 +2035,37 @@
         });
       }
 
+      function bindDiscoveryControls() {
+        document.querySelector("[data-action='execute-download-queue']")?.addEventListener("click", async (event) => {
+          const button = event.currentTarget;
+          button.disabled = true;
+          try {
+            const result = await apiFetch("/api/v1/downloads/queue/execute?limit=10", { method: "POST" });
+            await loadDiscoveryDashboard(true);
+            renderDiscoveryView();
+            window.alert(`Queue ejecutada: claimed=${result.claimed} completed=${result.completed} failed=${result.failed} partial=${result.partial}`);
+          } catch (error) {
+            window.alert(`No se pudo ejecutar la queue: ${error.message}`);
+          } finally {
+            button.disabled = false;
+          }
+        });
+        document.querySelector("[data-action='recalculate-discovery']")?.addEventListener("click", async (event) => {
+          const button = event.currentTarget;
+          button.disabled = true;
+          try {
+            const result = await apiFetch("/api/v1/discovery/score/recalculate", { method: "POST" });
+            await loadDiscoveryDashboard(true);
+            renderDiscoveryView();
+            window.alert(`Discovery recalculado: resources_seen=${result.resources_seen} resources_changed=${result.resources_changed}`);
+          } catch (error) {
+            window.alert(`No se pudo recalcular discovery: ${error.message}`);
+          } finally {
+            button.disabled = false;
+          }
+        });
+      }
+
       function bindPaginationControls() {
         document.querySelectorAll("[data-page-target]").forEach((button) => {
           button.addEventListener("click", () => {
@@ -1643,11 +2120,17 @@
           if (current.route === "ops") {
             await loadOperationsDashboard(force);
           }
+          if (current.route === "discovery") {
+            await loadDiscoveryDashboard(force);
+          }
           const errorCount = Object.values(state.apiErrors).filter(Boolean).length;
           apiStatusEl.textContent = errorCount
-            ? `API status: parcial | tenders ${state.tenders.length} | alerts ${state.alerts.length} | tasks ${state.tasks.length} | warnings ${errorCount}`
-            : `API status: conectada | tenders ${state.tenders.length} | alerts ${state.alerts.length} | tasks ${state.tasks.length}`;
+            ? `API status: parcial | tenders ${state.tenders.length} | alerts ${state.alerts.length} | tasks ${state.tasks.length} | warnings ${errorCount} | ui ${APP_VERSION}`
+            : `API status: conectada | tenders ${state.tenders.length} | alerts ${state.alerts.length} | tasks ${state.tasks.length} | ui ${APP_VERSION}`;
+          if (current.route === "discovery") return renderDiscoveryView();
           if (current.route === "ops") return renderOpsView();
+          if (current.route === "suppliers") return renderSuppliersView();
+          if (current.route === "supplier" && current.id) return renderSupplierDetail(current.id);
           if (current.route === "alerts") return renderAlertsView();
           if (current.route === "tasks") return renderTasksView();
           if (current.route === "tender" && current.id) return renderTenderDetail(current.id);
