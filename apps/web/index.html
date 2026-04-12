@@ -883,7 +883,7 @@
         if (state.supplierDetailCache.has(taxId) && !force) return state.supplierDetailCache.get(taxId);
         const [detail, awards] = await Promise.all([
           safeApiFetch(`/api/v1/suppliers/${taxId}`),
-          safeApiFetch(`/api/v1/suppliers/${taxId}/awards`),
+          safeApiFetch(`/api/v1/suppliers/${taxId}/awards?limit=100`),
         ]);
         if (!detail.ok) {
           setApiError(`supplier-${taxId}`, `No se pudo cargar supplier ${taxId}: ${detail.error}`);
@@ -1194,7 +1194,8 @@
                         <strong>${escapeHtml(supplier.name || "Proveedor sin nombre")}</strong>
                         <div class="submeta">
                           <span>${escapeHtml(supplier.tax_id)}</span>
-                          <span>${escapeHtml(supplier.source_fact || "sin fact source")}</span>
+                          <span>${escapeHtml(supplier.link_basis || supplier.source_fact || "sin link basis")}</span>
+                          <span>${escapeHtml(supplier.link_confidence !== null && supplier.link_confidence !== undefined ? `${Math.round(Number(supplier.link_confidence) * 100)}% confianza` : "sin score")}</span>
                         </div>
                       </div>
                       <a class="button-link" href="#/supplier/${escapeHtml(supplier.tax_id)}">Ver supplier</a>
@@ -1202,9 +1203,16 @@
                     <div class="chips">
                       ${supplier.rupe_status ? statusChip(supplier.rupe_status) : `<span class="chip">RUPE sin dato</span>`}
                       ${supplier.dgi_cert_status ? statusChip(supplier.dgi_cert_status) : `<span class="chip">DGI sin dato</span>`}
+                      <span class="chip">Hist. awards: ${escapeHtml(formatNumber(supplier.historical_award_count || 0))}</span>
                     </div>
+                    <div class="submeta">
+                      <span>${escapeHtml(supplier.historical_last_activity_at ? formatDate(supplier.historical_last_activity_at) : "Sin actividad historica")}</span>
+                      <span>${escapeHtml(supplier.historical_amount_uyu !== null && supplier.historical_amount_uyu !== undefined ? `UYU ${formatNumber(supplier.historical_amount_uyu)}` : "Monto historico sin dato")}</span>
+                    </div>
+                    <div class="muted">${escapeHtml(supplier.link_note || "Vinculo sin nota explicativa.")}</div>
+                    ${supplier.source_snippet ? `<div class="muted"><code>${escapeHtml(supplier.source_snippet)}</code></div>` : ""}
                   </div>
-                `).join("") : `<div class="empty">Sin supplier asociado en facts estructurados.</div>`}</div>
+                `).join("") : `<div class="empty">Sin supplier asociado con evidencia suficiente.</div>`}</div>
               </div>
               <div class="panel">
                 <h3>Monto y contexto TCR</h3>
@@ -1751,6 +1759,7 @@
                 <div class="stats">
                   <div class="stat"><span class="stat-label">Tenders</span><span class="stat-value">${formatNumber(detail.tender_count || 0)}</span></div>
                   <div class="stat"><span class="stat-label">Awards</span><span class="stat-value">${formatNumber(detail.award_count || 0)}</span></div>
+                  <div class="stat"><span class="stat-label">Monto hist. UYU</span><span class="stat-value" style="font-size:1rem;">${escapeHtml(detail.historical_amount_uyu !== null && detail.historical_amount_uyu !== undefined ? formatNumber(detail.historical_amount_uyu) : "Sin dato")}</span></div>
                   <div class="stat"><span class="stat-label">Ultima actividad</span><span class="stat-value" style="font-size:1rem;">${escapeHtml(formatDate(detail.last_activity_at))}</span></div>
                   <div class="stat"><span class="stat-label">Evidence</span><span class="stat-value">${formatNumber((detail.evidence || []).length)}</span></div>
                 </div>
@@ -1770,13 +1779,16 @@
               <div class="panel">
                 <h3>Awards / tenders asociados</h3>
                 ${renderSimpleTable(
-                  ["Tender", "Relacion", "Organismo", "Monto", "UYU"],
+                  ["Tender", "Relacion", "Origen", "Organismo", "Monto", "UYU"],
                   awards.map((item) => [
-                    `<a href="#/tender/${escapeHtml(item.tender_id)}">${escapeHtml(item.tender_title)}</a><div class="muted">${escapeHtml(item.tender_external_id)}</div>`,
+                    item.source_type === "arce_ocds_historico"
+                      ? `${escapeHtml(item.tender_title)}<div class="muted">${escapeHtml(item.tender_external_id)}</div>`
+                      : `<a href="#/tender/${escapeHtml(item.tender_id)}">${escapeHtml(item.tender_title)}</a><div class="muted">${escapeHtml(item.tender_external_id)}</div>`,
                     escapeHtml(item.relation_type),
+                    escapeHtml(item.source_type || "Sin dato"),
                     escapeHtml(item.organization_name || "Sin dato"),
                     escapeHtml(item.amount_reference !== null && item.amount_reference !== undefined ? `${item.amount_reference} ${item.amount_currency || ""}` : "Sin dato"),
-                    escapeHtml(item.amount_uyu !== null && item.amount_uyu !== undefined ? item.amount_uyu : "Sin dato"),
+                    `${escapeHtml(item.amount_uyu !== null && item.amount_uyu !== undefined ? item.amount_uyu : "Sin dato")}${item.source_url || item.award_document_url ? `<div class="actions" style="margin-top:6px;">${item.source_url ? `<a class="button-link" href="${escapeHtml(item.source_url)}" target="_blank" rel="noopener noreferrer">Fuente</a>` : ""}${item.award_document_url ? `<a class="button-link" href="${escapeHtml(item.award_document_url)}" target="_blank" rel="noopener noreferrer">Acta/PDF</a>` : ""}</div>` : ""}`,
                   ]),
                   "Sin awards o tenders asociados."
                 )}

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import uuid
 from collections import Counter, defaultdict
-from datetime import date, datetime
+from datetime import UTC, date, datetime
+import re
 
 from sqlalchemy import desc, func, or_, select
 
@@ -15,11 +16,57 @@ from app.schemas.supplier import (
     SupplierListItem,
 )
 from app.schemas.tender import TenderEnrichmentResponse, TenderSupplierSummary, TenderTcrSignalItem
-from procurement_db.models import Document, DgiCertificateCheck, ExtractedFact, FxRate, Supplier, TcrResolution, Tender
+from procurement_db.models import (
+    Document,
+    DocumentPageText,
+    DgiCertificateCheck,
+    ExtractedFact,
+    FxRate,
+    Supplier,
+    SupplierAwardHistory,
+    TcrResolution,
+    Tender,
+)
 
 
 SUPPLIER_TAX_FACTS = ("supplier_tax_id", "award_supplier_tax_id")
 SUPPLIER_NAME_FACTS = ("supplier_name", "award_supplier_name")
+GENERIC_SUPPLIER_NAME_TOKENS = {
+    "PROVEEDOR",
+    "ADJUDICATARIO",
+    "CONTRATISTA",
+    "CONTRATISTA GENERAL",
+    "OFERENTE",
+    "PROPONENTE",
+    "EMPRESA ADJUDICATARIA",
+    "EMPRESA PROVEEDORA",
+}
+PUBLIC_BUYER_NAME_HINTS = (
+    "MINISTERIO ",
+    "INTENDENCIA ",
+    "ADMINISTRACION ",
+    "BANCO DE PREVISION SOCIAL",
+    "BANCO DE LA REPUBLICA",
+    "BANCO REPUBLICA",
+    "ANCAP",
+    "INAU",
+    "ASSE",
+    "UTE",
+    "OSE",
+)
+SUPPLIER_TEXT_TAX_PATTERNS = (
+    re.compile(
+        r"(?is)(?:proveedor(?:\s+adjudicado)?|adjudicatario|empresa adjudicataria|empresa proveedora|contratista(?: general)?|raz[oó]n social del proveedor)\D{0,80}(?P<value>\d[\d\.\-]{7,20})"
+    ),
+    re.compile(
+        r"(?is)(?:rut|ruc)\D{0,20}(?P<value>\d[\d\.\-]{7,20})\D{0,80}(?:proveedor(?:\s+adjudicado)?|adjudicatario|empresa adjudicataria|contratista(?: general)?)"
+    ),
+)
+SUPPLIER_TEXT_NAME_PATTERNS = (
+    re.compile(
+        r"(?is)(?:proveedor(?:\s+adjudicado)?|adjudicatario|empresa adjudicataria|empresa proveedora|contratista(?: general)?|raz[oó]n social del proveedor)\s*[:\-]\s*(?P<value>[A-ZÁÉÍÓÚÑ0-9][A-ZÁÉÍÓÚÑ0-9 .,&/-]{6,140})"
+    ),
+)
 
 
 def normalize_spaces(value: str | None) -> str:
@@ -29,6 +76,11 @@ def normalize_spaces(value: str | None) -> str:
 def normalize_name(value: str | None) -> str | None:
     cleaned = normalize_spaces(value).upper()
     return cleaned or None
+
+
+def normalize_tax_id_value(value: str | None) -> str | None:
+    digits = "".join(ch for ch in (value or "") if ch.isdigit())
+    return digits or None
 
 
 def normalize_currency(unit: str | None) -> str | None:
@@ -64,6 +116,188 @@ def supplier_pairs_for_rows(rows) -> list[tuple[str, str | None, str]]:
             prefix = "award" if row.fact_name.startswith("award_") else "base"
             tax_ids.append((row.fact_value, names_by_prefix.get(prefix), row.fact_name))
     return tax_ids
+
+
+def looks_generic_supplier_name(value: str | None) -> bool:
+    normalized = normalize_name(value)
+    if not normalized:
+        return True
+    if normalized in GENERIC_SUPPLIER_NAME_TOKENS:
+        return True
+    return len(normalized.split()) <= 1 and normalized in {"EMPRESA", "PROVEEDOR", "ADJUDICATARIO"}
+
+
+def looks_public_buyer_name(value: str | None) -> bool:
+    normalized = normalize_name(value)
+    if not normalized:
+        return False
+    return any(hint in normalized for hint in PUBLIC_BUYER_NAME_HINTS)
+
+
+def _exact_supplier_match_by_name(session, raw_name: str | None, organization_name: str | None = None) -> Supplier | None:
+    normalized = normalize_name(raw_name)
+    if not normalized or looks_generic_supplier_name(normalized):
+        return None
+    if organization_name and normalized == normalize_name(organization_name):
+        return None
+    if looks_public_buyer_name(normalized):
+        return None
+    matches = session.scalars(select(Supplier).where(Supplier.normalized_name == normalized).limit(2)).all()
+    if len(matches) != 1:
+        return None
+    return matches[0]
+
+
+def _history_stats_by_tax_id(session, tax_ids: list[str]) -> dict[str, dict]:
+    if not tax_ids:
+        return {}
+    rows = session.execute(
+        select(
+            SupplierAwardHistory.supplier_tax_id,
+            func.count(SupplierAwardHistory.id).label("award_count"),
+            func.max(SupplierAwardHistory.award_date).label("last_activity_at"),
+            func.sum(SupplierAwardHistory.amount_uyu).label("historical_amount_uyu"),
+        )
+        .where(SupplierAwardHistory.supplier_tax_id.in_(tax_ids))
+        .group_by(SupplierAwardHistory.supplier_tax_id)
+    ).all()
+    return {
+        row.supplier_tax_id: {
+            "historical_award_count": int(row.award_count),
+            "historical_last_activity_at": row.last_activity_at.isoformat() if row.last_activity_at else None,
+            "historical_amount_uyu": round(float(row.historical_amount_uyu), 2) if row.historical_amount_uyu is not None else None,
+        }
+        for row in rows
+    }
+
+
+def _resolve_tender_suppliers(session, tender_id: uuid.UUID, current_rows: list, organization_name: str | None, allow_text_resolution: bool) -> list[dict]:
+    resolved: list[dict] = []
+    seen_tax_ids: set[str] = set()
+    name_rows_by_prefix: dict[str, object] = {}
+    for row in current_rows:
+        if row.fact_name in SUPPLIER_NAME_FACTS:
+            prefix = "award" if row.fact_name.startswith("award_") else "base"
+            name_rows_by_prefix[prefix] = row
+
+    for row in current_rows:
+        if row.fact_name not in SUPPLIER_TAX_FACTS:
+            continue
+        prefix = "award" if row.fact_name.startswith("award_") else "base"
+        tax_id = normalize_tax_id_value(row.fact_value)
+        if not tax_id or tax_id in seen_tax_ids:
+            continue
+        supplier = session.scalar(select(Supplier).where(Supplier.tax_id == tax_id))
+        paired_name = name_rows_by_prefix.get(prefix)
+        supplier_name = supplier.name if supplier else ((paired_name.fact_value_text or paired_name.fact_value) if paired_name else None)
+        resolved.append(
+            {
+                "tax_id": tax_id,
+                "name": supplier.name if supplier else supplier_name,
+                "normalized_name": supplier.normalized_name if supplier else normalize_name(supplier_name),
+                "rupe_status": supplier.rupe_status if supplier else None,
+                "dgi_cert_status": supplier.dgi_cert_status if supplier else None,
+                "source_fact": row.fact_name,
+                "source_snippet": row.source_snippet,
+                "link_basis": "fact_tax_id",
+                "link_confidence": round(float(row.confidence or 0.98), 2),
+                "link_note": "RUT/RUC identificado en fact estructurado.",
+            }
+        )
+        seen_tax_ids.add(tax_id)
+
+    if resolved:
+        return resolved
+
+    for row in current_rows:
+        if row.fact_name not in SUPPLIER_NAME_FACTS:
+            continue
+        supplier = _exact_supplier_match_by_name(session, row.fact_value_text or row.fact_value, organization_name=organization_name)
+        if supplier is None or supplier.tax_id in seen_tax_ids:
+            continue
+        resolved.append(
+            {
+                "tax_id": supplier.tax_id,
+                "name": supplier.name,
+                "normalized_name": supplier.normalized_name,
+                "rupe_status": supplier.rupe_status,
+                "dgi_cert_status": supplier.dgi_cert_status,
+                "source_fact": row.fact_name,
+                "source_snippet": row.source_snippet,
+                "link_basis": "fact_name_exact_rupe",
+                "link_confidence": round(min(float(row.confidence or 0.74), 0.74), 2),
+                "link_note": "Match exacto por nombre contra RUPE; sin tax_id explicito en facts.",
+            }
+        )
+        seen_tax_ids.add(supplier.tax_id)
+
+    if resolved or not allow_text_resolution:
+        return resolved
+
+    text_rows = session.execute(
+        select(DocumentPageText.page_number, DocumentPageText.text_content)
+        .join(Document, Document.id == DocumentPageText.document_id)
+        .where(Document.tender_id == tender_id)
+        .order_by(DocumentPageText.page_number.asc())
+    ).all()
+    for row in text_rows:
+        compact = normalize_spaces(row.text_content or "")
+        if not compact:
+            continue
+        for pattern in SUPPLIER_TEXT_TAX_PATTERNS:
+            match = pattern.search(compact)
+            if not match:
+                continue
+            tax_id = normalize_tax_id_value(match.group("value"))
+            if not tax_id or tax_id in seen_tax_ids:
+                continue
+            supplier = session.scalar(select(Supplier).where(Supplier.tax_id == tax_id))
+            if supplier is None:
+                continue
+            resolved.append(
+                {
+                    "tax_id": supplier.tax_id,
+                    "name": supplier.name,
+                    "normalized_name": supplier.normalized_name,
+                    "rupe_status": supplier.rupe_status,
+                    "dgi_cert_status": supplier.dgi_cert_status,
+                    "source_fact": "page_text",
+                    "source_snippet": compact[max(0, match.start() - 80) : min(len(compact), match.end() + 80)],
+                    "link_basis": "document_text_tax_id",
+                    "link_confidence": 0.86,
+                    "link_note": "RUT/RUC identificado directamente en texto del documento con etiqueta de supplier.",
+                }
+            )
+            seen_tax_ids.add(supplier.tax_id)
+            break
+        if resolved:
+            return resolved
+
+        for pattern in SUPPLIER_TEXT_NAME_PATTERNS:
+            match = pattern.search(compact)
+            if not match:
+                continue
+            supplier = _exact_supplier_match_by_name(session, match.group("value"), organization_name=organization_name)
+            if supplier is None or supplier.tax_id in seen_tax_ids:
+                continue
+            resolved.append(
+                {
+                    "tax_id": supplier.tax_id,
+                    "name": supplier.name,
+                    "normalized_name": supplier.normalized_name,
+                    "rupe_status": supplier.rupe_status,
+                    "dgi_cert_status": supplier.dgi_cert_status,
+                    "source_fact": "page_text",
+                    "source_snippet": compact[max(0, match.start() - 80) : min(len(compact), match.end() + 80)],
+                    "link_basis": "document_text_name_exact_rupe",
+                    "link_confidence": 0.68,
+                    "link_note": "Match exacto por nombre contra RUPE desde texto del documento; se muestra como vinculacion conservadora.",
+                }
+            )
+            seen_tax_ids.add(supplier.tax_id)
+            return resolved
+
+    return resolved
 
 
 class SupplierQueryService:
@@ -130,6 +364,7 @@ class SupplierQueryService:
                 dgi_status_note=self._dgi_status_note(supplier.dgi_cert_status),
                 tender_count=stats.get("tender_count", 0),
                 award_count=stats.get("award_count", 0),
+                historical_amount_uyu=stats.get("historical_amount_uyu"),
                 last_activity_at=supplier.last_activity_at or stats.get("last_activity_at"),
                 frequent_organizations=[
                     SupplierFrequentItem(value=value, count=count) for value, count in stats.get("frequent_organizations", [])[:5]
@@ -140,43 +375,13 @@ class SupplierQueryService:
                 evidence=evidence,
             )
 
-    def list_supplier_awards(self, tax_id: str) -> list[SupplierAwardItem]:
+    def list_supplier_awards(self, tax_id: str, limit: int = 100, offset: int = 0) -> list[SupplierAwardItem]:
         normalized_tax_id = "".join(ch for ch in tax_id if ch.isdigit())
         with self._session_manager.session() as session:
-            rows = session.execute(
-                select(
-                    Tender.id,
-                    Tender.external_id,
-                    Tender.title,
-                    Tender.published_at,
-                    Tender.closing_at,
-                    ExtractedFact.fact_name,
-                )
-                .join(Document, Document.tender_id == Tender.id)
-                .join(ExtractedFact, ExtractedFact.document_id == Document.id)
-                .where(ExtractedFact.fact_name.in_(SUPPLIER_TAX_FACTS), ExtractedFact.fact_value == normalized_tax_id)
-                .order_by(desc(Tender.published_at), desc(Tender.created_at))
-            ).all()
-            enrichment = collect_tender_enrichment_map(session, [row.id for row in rows])
-            items = []
-            for row in rows:
-                current = enrichment.get(row.id, {})
-                items.append(
-                    SupplierAwardItem(
-                        tender_id=str(row.id),
-                        tender_external_id=row.external_id,
-                        tender_title=row.title,
-                        relation_type="award" if row.fact_name.startswith("award_") else "supplier",
-                        organization_name=current.get("organization_name"),
-                        published_at=row.published_at,
-                        closing_at=row.closing_at,
-                        amount_reference=current.get("amount_reference"),
-                        amount_currency=current.get("amount_currency"),
-                        amount_uyu=current.get("amount_uyu"),
-                        amount_uyu_rate_date=current.get("amount_uyu_rate_date"),
-                    )
-                )
-            return items
+            items = self._history_award_items(session, normalized_tax_id)
+            items.extend(self._fact_award_items(session, normalized_tax_id))
+            items.sort(key=lambda item: item.published_at or datetime.min.replace(tzinfo=UTC), reverse=True)
+            return items[offset : offset + limit]
 
     def _supplier_evidence(self, session, supplier: Supplier) -> list[SupplierEvidenceItem]:
         evidence: list[SupplierEvidenceItem] = []
@@ -265,6 +470,25 @@ class SupplierQueryService:
             current_date = (row.closing_at or row.published_at)
             if current_date and (last_activity.get(row.fact_value) is None or current_date > last_activity[row.fact_value]):
                 last_activity[row.fact_value] = current_date
+        history_rows = session.execute(
+            select(
+                SupplierAwardHistory.id,
+                SupplierAwardHistory.supplier_tax_id,
+                SupplierAwardHistory.buyer_name,
+                SupplierAwardHistory.award_date,
+                SupplierAwardHistory.amount_uyu,
+            )
+            .where(SupplierAwardHistory.supplier_tax_id.in_(tax_ids))
+        ).all()
+        historical_amount_uyu: dict[str, float] = defaultdict(float)
+        for row in history_rows:
+            award_ids_seen[row.supplier_tax_id].add(row.id)
+            if row.buyer_name:
+                org_counter[row.supplier_tax_id][row.buyer_name] += 1
+            if row.award_date and (last_activity.get(row.supplier_tax_id) is None or row.award_date > last_activity[row.supplier_tax_id]):
+                last_activity[row.supplier_tax_id] = row.award_date
+            if row.amount_uyu is not None:
+                historical_amount_uyu[row.supplier_tax_id] += row.amount_uyu
         for tax_id in tax_ids:
             stats[tax_id] = {
                 "tender_count": len(tender_ids_seen[tax_id]),
@@ -272,11 +496,79 @@ class SupplierQueryService:
                 "frequent_organizations": org_counter[tax_id].most_common(5),
                 "frequent_categories": category_counter[tax_id].most_common(5),
                 "last_activity_at": last_activity.get(tax_id),
+                "historical_amount_uyu": round(historical_amount_uyu[tax_id], 2) if historical_amount_uyu[tax_id] else None,
             }
         return stats
 
+    def _history_award_items(self, session, tax_id: str) -> list[SupplierAwardItem]:
+        rows = session.scalars(
+            select(SupplierAwardHistory)
+            .where(SupplierAwardHistory.supplier_tax_id == tax_id)
+            .order_by(SupplierAwardHistory.award_date.desc().nullslast(), SupplierAwardHistory.created_at.desc())
+        ).all()
+        return [
+            SupplierAwardItem(
+                tender_id=row.ocid,
+                tender_external_id=row.ocid,
+                tender_title=row.award_title or row.ocid,
+                relation_type="award_history",
+                source_type="arce_ocds_historico",
+                organization_name=row.buyer_name,
+                published_at=row.award_date,
+                closing_at=None,
+                award_status=row.award_status,
+                amount_reference=row.amount,
+                amount_currency=row.amount_currency,
+                amount_uyu=row.amount_uyu,
+                amount_uyu_rate_date=row.amount_uyu_rate_date,
+                amount_calc_mode=row.amount_calc_mode,
+                source_url=row.source_url,
+                award_document_url=row.award_document_url,
+            )
+            for row in rows
+        ]
 
-def collect_tender_enrichment_map(session, tender_ids: list[uuid.UUID]) -> dict[uuid.UUID, dict]:
+    def _fact_award_items(self, session, tax_id: str) -> list[SupplierAwardItem]:
+        rows = session.execute(
+            select(
+                Tender.id,
+                Tender.external_id,
+                Tender.title,
+                Tender.published_at,
+                Tender.closing_at,
+                ExtractedFact.fact_name,
+            )
+            .join(Document, Document.tender_id == Tender.id)
+            .join(ExtractedFact, ExtractedFact.document_id == Document.id)
+            .where(ExtractedFact.fact_name.in_(SUPPLIER_TAX_FACTS), ExtractedFact.fact_value == tax_id)
+            .order_by(desc(Tender.published_at), desc(Tender.created_at))
+        ).all()
+        enrichment = collect_tender_enrichment_map(session, [row.id for row in rows])
+        items = []
+        for row in rows:
+            current = enrichment.get(row.id, {})
+            items.append(
+                SupplierAwardItem(
+                    tender_id=str(row.id),
+                    tender_external_id=row.external_id,
+                    tender_title=row.title,
+                    relation_type="award" if row.fact_name.startswith("award_") else "supplier",
+                    source_type="document_facts",
+                    organization_name=current.get("organization_name"),
+                    published_at=row.published_at,
+                    closing_at=row.closing_at,
+                    amount_reference=current.get("amount_reference"),
+                    amount_currency=current.get("amount_currency"),
+                    amount_uyu=current.get("amount_uyu"),
+                    amount_uyu_rate_date=current.get("amount_uyu_rate_date"),
+                    source_url=None,
+                    award_document_url=None,
+                )
+            )
+        return items
+
+
+def collect_tender_enrichment_map(session, tender_ids: list[uuid.UUID], allow_text_resolution: bool = False) -> dict[uuid.UUID, dict]:
     if not tender_ids:
         return {}
     rows = session.execute(
@@ -289,6 +581,8 @@ def collect_tender_enrichment_map(session, tender_ids: list[uuid.UUID]) -> dict[
             ExtractedFact.fact_value_text,
             ExtractedFact.fact_value_num,
             ExtractedFact.unit,
+            ExtractedFact.source_snippet,
+            ExtractedFact.confidence,
         )
         .join(Document, Document.tender_id == Tender.id)
         .join(ExtractedFact, ExtractedFact.document_id == Document.id)
@@ -298,15 +592,12 @@ def collect_tender_enrichment_map(session, tender_ids: list[uuid.UUID]) -> dict[
         )
         .order_by(Tender.id.asc(), ExtractedFact.created_at.asc())
     ).all()
-    suppliers_by_tax_id = {
-        item.tax_id: item
-        for item in session.scalars(select(Supplier).where(Supplier.tax_id.in_([row.fact_value for row in rows if row.fact_name in SUPPLIER_TAX_FACTS]))).all()
-    } if rows else {}
     items: dict[uuid.UUID, dict] = {}
     grouped: dict[uuid.UUID, list] = defaultdict(list)
     for row in rows:
         grouped[row.id].append(row)
-    for tender_id, current_rows in grouped.items():
+    for tender_id in tender_ids:
+        current_rows = grouped.get(tender_id, [])
         amount_reference, amount_currency = amount_fact_for_rows(current_rows)
         reference_date = None
         for row in current_rows:
@@ -314,20 +605,14 @@ def collect_tender_enrichment_map(session, tender_ids: list[uuid.UUID]) -> dict[
                 reference_date = (row.published_at or row.closing_at).date()
                 break
         amount_uyu, amount_rate_date, conversion_status, conversion_note = convert_amount(session, amount_reference, amount_currency, reference_date)
-        suppliers = []
-        for tax_id, fact_name_name, source_fact in supplier_pairs_for_rows(current_rows):
-            supplier = suppliers_by_tax_id.get(tax_id)
-            suppliers.append(
-                {
-                    "tax_id": tax_id,
-                    "name": supplier.name if supplier else fact_name_name,
-                    "normalized_name": supplier.normalized_name if supplier else normalize_name(fact_name_name),
-                    "rupe_status": supplier.rupe_status if supplier else None,
-                    "dgi_cert_status": supplier.dgi_cert_status if supplier else None,
-                    "source_fact": source_fact,
-                }
-            )
         organization_name = organization_name_for_rows(current_rows)
+        suppliers = _resolve_tender_suppliers(
+            session,
+            tender_id=tender_id,
+            current_rows=current_rows,
+            organization_name=organization_name,
+            allow_text_resolution=allow_text_resolution,
+        )
         tcr_signals = match_tcr_signals(session, organization_name)
         items[tender_id] = {
             "organization_name": organization_name,
@@ -340,6 +625,14 @@ def collect_tender_enrichment_map(session, tender_ids: list[uuid.UUID]) -> dict[
             "amount_conversion_note": conversion_note,
             "tcr_signals": tcr_signals,
         }
+    tax_ids = sorted({supplier["tax_id"] for payload in items.values() for supplier in payload["suppliers"] if supplier.get("tax_id")})
+    history_stats = _history_stats_by_tax_id(session, tax_ids)
+    for payload in items.values():
+        for supplier in payload["suppliers"]:
+            history = history_stats.get(supplier["tax_id"], {})
+            supplier["historical_award_count"] = history.get("historical_award_count", 0)
+            supplier["historical_amount_uyu"] = history.get("historical_amount_uyu")
+            supplier["historical_last_activity_at"] = history.get("historical_last_activity_at")
     return items
 
 
@@ -394,7 +687,7 @@ def match_tcr_signals(session, organization_name: str | None, limit: int = 5) ->
 def get_tender_enrichment(session_manager, tender_id_or_external_id: str) -> TenderEnrichmentResponse:
     with session_manager.session() as session:
         tender = _get_tender(session, tender_id_or_external_id)
-        payload = collect_tender_enrichment_map(session, [tender.id]).get(
+        payload = collect_tender_enrichment_map(session, [tender.id], allow_text_resolution=True).get(
             tender.id,
             {
                 "organization_name": None,

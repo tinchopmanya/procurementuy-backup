@@ -26,7 +26,7 @@ Milestone 5E: completado
 Milestone 6: completado (lite)
 Milestone 6.1: completado
 Milestone 6.2: completado
-Milestone 7: operativo endurecido (M7.1)
+Milestone 7: operativo endurecido con awards history soberana inicial y supplier link conservador en tender detail (M7.3)
 
 ## Milestone 1
 
@@ -458,19 +458,39 @@ Implementado y util:
 - Supplier view:
   - lista y detalle de supplier ya disponibles por API y UI
   - muestra identidad base, RUPE, DGI, actividad asociada y evidencia disponible
+- Awards history soberana:
+  - `supplier_award_history` persiste adjudicaciones desde el dataset oficial CKAN `arce-datos-historicos-de-compras`
+  - `sync_arce_awards_history` ya corre sobre Docker vivo y procesa ZIPs OCDS historicos de ARCE
+  - `GET /api/v1/suppliers/{tax_id}/awards` ahora usa historia soberana como fuente primaria y devuelve por defecto los 100 awards mas recientes
+  - `GET /api/v1/suppliers/{tax_id}` ya refleja `award_count`, `historical_amount_uyu`, `frequent_organizations` y `last_activity_at` con datos historicos reales cuando existen
+  - `GET /api/v1/tenders/{id}/enrichment` expone stats historicas del supplier cuando el tender actual tiene `supplier_tax_id` extraido
+- Supplier link en tenders vigentes:
+  - `GET /api/v1/tenders/{id}/enrichment` ahora intenta resolver supplier con base explicable y conservadora
+  - el payload de cada supplier agrega `link_basis`, `link_confidence`, `link_note` y `source_snippet`
+  - prioridades: `fact_tax_id` -> `fact_name_exact_rupe` -> `document_text_tax_id` -> `document_text_name_exact_rupe`
+  - se evita linkear nombres genericos y casos que parecen ser del comprador/organismo
 
 Validacion viva razonable cerrada:
 
 - `docker compose up -d --build api worker`
 - `docker compose exec -T api alembic upgrade head`
-- `docker compose exec -T api alembic current -> 20260412_0013`
+- `docker compose exec -T api alembic current -> 20260412_0014`
 - `docker compose exec -T api python -m worker.jobs.sync_rupe_snapshot` real sobre fuente oficial con resultado `seen=115305`, `written=115294`
 - `docker compose exec -T api python -m worker.jobs.sync_bcu_fx_rates` real sobre fuente oficial con cotizaciones persistidas para `USD` y `EUR` del `2026-04-10`
 - `docker compose exec -T api python -m worker.jobs.sync_tcr_resolutions --query Ministerio --limit-per-query 1` real con resolucion `39546` persistida y PDF oficial
+- `docker compose exec -T api python -m worker.jobs.sync_arce_awards_history --year 2025` real con `seen=140144`, `written=140144`
 - `docker compose exec -T api python -m worker.jobs.sync_dgi_certificate_status --tax-id 216684990015 --force` real contra el endpoint oficial con fault SOAP persistido como `official_service_fault`
 - `GET /api/v1/suppliers?limit=3` devolviendo suppliers RUPE reales sin actividad
-- `GET /api/v1/suppliers/216684990015` devolviendo datos RUPE reales y evidencia DGI trazable
+- `GET /api/v1/suppliers/210231300018` devolviendo RUPE real, `award_count=1630`, `historical_amount_uyu=275624244.93` y organismos frecuentes
+- `GET /api/v1/suppliers/210231300018/awards?limit=5` devolviendo adjudicaciones soberanas reales desde ARCE/OCDS historico
 - `GET /api/v1/tenders?limit=3` respondiendo con enrichment compatible sin romper el pipeline vigente
+- `GET /api/v1/tenders/f70d731b-66fa-4df6-9464-197b35ee1416/enrichment` respondiendo sin romper el detalle aunque hoy no tenga supplier linkeado
+- validacion controlada M7.3:
+  - un tender con texto `Proveedor adjudicatario: ACME SA RUT 216684990015` resuelve supplier con `link_basis=document_text_tax_id`, `link_confidence=0.86` y `historical_award_count=1`
+  - un tender con texto de facturacion del comprador (`Razon Social: BANCO DE PREVISION SOCIAL`, `RUT: 213054160019`) no genera supplier link
+- validacion viva M7.3:
+  - sobre una muestra de 30 tenders recientes, el resolver conservador devolvio `resolved_count=0`
+  - conclusion honesta: el codigo ya esta listo, pero el dataset vivo actual casi no trae evidencia documental suficiente de supplier en llamados vigentes
 - tests en verde:
   - `tests/test_enrichment.py`
   - `tests/test_structured_facts.py`
@@ -493,8 +513,11 @@ Parcial / honesto:
 - TCR:
   - el parser/detail y matching ya son utiles pero siguen siendo una capa minima; no prometen precision perfecta
 - Awards history:
-  - la vista y API soportan un primer slice cuando existen facts de supplier/amount
-  - en la base viva actual falta una fuente soberana de adjudicaciones para volverlo una capa historica realmente util en produccion
+  - el primer slice soberano ya existe y es util en supplier detail, pero por ahora validamos 2025 en vivo y no una carga historica completa multi-ano
+  - tender enrichment depende todavia de que el pipeline actual extraiga `supplier_tax_id` del llamado/documento vigente; cuando ese fact falta, la API deja el supplier history vacio y lo muestra honestamente
+- Supplier link en tenders vigentes:
+  - el resolver conservador ya existe, pero en datos vivos sigue sin aparecer en la mayoria de los llamados porque los pliegos recientes suelen mencionar `proveedor/adjudicatario/RUT` en sentido generico o para datos del organismo comprador
+  - no se activo matching por nombre difuso; solo exacto y unico contra RUPE
 
 Riesgos o ajustes detectados y cerrados durante la recuperacion:
 
@@ -503,4 +526,4 @@ Riesgos o ajustes detectados y cerrados durante la recuperacion:
 
 ## Siguiente foco recomendado
 
-Conectar una fuente soberana de adjudicaciones/historial de awards para que `#/suppliers` y tender enrichment dejen de depender casi solo de facts documentales aislados y pasen a mostrar actividad historica realmente util en produccion.
+Mejorar la adquisicion de evidencia supplier en llamados vigentes antes que relajar el matching: anexos de oferta, aclaraciones y otros documentos donde aparezcan RUT/razon social reales del oferente o adjudicatario. El siguiente salto de valor es aumentar cobertura del link con evidencia mejor, no bajar el umbral de confianza.

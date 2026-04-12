@@ -26,6 +26,10 @@ class Settings(BaseSettings):
         alias="RUPE_DATASET_PACKAGE_ID",
     )
     rupe_sync_batch_size: int = Field(default=5000, alias="RUPE_SYNC_BATCH_SIZE")
+    arce_historic_dataset_package_id: str = Field(
+        default="arce-datos-historicos-de-compras",
+        alias="ARCE_HISTORIC_DATASET_PACKAGE_ID",
+    )
     bcu_fx_url: str = Field(
         default="https://www.bcu.gub.uy/Estadisticas-e-Indicadores/Paginas/Cotizaciones.aspx",
         alias="BCU_FX_URL",

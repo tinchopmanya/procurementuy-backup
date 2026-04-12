@@ -27,7 +27,7 @@ La base actual ya cubre un flujo operativo minimo:
 
 Fuera de alcance por ahora:
 
-- OCDS historico
+- nuevos verticales
 - OCR y LLM
 - embeddings
 - auth compleja o multiusuario pesado
@@ -399,13 +399,16 @@ Esta iteracion sube el valor real de `procurement_uy` sin abrir nuevos verticale
 
 Que se agrego:
 
-- tablas nuevas: `suppliers`, `dgi_certificate_checks`, `fx_rates`, `tcr_resolutions`
-- migracion `20260412_0013_procurement_enrichment_real.py`
+- tablas nuevas: `suppliers`, `dgi_certificate_checks`, `fx_rates`, `tcr_resolutions`, `supplier_award_history`
+- migraciones:
+  - `20260412_0013_procurement_enrichment_real.py`
+  - `20260412_0014_supplier_awards_history.py`
 - jobs:
   - `sync_rupe_snapshot`
   - `sync_dgi_certificate_status`
   - `sync_bcu_fx_rates`
   - `sync_tcr_resolutions`
+  - `sync_arce_awards_history`
 - endpoints:
   - `GET /api/v1/suppliers`
   - `GET /api/v1/suppliers/{tax_id}`
@@ -415,9 +418,11 @@ Que se agrego:
   - `POST /api/v1/admin/enrichment/dgi/sync`
   - `POST /api/v1/admin/enrichment/bcu/sync`
   - `POST /api/v1/admin/enrichment/tcr/sync`
+  - `POST /api/v1/admin/enrichment/awards-history/sync`
 - UI nueva dentro de `/app/`:
   - `#/suppliers`
   - detalle de tender con supplier context, monto normalizado y senales TCR
+  - supplier link explicable en tender detail cuando existe evidencia suficiente
 
 Que parte quedo real:
 
@@ -437,8 +442,9 @@ Que parte quedo real:
   - identidad base
   - estado RUPE
   - ultimo estado DGI consultado
-  - conteos de tenders/awards asociados cuando existen facts
-  - organismos/categorias frecuentes cuando existen
+  - awards history soberana desde ARCE/OCDS historico cuando fue sincronizada
+  - conteos de tenders/awards asociados
+  - organismos frecuentes, ultima actividad y monto historico UYU cuando existen
   - evidencia visible por fuente
 
 Que parte quedo parcial o transicional:
@@ -459,8 +465,21 @@ Que parte quedo parcial o transicional:
 - TCR:
   - la indexacion minima es real, pero el matching no pretende precision perfecta ni evidencia concluyente
 - Awards history:
-  - la vista y API soportan un primer slice cuando existen facts `supplier_tax_id` y `amount_reference`
-  - en la base viva actual casi no hay actividad historica poblada con esos facts, por lo que sigue faltando una fuente soberana de adjudicaciones para volverlo verdaderamente util en produccion
+  - `sync_arce_awards_history` consume el dataset soberano `arce-datos-historicos-de-compras` publicado en CKAN y persiste adjudicaciones en `supplier_award_history`
+  - `GET /api/v1/suppliers/{tax_id}/awards` usa esa historia soberana como fuente primaria y facts documentales como fallback
+  - el endpoint ahora devuelve por defecto los 100 awards mas recientes para no degradar API/UI en proveedores con miles de adjudicaciones
+  - tender enrichment ya expone `historical_award_count`, `historical_amount_uyu` y `historical_last_activity_at` cuando el tender actual tiene supplier vinculado por facts
+  - sigue siendo un slice parcial: hoy validamos 2025 en vivo; la completitud historica depende de sincronizar mas anos y de que el tender actual tenga `supplier_tax_id` extraido
+- Supplier link en tenders vigentes:
+  - `GET /api/v1/tenders/{id}/enrichment` ahora intenta resolver supplier de forma conservadora y trazable
+  - orden de resolucion:
+    - `fact_tax_id`: `supplier_tax_id` o `award_supplier_tax_id` ya extraido
+    - `fact_name_exact_rupe`: nombre exacto en facts contra un unico supplier RUPE
+    - `document_text_tax_id`: RUT/RUC identificado en texto del documento con etiqueta fuerte de supplier
+    - `document_text_name_exact_rupe`: nombre exacto desde texto del documento contra un unico supplier RUPE
+  - cada supplier en tender enrichment expone `link_basis`, `link_confidence`, `link_note` y `source_snippet`
+  - el resolver evita links obvios del comprador/organismo y nombres genericos
+  - si no hay evidencia suficiente, el tender detail sigue mostrando `suppliers=[]` y la UI lo presenta como `Sin supplier asociado con evidencia suficiente`
 
 Comandos principales:
 
@@ -470,6 +489,7 @@ sync_rupe_snapshot --limit 1000
 sync_dgi_certificate_status --tax-id 216684990015 --force
 sync_bcu_fx_rates
 sync_tcr_resolutions --query Ministerio --limit-per-query 5
+sync_arce_awards_history --year 2025
 ```
 
 Alternativa equivalente:
@@ -479,6 +499,7 @@ python -m worker.jobs.sync_rupe_snapshot --limit 1000
 python -m worker.jobs.sync_dgi_certificate_status --tax-id 216684990015 --force
 python -m worker.jobs.sync_bcu_fx_rates
 python -m worker.jobs.sync_tcr_resolutions --query Ministerio --limit-per-query 5
+python -m worker.jobs.sync_arce_awards_history --year 2025
 ```
 
 Validacion real cerrada en esta iteracion:
@@ -486,7 +507,7 @@ Validacion real cerrada en esta iteracion:
 - migracion real sobre PostgreSQL vivo:
   - `docker compose up -d --build api worker`
   - `docker compose exec -T api alembic upgrade head`
-  - `docker compose exec -T api alembic current` -> `20260412_0013`
+  - `docker compose exec -T api alembic current` -> `20260412_0014`
 - RUPE real:
   - `docker compose exec -T api python -m worker.jobs.sync_rupe_snapshot` completo sobre fuente viva
   - resultado observado: `seen=115305`, `written=115294`
@@ -498,17 +519,25 @@ Validacion real cerrada en esta iteracion:
 - TCR real:
   - `docker compose exec -T api python -m worker.jobs.sync_tcr_resolutions --query Ministerio --limit-per-query 1`
   - persistio la resolucion `39546` con PDF oficial
+- Awards history soberana:
+  - `docker compose exec -T api python -m worker.jobs.sync_arce_awards_history --year 2025`
+  - persistio `seen=140144`, `written=140144` sobre el ZIP oficial `ocds-2025.zip`
 - DGI real:
   - `docker compose exec -T api python -m worker.jobs.sync_dgi_certificate_status --tax-id 216684990015 --force`
   - dejo un check real contra el endpoint oficial con fault SOAP persistido como `official_service_fault`
 - Supplier API real:
   - `GET /api/v1/suppliers?limit=3` devolvio suppliers RUPE reales sin actividad y sin romper el listado
-  - `GET /api/v1/suppliers/216684990015` devolvio datos RUPE reales y evidencia DGI trazable
+  - `GET /api/v1/suppliers/210231300018` devolvio RUPE real, `award_count=1630`, `historical_amount_uyu=275624244.93` y organismos frecuentes
+  - `GET /api/v1/suppliers/210231300018/awards?limit=5` devolvio adjudicaciones soberanas reales desde ARCE/OCDS historico
 - Tender API real:
   - `GET /api/v1/tenders?limit=3` siguio respondiendo con enrichment compatible y sin romper el pipeline actual
+  - `GET /api/v1/tenders/{id}/enrichment` sigue mostrando supplier history cuando el tender actual tiene `supplier_tax_id`; en los llamados vigentes hoy ese link sigue siendo parcial
+  - tras M7.3 el endpoint ya soporta resolucion conservadora por facts o texto, pero en una muestra viva de 30 tenders recientes `resolved_count=0`: no se detecto aun evidencia suficiente para linkear suppliers reales sin forzar heuristica
 - tests nuevos:
   - `tests/test_enrichment.py` cubre syncs controlados y endpoints de supplier/tender enrichment
   - se agregaron regresiones para fallback BCU degradado, chunking RUPE y deduplicacion intra-batch
+  - M7.2 agrega regresion para awards history soberana y capado defensivo del endpoint de awards
+  - M7.3 agrega regresiones para resolucion de supplier por texto de documento y para evitar linkear el RUT del comprador como si fuera supplier
 
 Hardening adicional vigente al 2026-04-09:
 

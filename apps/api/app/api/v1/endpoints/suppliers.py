@@ -45,9 +45,11 @@ def get_supplier(
 @router.get("/suppliers/{tax_id}/awards", response_model=SupplierAwardsResponse)
 def list_supplier_awards(
     tax_id: str,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0, le=10000),
     service: SupplierQueryService = Depends(get_supplier_query_service),
 ) -> SupplierAwardsResponse:
-    return SupplierAwardsResponse(items=service.list_supplier_awards(tax_id))
+    return SupplierAwardsResponse(items=service.list_supplier_awards(tax_id, limit=limit, offset=offset))
 
 
 @router.post("/admin/enrichment/rupe/sync", response_model=EnrichmentSyncResponse)
@@ -84,3 +86,13 @@ def sync_tcr(
 ) -> EnrichmentSyncResponse:
     queries = [query] if query else None
     return _sync_response(service.sync_tcr_resolutions(queries=queries, limit_per_query=limit_per_query))
+
+
+@router.post("/admin/enrichment/awards-history/sync", response_model=EnrichmentSyncResponse)
+def sync_awards_history(
+    year: int | None = Query(default=None, ge=2002, le=2100),
+    limit_files: int | None = Query(default=None, ge=1, le=24),
+    service: ProcurementEnrichmentSyncService = Depends(get_procurement_enrichment_sync_service),
+) -> EnrichmentSyncResponse:
+    years = [year] if year is not None else None
+    return _sync_response(service.sync_arce_awards_history(years=years, limit_files=limit_files))

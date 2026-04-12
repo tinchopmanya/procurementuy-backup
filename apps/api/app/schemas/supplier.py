@@ -33,13 +33,18 @@ class SupplierAwardItem(BaseModel):
     tender_external_id: str
     tender_title: str
     relation_type: str
+    source_type: str | None = None
     organization_name: str | None = None
     published_at: datetime | None = None
     closing_at: datetime | None = None
+    award_status: str | None = None
     amount_reference: float | None = None
     amount_currency: str | None = None
     amount_uyu: float | None = None
     amount_uyu_rate_date: date | None = None
+    amount_calc_mode: str | None = None
+    source_url: str | None = None
+    award_document_url: str | None = None
 
 
 class SupplierFrequentItem(BaseModel):
@@ -66,6 +71,7 @@ class SupplierDetailResponse(BaseModel):
     dgi_status_note: str | None = None
     tender_count: int = 0
     award_count: int = 0
+    historical_amount_uyu: float | None = None
     last_activity_at: datetime | None = None
     frequent_organizations: list[SupplierFrequentItem]
     frequent_categories: list[SupplierFrequentItem]

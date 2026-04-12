@@ -113,3 +113,51 @@ class TcrResolution(Base):
     )
     metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class SupplierAwardHistory(Base):
+    __tablename__ = "supplier_award_history"
+    __table_args__ = (
+        UniqueConstraint("ocid", "award_id", "supplier_tax_id", name="uq_supplier_award_history_ocid_award_supplier"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    supplier_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("suppliers.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    supplier_tax_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    supplier_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    supplier_normalized_name: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    buyer_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    buyer_normalized_name: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    ocid: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    release_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    award_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    award_title: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    award_status: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    award_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    amount: Mapped[float | None] = mapped_column(Float, nullable=True)
+    amount_currency: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    amount_uyu: Mapped[float | None] = mapped_column(Float, nullable=True)
+    amount_uyu_rate_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    amount_calc_mode: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_system_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("source_systems.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    source_snapshot_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("source_snapshots.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    source_file_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    source_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    award_document_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

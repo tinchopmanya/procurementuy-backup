@@ -6,6 +6,7 @@ import io
 import json
 import re
 import ssl
+import zipfile
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from html import unescape
@@ -19,7 +20,7 @@ import certifi
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 
-from procurement_db.models import DgiCertificateCheck, FxRate, SourceSnapshot, SourceSystem, Supplier, TcrResolution
+from procurement_db.models import DgiCertificateCheck, FxRate, SourceSnapshot, SourceSystem, Supplier, SupplierAwardHistory, TcrResolution
 from procurement_utils.settings import get_settings
 
 
@@ -39,6 +40,9 @@ TCR_DETAIL_URL = "https://www.tcr.gub.uy/resoluciones_busqueda.php?id={resolutio
 TCR_BASE_URL = "https://www.tcr.gub.uy/"
 
 DGI_WSDL_URL = "https://serviciosdp.dgi.gub.uy:6491/RUTWSPGetEntidad/servlet/arutpersonagetentidad"
+ARCE_HISTORIC_SOURCE_CODE = "arce_ocds_historico"
+ARCE_HISTORIC_SOURCE_NAME = "ARCE OCDS historico"
+ARCE_HISTORIC_CKAN_URL = "https://catalogodatos.gub.uy/api/3/action/package_show?id={package_id}"
 
 
 @dataclass(slots=True)
@@ -177,6 +181,91 @@ class ProcurementEnrichmentSyncService:
             records_seen=records_seen,
             records_written=records_written,
             metadata={"snapshot_sha256": snapshot_hash, "resource_url": resource_url},
+        )
+
+    def sync_arce_awards_history(self, years: Iterable[int] | None = None, limit_files: int | None = None) -> SyncResult:
+        package_id = self._settings.arce_historic_dataset_package_id
+        package_url = ARCE_HISTORIC_CKAN_URL.format(package_id=package_id)
+        package_payload = self._fetch_text(package_url, accept="application/json")
+        package_json = json.loads(package_payload)
+        resources = package_json.get("result", {}).get("resources", [])
+        selected_resources = self._pick_arce_historic_resources(resources, years)
+        if not selected_resources:
+            raise LookupError("ARCE historic OCDS resources not found")
+        if limit_files is not None:
+            selected_resources = selected_resources[:limit_files]
+
+        records_seen = 0
+        records_written = 0
+        processed_years: list[int] = []
+        with self._session_manager.session() as session:
+            source_system = self._ensure_source_system(session, ARCE_HISTORIC_SOURCE_CODE, ARCE_HISTORIC_SOURCE_NAME, package_url)
+            for resource in selected_resources:
+                resource_url = resource["url"]
+                body = self._fetch_bytes(resource_url)
+                fetched_at = datetime.now(UTC)
+                snapshot_hash = hashlib.sha256(body).hexdigest()
+                snapshot = self._get_or_create_snapshot(
+                    session,
+                    source_system_id=source_system.id,
+                    fetched_at=fetched_at,
+                    content_sha256=snapshot_hash,
+                    payload_text=f"ZIP::{resource.get('name')}",
+                    payload_bytes=len(body),
+                    metadata_json={
+                        "package_id": package_id,
+                        "package_url": package_url,
+                        "resource_id": resource.get("id"),
+                        "resource_name": resource.get("name"),
+                        "resource_url": resource_url,
+                        "resource_last_modified": resource.get("last_modified"),
+                        "resource_format": resource.get("format"),
+                    },
+                )
+                zip_buffer = io.BytesIO(body)
+                with zipfile.ZipFile(zip_buffer) as archive:
+                    file_names = [name for name in archive.namelist() if name.endswith(".json") and "/a-" in name]
+                    batch: list[dict] = []
+                    for file_name in file_names:
+                        with archive.open(file_name) as handle:
+                            package = json.load(handle)
+                        for release in package.get("releases", []):
+                            normalized_rows = self._normalize_award_release(
+                                release,
+                                session=session,
+                                source_system_id=source_system.id,
+                                source_snapshot_id=snapshot.id,
+                                source_file_name=file_name,
+                                source_url=resource_url,
+                            )
+                            if not normalized_rows:
+                                continue
+                            records_seen += len(normalized_rows)
+                            batch.extend(normalized_rows)
+                            if len(batch) >= 2000:
+                                records_written += self._upsert_award_history_batch(session, batch)
+                                self._upsert_suppliers_from_awards(session, batch)
+                                batch = []
+                    if batch:
+                        records_written += self._upsert_award_history_batch(session, batch)
+                        self._upsert_suppliers_from_awards(session, batch)
+                snapshot.metadata_json = {
+                    **snapshot.metadata_json,
+                    "records_seen": records_seen,
+                    "records_written": records_written,
+                    "sync_completed_at": datetime.now(UTC).isoformat(),
+                }
+                processed_year = self._resource_year(resource)
+                if processed_year is not None:
+                    processed_years.append(processed_year)
+            session.commit()
+
+        return SyncResult(
+            source_code=ARCE_HISTORIC_SOURCE_CODE,
+            status="ok",
+            records_seen=records_seen,
+            records_written=records_written,
+            metadata={"years": sorted(set(processed_years)), "package_id": package_id},
         )
 
     def sync_bcu_fx_rates(self) -> SyncResult:
@@ -445,6 +534,18 @@ class ProcurementEnrichmentSyncService:
         csv_resources.sort(key=lambda item: item.get("last_modified") or item.get("created") or "", reverse=True)
         return csv_resources[0]
 
+    def _pick_arce_historic_resources(self, resources: list[dict], years: Iterable[int] | None) -> list[dict]:
+        selected_years = {int(year) for year in years} if years else None
+        candidates = [item for item in resources if item.get("url") and "ocds-" in str(item.get("url"))]
+        if selected_years is not None:
+            candidates = [item for item in candidates if self._resource_year(item) in selected_years]
+        candidates.sort(key=lambda item: self._resource_year(item) or 0, reverse=True)
+        return candidates
+
+    def _resource_year(self, resource: dict) -> int | None:
+        match = re.search(r"(20\d{2})", str(resource.get("name") or resource.get("url") or ""))
+        return int(match.group(1)) if match else None
+
     def _default_tcr_queries(self) -> list[str]:
         with self._session_manager.session() as session:
             organization_names = [
@@ -584,6 +685,213 @@ class ProcurementEnrichmentSyncService:
                 "resource_name": resource_name,
             },
         }
+
+    def _normalize_award_release(
+        self,
+        release: dict,
+        *,
+        session,
+        source_system_id,
+        source_snapshot_id,
+        source_file_name: str,
+        source_url: str,
+    ) -> list[dict]:
+        buyer_name = normalize_spaces((release.get("buyer") or {}).get("name"))
+        award_rows: list[dict] = []
+        for award in release.get("awards") or []:
+            suppliers = award.get("suppliers") or []
+            amount, amount_currency, amount_calc_mode = self._award_amount_from_payload(award)
+            award_date = self._parse_datetime(award.get("date") or release.get("date"))
+            amount_uyu, amount_uyu_rate_date = self._convert_award_amount_to_uyu(
+                session,
+                amount,
+                amount_currency,
+                award_date.date() if award_date else None,
+            )
+            award_document_url = None
+            for document in award.get("documents") or []:
+                if document.get("url"):
+                    award_document_url = document["url"]
+                    break
+            for supplier in suppliers:
+                tax_id = digits_only(supplier.get("id") or supplier.get("name"))
+                if not tax_id:
+                    continue
+                supplier_name = normalize_spaces(supplier.get("name"))
+                award_rows.append(
+                    {
+                        "supplier_tax_id": tax_id,
+                        "supplier_name": supplier_name or None,
+                        "supplier_normalized_name": normalize_name(supplier_name),
+                        "buyer_name": buyer_name or None,
+                        "buyer_normalized_name": normalize_name(buyer_name),
+                        "ocid": release.get("ocid") or release.get("id"),
+                        "release_id": release.get("id"),
+                        "award_id": str(award.get("id") or supplier.get("id") or tax_id),
+                        "award_title": normalize_spaces(award.get("title")) or None,
+                        "award_status": normalize_spaces(award.get("status")) or None,
+                        "award_date": award_date,
+                        "amount": amount,
+                        "amount_currency": amount_currency,
+                        "amount_uyu": amount_uyu,
+                        "amount_uyu_rate_date": amount_uyu_rate_date,
+                        "amount_calc_mode": amount_calc_mode,
+                        "source_system_id": source_system_id,
+                        "source_snapshot_id": source_snapshot_id,
+                        "source_file_name": source_file_name,
+                        "source_url": source_url,
+                        "award_document_url": award_document_url,
+                        "metadata_json": {
+                            "tag": release.get("tag"),
+                            "initiation_type": release.get("initiationType"),
+                            "buyer_id": (release.get("buyer") or {}).get("id"),
+                        },
+                    }
+                )
+        return award_rows
+
+    def _award_amount_from_payload(self, award: dict) -> tuple[float | None, str | None, str | None]:
+        value = award.get("value") or {}
+        if value.get("amount") is not None:
+            return float(value["amount"]), normalize_spaces(value.get("currency")) or None, "award_value"
+        total = 0.0
+        currency = None
+        found = False
+        for item in award.get("items") or []:
+            unit_value = ((item.get("unit") or {}).get("value") or {})
+            amount = unit_value.get("amount")
+            item_currency = normalize_spaces(unit_value.get("currency")) or None
+            quantity = item.get("quantity")
+            if amount is None or quantity is None:
+                continue
+            if currency and item_currency and item_currency != currency:
+                return None, None, "mixed_item_currencies"
+            currency = item_currency or currency
+            total += float(amount) * float(quantity)
+            found = True
+        if not found:
+            return None, None, None
+        return round(total, 2), currency, "items_sum"
+
+    def _convert_award_amount_to_uyu(self, session, amount: float | None, currency: str | None, reference_date: date | None) -> tuple[float | None, date | None]:
+        if amount is None or not currency:
+            return None, None
+        currency_code = currency.upper()
+        if currency_code == "UYU":
+            return amount, reference_date
+        if currency_code in {"UI", "UR"} or reference_date is None:
+            return None, None
+        rate = session.scalar(
+            select(FxRate)
+            .where(FxRate.rate_date == reference_date, FxRate.currency_code == currency_code, FxRate.rate_kind == "closing")
+            .limit(1)
+        )
+        if rate is None:
+            return None, None
+        return round(amount * rate.rate_to_uyu, 2), rate.rate_date
+
+    def _parse_datetime(self, value: str | None) -> datetime | None:
+        cleaned = normalize_spaces(value)
+        if not cleaned:
+            return None
+        if cleaned.endswith("Z"):
+            cleaned = cleaned.replace("Z", "+00:00")
+        try:
+            parsed = datetime.fromisoformat(cleaned)
+        except ValueError:
+            return None
+        if parsed.tzinfo is None:
+            return parsed.replace(tzinfo=UTC)
+        return parsed
+
+    def _upsert_award_history_batch(self, session, rows: list[dict]) -> int:
+        if not rows:
+            return 0
+        deduped_rows = list({(row["ocid"], row["award_id"], row["supplier_tax_id"]): row for row in rows}.values())
+        if session.bind.dialect.name == "postgresql":
+            sample_columns = max(1, len(deduped_rows[0]))
+            max_rows_per_statement = max(1, 60000 // sample_columns)
+            for start in range(0, len(deduped_rows), max_rows_per_statement):
+                chunk = deduped_rows[start : start + max_rows_per_statement]
+                statement = postgresql_insert(SupplierAwardHistory).values(chunk)
+                update_columns = {
+                    "supplier_name": statement.excluded.supplier_name,
+                    "supplier_normalized_name": statement.excluded.supplier_normalized_name,
+                    "buyer_name": statement.excluded.buyer_name,
+                    "buyer_normalized_name": statement.excluded.buyer_normalized_name,
+                    "release_id": statement.excluded.release_id,
+                    "award_title": statement.excluded.award_title,
+                    "award_status": statement.excluded.award_status,
+                    "award_date": statement.excluded.award_date,
+                    "amount": statement.excluded.amount,
+                    "amount_currency": statement.excluded.amount_currency,
+                    "amount_uyu": statement.excluded.amount_uyu,
+                    "amount_uyu_rate_date": statement.excluded.amount_uyu_rate_date,
+                    "amount_calc_mode": statement.excluded.amount_calc_mode,
+                    "source_system_id": statement.excluded.source_system_id,
+                    "source_snapshot_id": statement.excluded.source_snapshot_id,
+                    "source_file_name": statement.excluded.source_file_name,
+                    "source_url": statement.excluded.source_url,
+                    "award_document_url": statement.excluded.award_document_url,
+                    "metadata_json": statement.excluded.metadata_json,
+                }
+                session.execute(
+                    statement.on_conflict_do_update(
+                        index_elements=[
+                            SupplierAwardHistory.ocid,
+                            SupplierAwardHistory.award_id,
+                            SupplierAwardHistory.supplier_tax_id,
+                        ],
+                        set_=update_columns,
+                    )
+                )
+            session.flush()
+            return len(deduped_rows)
+
+        existing = {
+            (item.ocid, item.award_id, item.supplier_tax_id): item
+            for item in session.scalars(select(SupplierAwardHistory)).all()
+        }
+        for row in deduped_rows:
+            current = existing.get((row["ocid"], row["award_id"], row["supplier_tax_id"]))
+            if current is None:
+                session.add(SupplierAwardHistory(**row))
+                continue
+            for field, value in row.items():
+                setattr(current, field, value)
+        session.flush()
+        return len(deduped_rows)
+
+    def _upsert_suppliers_from_awards(self, session, rows: list[dict]) -> None:
+        supplier_rows = []
+        for row in rows:
+            supplier_rows.append(
+                {
+                    "tax_id": row["supplier_tax_id"],
+                    "identity_source": "arce_awards_history",
+                    "name": row["supplier_name"],
+                    "normalized_name": row["supplier_normalized_name"],
+                    "last_activity_at": row["award_date"],
+                }
+            )
+        if not supplier_rows:
+            return
+        deduped = list({row["tax_id"]: row for row in supplier_rows}.values())
+        existing = {
+            item.tax_id: item
+            for item in session.scalars(select(Supplier).where(Supplier.tax_id.in_([row["tax_id"] for row in deduped]))).all()
+        }
+        for row in deduped:
+            supplier = existing.get(row["tax_id"])
+            if supplier is None:
+                session.add(Supplier(**row))
+                continue
+            supplier.name = supplier.name or row["name"]
+            supplier.normalized_name = supplier.normalized_name or row["normalized_name"]
+            supplier.identity_source = supplier.identity_source or row["identity_source"]
+            if row["last_activity_at"] and (supplier.last_activity_at is None or row["last_activity_at"] > supplier.last_activity_at):
+                supplier.last_activity_at = row["last_activity_at"]
+        session.flush()
 
     def _upsert_rupe_batch(self, session, rows: list[dict]) -> int:
         if not rows:

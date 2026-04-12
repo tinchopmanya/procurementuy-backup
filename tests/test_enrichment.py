@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import io
+import zipfile
 from datetime import UTC, date, datetime
 from contextlib import contextmanager
 from types import SimpleNamespace
@@ -19,7 +21,7 @@ from app.services.enrichment_sync import ProcurementEnrichmentSyncService
 from app.services.supplier import SupplierQueryService
 from app.services.tender import TenderQueryService
 from procurement_db.base import Base
-from procurement_db.models import Document, ExtractedFact, ExtractionRun, FxRate, Supplier, TcrResolution, Tender
+from procurement_db.models import Document, DocumentPageText, ExtractedFact, ExtractionRun, FxRate, Supplier, SupplierAwardHistory, TcrResolution, Tender
 
 
 RUPE_PACKAGE = {
@@ -73,6 +75,57 @@ TCR_DETAIL_HTML = """
 </body></html>
 """
 
+ARCE_HISTORIC_PACKAGE = {
+    "success": True,
+    "result": {
+        "resources": [
+            {
+                "id": "historic-2025",
+                "name": "Compras 2025",
+                "format": "json",
+                "last_modified": "2026-01-19T00:00:00.000000",
+                "url": "https://catalogodatos.gub.uy/ocds-2025.zip",
+            }
+        ]
+    },
+}
+
+
+def build_awards_zip_bytes() -> bytes:
+    payload = {
+        "releases": [
+            {
+                "initiationType": "tender",
+                "tag": ["award"],
+                "date": "2025-01-15T12:00:00Z",
+                "ocid": "ocds-yfs5dr-i455643",
+                "id": "adjudicacion-i455643",
+                "buyer": {"id": "61-1", "name": "UTE"},
+                "awards": [
+                    {
+                        "id": "R/216684990015",
+                        "title": "Servicio adjudicado",
+                        "date": "2025-01-15T12:00:00Z",
+                        "status": "active",
+                        "documents": [{"url": "https://www.comprasestatales.gub.uy/Resoluciones/acta_i455643.pdf"}],
+                        "items": [
+                            {
+                                "id": 1,
+                                "quantity": 2.0,
+                                "unit": {"value": {"amount": 40223.0, "currency": "UYU"}},
+                            }
+                        ],
+                        "suppliers": [{"id": "R/216684990015", "name": "ACME SA"}],
+                    }
+                ],
+            }
+        ]
+    }
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("2025/a-01-2025.json", json.dumps(payload))
+    return buffer.getvalue()
+
 
 class StubSessionManager:
     def __init__(self, session_factory) -> None:
@@ -90,6 +143,8 @@ class StubSessionManager:
 class StubEnrichmentSyncService(ProcurementEnrichmentSyncService):
     def _fetch_text(self, url: str, accept: str | None = None) -> str:
         if "package_show" in url:
+            if "arce-datos-historicos-de-compras" in url:
+                return json.dumps(ARCE_HISTORIC_PACKAGE)
             return json.dumps(RUPE_PACKAGE)
         if "Cotizaciones" in url:
             return BCU_HTML
@@ -102,6 +157,8 @@ class StubEnrichmentSyncService(ProcurementEnrichmentSyncService):
     def _fetch_bytes(self, url: str) -> bytes:
         if url.endswith(".csv"):
             return RUPE_CSV.encode("utf-8")
+        if url.endswith("ocds-2025.zip"):
+            return build_awards_zip_bytes()
         raise AssertionError(f"unexpected bytes url {url}")
 
     def _fetch_text_with_transport(
@@ -204,6 +261,27 @@ def seed_tender_enrichment_fixture(session_manager: StubSessionManager) -> Tende
                     pdf_url="https://www.tcr.gub.uy/archivos/resoluciones_39546_r2022-17-1-0003392.pdf",
                     metadata_json={},
                 ),
+                SupplierAwardHistory(
+                    supplier_tax_id="216684990015",
+                    supplier_name="ACME SA",
+                    supplier_normalized_name="ACME SA",
+                    buyer_name="Ministerio de EconomÃ­a y Finanzas",
+                    buyer_normalized_name="MINISTERIO DE ECONOMÃA Y FINANZAS",
+                    ocid="ocds-yfs5dr-history-1",
+                    release_id="release-1",
+                    award_id="award-1",
+                    award_title="Adjudicacion historica",
+                    award_status="active",
+                    award_date=datetime(2025, 4, 10, 12, 0, tzinfo=UTC),
+                    amount=1000.0,
+                    amount_currency="USD",
+                    amount_uyu=40223.0,
+                    amount_uyu_rate_date=date(2026, 4, 10),
+                    amount_calc_mode="items_sum",
+                    source_url="https://catalogodatos.gub.uy/ocds-2025.zip",
+                    award_document_url="https://example.test/award.pdf",
+                    metadata_json={},
+                ),
             ]
         )
         session.flush()
@@ -266,6 +344,107 @@ def seed_tender_enrichment_fixture(session_manager: StubSessionManager) -> Tende
         return tender
 
 
+def seed_tender_page_text_supplier_fixture(session_manager: StubSessionManager) -> Tender:
+    with session_manager.session() as session:
+        supplier = Supplier(
+            tax_id="216684990015",
+            name="ACME SA",
+            normalized_name="ACME SA",
+            rupe_status="ACTIVO",
+        )
+        tender = Tender(
+            external_id="arce-current-calls:page-text-link",
+            title="Tender con supplier en texto",
+            status="active",
+            published_at=datetime(2026, 4, 10, 9, 0, tzinfo=UTC),
+            procurement_method="licitacion publica",
+        )
+        document = Document(
+            tender=tender,
+            document_type="pliego",
+            file_name="pliego_texto.pdf",
+            title="Pliego con supplier",
+            source_url="https://example.test/pliego_texto.pdf",
+            storage_path="docs/pliego_texto.pdf",
+            sha256="2" * 64,
+            mime_type="application/pdf",
+            downloaded_at=datetime(2026, 4, 10, 10, 0, tzinfo=UTC),
+        )
+        session.add_all(
+            [
+                supplier,
+                tender,
+                document,
+                DocumentPageText(
+                    document=document,
+                    page_number=1,
+                    text_content="Proveedor adjudicatario: ACME SA RUT 216684990015. Antecedentes del proveedor y forma de pago.",
+                    extraction_method="pdf_native_pypdf",
+                ),
+                SupplierAwardHistory(
+                    supplier_tax_id="216684990015",
+                    supplier_name="ACME SA",
+                    supplier_normalized_name="ACME SA",
+                    buyer_name="UTE",
+                    buyer_normalized_name="UTE",
+                    ocid="ocds-yfs5dr-history-2",
+                    release_id="release-2",
+                    award_id="award-2",
+                    award_title="Adjudicacion historica 2",
+                    award_status="active",
+                    award_date=datetime(2025, 5, 1, 12, 0, tzinfo=UTC),
+                    amount=2000.0,
+                    amount_currency="UYU",
+                    amount_uyu=2000.0,
+                    amount_uyu_rate_date=date(2025, 5, 1),
+                    amount_calc_mode="award_value",
+                    source_url="https://catalogodatos.gub.uy/ocds-2025.zip",
+                    award_document_url="https://example.test/award2.pdf",
+                    metadata_json={},
+                ),
+            ]
+        )
+        session.commit()
+        session.refresh(tender)
+        return tender
+
+
+def seed_tender_page_text_buyer_only_fixture(session_manager: StubSessionManager) -> Tender:
+    with session_manager.session() as session:
+        tender = Tender(
+            external_id="arce-current-calls:buyer-only-text",
+            title="Tender con RUT del organismo",
+            status="active",
+            published_at=datetime(2026, 4, 10, 9, 0, tzinfo=UTC),
+        )
+        document = Document(
+            tender=tender,
+            document_type="pliego",
+            file_name="pliego_buyer.pdf",
+            title="Pliego buyer",
+            source_url="https://example.test/pliego_buyer.pdf",
+            storage_path="docs/pliego_buyer.pdf",
+            sha256="3" * 64,
+            mime_type="application/pdf",
+            downloaded_at=datetime(2026, 4, 10, 10, 0, tzinfo=UTC),
+        )
+        session.add_all(
+            [
+                tender,
+                document,
+                DocumentPageText(
+                    document=document,
+                    page_number=1,
+                    text_content="Las facturas deberan contener la siguiente informacion: Razon Social: BANCO DE PREVISION SOCIAL. RUT: 213054160019. Atencion a proveedores.",
+                    extraction_method="pdf_native_pypdf",
+                ),
+            ]
+        )
+        session.commit()
+        session.refresh(tender)
+        return tender
+
+
 def build_client(session_manager: StubSessionManager) -> TestClient:
     app = create_app()
     app.dependency_overrides[tender_dependencies.get_tender_query_service] = lambda: TenderQueryService(session_manager)
@@ -279,12 +458,14 @@ def test_sync_jobs_persist_rupe_bcu_tcr_and_dgi() -> None:
     service = StubEnrichmentSyncService(session_manager)
 
     rupe = service.sync_rupe_snapshot()
+    awards = service.sync_arce_awards_history(years=[2025])
     bcu = service.sync_bcu_fx_rates()
     tcr = service.sync_tcr_resolutions(queries=["Ministerio"], limit_per_query=5)
     dgi_first = service.sync_dgi_certificate_status(tax_ids=["216684990015"], limit=1)
     dgi_second = service.sync_dgi_certificate_status(tax_ids=["216684990015"], limit=1)
 
     assert rupe.records_written == 1
+    assert awards.records_written == 1
     assert bcu.records_written >= 4
     assert tcr.records_written == 1
     assert dgi_first.records_written == 1
@@ -292,6 +473,7 @@ def test_sync_jobs_persist_rupe_bcu_tcr_and_dgi() -> None:
 
     with session_manager.session() as session:
         supplier = session.scalar(select(Supplier).where(Supplier.tax_id == "216684990015"))
+        award = session.scalar(select(SupplierAwardHistory).where(SupplierAwardHistory.supplier_tax_id == "216684990015"))
         usd_rate = session.scalar(select(FxRate).where(FxRate.currency_code == "USD", FxRate.rate_date == date(2026, 4, 10)))
         resolution = session.scalar(select(TcrResolution).where(TcrResolution.external_id == "39546"))
 
@@ -299,6 +481,9 @@ def test_sync_jobs_persist_rupe_bcu_tcr_and_dgi() -> None:
     assert supplier.name == "ACME SA"
     assert supplier.rupe_status == "ACTIVO"
     assert supplier.dgi_cert_status == "valid"
+    assert award is not None
+    assert award.buyer_name == "UTE"
+    assert award.amount == 80446.0
     assert usd_rate is not None
     assert round(usd_rate.rate_to_uyu, 3) == 40.223
     assert resolution is not None
@@ -312,7 +497,7 @@ def test_supplier_and_tender_enrichment_endpoints_return_useful_context() -> Non
 
     suppliers_response = client.get("/api/v1/suppliers")
     supplier_detail = client.get("/api/v1/suppliers/216684990015")
-    supplier_awards = client.get("/api/v1/suppliers/216684990015/awards")
+    supplier_awards = client.get("/api/v1/suppliers/216684990015/awards?limit=5")
     tender_list = client.get("/api/v1/tenders")
     tender_enrichment = client.get("/api/v1/tenders/arce-current-calls:enrichment/enrichment")
 
@@ -331,8 +516,8 @@ def test_supplier_and_tender_enrichment_endpoints_return_useful_context() -> Non
     assert detail_payload["dgi_cert_status"] == "valid"
 
     awards_payload = supplier_awards.json()
-    assert len(awards_payload["items"]) == 1
-    assert awards_payload["items"][0]["amount_uyu"] == 40223.0
+    assert 1 <= len(awards_payload["items"]) <= 5
+    assert any(item["source_type"] == "arce_ocds_historico" and item["amount_uyu"] == 40223.0 for item in awards_payload["items"])
 
     tender_payload = tender_list.json()["items"][0]
     assert tender_payload["primary_supplier_tax_id"] == "216684990015"
@@ -343,6 +528,10 @@ def test_supplier_and_tender_enrichment_endpoints_return_useful_context() -> Non
     assert enrichment_payload["amount_conversion_status"] == "converted"
     assert enrichment_payload["amount_uyu"] == 40223.0
     assert enrichment_payload["suppliers"][0]["rupe_status"] == "ACTIVO"
+    assert enrichment_payload["suppliers"][0]["link_basis"] == "fact_tax_id"
+    assert enrichment_payload["suppliers"][0]["source_snippet"]
+    assert enrichment_payload["suppliers"][0]["historical_award_count"] == 1
+    assert enrichment_payload["suppliers"][0]["historical_amount_uyu"] == 40223.0
     assert enrichment_payload["tcr_signals"][0]["match_basis"] == "organization_name_heuristic"
 
 
@@ -351,18 +540,83 @@ def test_admin_enrichment_sync_endpoints_execute_controlled_runs() -> None:
     client = build_client(session_manager)
 
     rupe = client.post("/api/v1/admin/enrichment/rupe/sync")
+    awards = client.post("/api/v1/admin/enrichment/awards-history/sync?year=2025")
     bcu = client.post("/api/v1/admin/enrichment/bcu/sync")
     tcr = client.post("/api/v1/admin/enrichment/tcr/sync?query=Ministerio&limit_per_query=5")
     dgi = client.post("/api/v1/admin/enrichment/dgi/sync?tax_id=216684990015&limit=1")
 
     assert rupe.status_code == 200
+    assert awards.status_code == 200
     assert bcu.status_code == 200
     assert tcr.status_code == 200
     assert dgi.status_code == 200
     assert rupe.json()["records_written"] == 1
+    assert awards.json()["records_written"] == 1
     assert bcu.json()["records_written"] >= 4
     assert tcr.json()["records_written"] == 1
     assert dgi.json()["status"] == "ok"
+
+
+def test_supplier_awards_endpoint_prefers_sovereign_awards_history_when_available() -> None:
+    session_manager = build_session_manager()
+    service = StubEnrichmentSyncService(session_manager)
+    service.sync_rupe_snapshot()
+    service.sync_bcu_fx_rates()
+    service.sync_arce_awards_history(years=[2025])
+    client = build_client(session_manager)
+
+    detail = client.get("/api/v1/suppliers/216684990015")
+    awards = client.get("/api/v1/suppliers/216684990015/awards")
+
+    assert detail.status_code == 200
+    assert awards.status_code == 200
+    detail_payload = detail.json()
+    awards_payload = awards.json()
+    assert detail_payload["award_count"] == 1
+    assert detail_payload["historical_amount_uyu"] == 80446.0
+    assert detail_payload["frequent_organizations"][0]["value"] == "UTE"
+    assert awards_payload["items"][0]["source_type"] == "arce_ocds_historico"
+    assert awards_payload["items"][0]["amount_reference"] == 80446.0
+    assert awards_payload["items"][0]["amount_currency"] == "UYU"
+    assert awards_payload["items"][0]["amount_uyu"] == 80446.0
+
+
+def test_supplier_awards_endpoint_limits_large_payloads() -> None:
+    session_manager = build_session_manager()
+    seed_tender_enrichment_fixture(session_manager)
+    client = build_client(session_manager)
+
+    awards = client.get("/api/v1/suppliers/216684990015/awards?limit=1")
+
+    assert awards.status_code == 200
+    assert len(awards.json()["items"]) == 1
+
+
+def test_tender_enrichment_resolves_supplier_from_document_text_when_facts_are_missing() -> None:
+    session_manager = build_session_manager()
+    seed_tender_page_text_supplier_fixture(session_manager)
+    client = build_client(session_manager)
+
+    enrichment = client.get("/api/v1/tenders/arce-current-calls:page-text-link/enrichment")
+
+    assert enrichment.status_code == 200
+    payload = enrichment.json()
+    assert payload["suppliers"][0]["tax_id"] == "216684990015"
+    assert payload["suppliers"][0]["link_basis"] == "document_text_tax_id"
+    assert payload["suppliers"][0]["historical_award_count"] == 1
+    assert payload["suppliers"][0]["historical_amount_uyu"] == 2000.0
+    assert "216684990015" in payload["suppliers"][0]["source_snippet"]
+
+
+def test_tender_enrichment_does_not_link_buyer_rut_as_supplier() -> None:
+    session_manager = build_session_manager()
+    seed_tender_page_text_buyer_only_fixture(session_manager)
+    client = build_client(session_manager)
+
+    enrichment = client.get("/api/v1/tenders/arce-current-calls:buyer-only-text/enrichment")
+
+    assert enrichment.status_code == 200
+    assert enrichment.json()["suppliers"] == []
 
 
 def test_suppliers_endpoint_handles_rupe_only_records_without_activity() -> None:

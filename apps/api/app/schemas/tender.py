@@ -68,6 +68,13 @@ class TenderSupplierSummary(BaseModel):
     rupe_status: str | None = None
     dgi_cert_status: str | None = None
     source_fact: str | None = None
+    source_snippet: str | None = None
+    link_basis: str | None = None
+    link_confidence: float | None = None
+    link_note: str | None = None
+    historical_award_count: int = 0
+    historical_amount_uyu: float | None = None
+    historical_last_activity_at: str | None = None
 
 
 class TenderTcrSignalItem(BaseModel):
