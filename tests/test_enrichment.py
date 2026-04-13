@@ -445,6 +445,66 @@ def seed_tender_page_text_buyer_only_fixture(session_manager: StubSessionManager
         return tender
 
 
+def seed_tender_generic_award_name_fact_fixture(session_manager: StubSessionManager) -> Tender:
+    with session_manager.session() as session:
+        tender = Tender(
+            external_id="arce-current-calls:generic-award-name-fact",
+            title="Tender con award supplier generico",
+            status="active",
+            published_at=datetime(2026, 4, 10, 9, 0, tzinfo=UTC),
+        )
+        document = Document(
+            tender=tender,
+            document_type="pliego",
+            file_name="pliego_generico.pdf",
+            title="Pliego generico",
+            source_url="https://example.test/pliego_generico.pdf",
+            storage_path="docs/pliego_generico.pdf",
+            sha256="4" * 64,
+            mime_type="application/pdf",
+            downloaded_at=datetime(2026, 4, 10, 10, 0, tzinfo=UTC),
+        )
+        extraction_run = ExtractionRun(
+            extractor_name="deterministic_rules_v1",
+            status="completed",
+            started_at=datetime(2026, 4, 10, 10, 5, tzinfo=UTC),
+            finished_at=datetime(2026, 4, 10, 10, 6, tzinfo=UTC),
+            documents_seen=1,
+            facts_written=1,
+        )
+        session.add_all(
+            [
+                tender,
+                document,
+                extraction_run,
+                DocumentPageText(
+                    document=document,
+                    page_number=1,
+                    text_content="La empresa adjudicataria en concepto de pagos salariales debera presentar constancias.",
+                    extraction_method="pdf_native_pypdf",
+                ),
+            ]
+        )
+        session.flush()
+        session.add(
+            ExtractedFact(
+                extraction_run_id=extraction_run.id,
+                document_id=document.id,
+                fact_name="award_supplier_name",
+                fact_value="empresa adjudicataria en concepto de pagos salariales",
+                fact_value_text="empresa adjudicataria en concepto de pagos salariales",
+                source_snippet="La empresa adjudicataria en concepto de pagos salariales debera presentar constancias.",
+                page_from=1,
+                page_to=1,
+                confidence=0.95,
+                extractor_name="deterministic_rules_v1",
+            )
+        )
+        session.commit()
+        session.refresh(tender)
+        return tender
+
+
 def seed_tender_fact_buyer_only_fixture(session_manager: StubSessionManager) -> Tender:
     with session_manager.session() as session:
         supplier = Supplier(
@@ -614,6 +674,9 @@ def test_supplier_and_tender_enrichment_endpoints_return_useful_context() -> Non
     assert enrichment_payload["suppliers"][0]["historical_amount_uyu"] == 40223.0
     assert enrichment_payload["supplier_evidence_documents"][0]["strongest_supplier_fact_name"] == "supplier_tax_id"
     assert enrichment_payload["supplier_evidence_documents"][0]["strongest_supplier_fact_confidence"] == 0.92
+    assert enrichment_payload["supplier_evidence_documents"][0]["strongest_supplier_fact_grade"] == "linker_grade"
+    assert enrichment_payload["supplier_evidence_documents"][0]["strongest_supplier_fact_reason"] == "RUT explicito en contexto de proveedor."
+    assert enrichment_payload["supplier_evidence_documents"][0]["strongest_supplier_fact_value"] == "216684990015"
     assert "216684990015" in enrichment_payload["supplier_evidence_documents"][0]["strongest_supplier_fact_snippet"]
     assert enrichment_payload["tcr_signals"][0]["match_basis"] == "organization_name_heuristic"
 
@@ -713,6 +776,20 @@ def test_tender_enrichment_does_not_link_buyer_fact_tax_id_as_supplier() -> None
     payload = enrichment.json()
     assert payload["suppliers"] == []
     assert payload["supplier_evidence_documents"][0]["evidence_status"] == "buyer_context_only"
+
+
+def test_tender_enrichment_filters_generic_award_supplier_name_facts() -> None:
+    session_manager = build_session_manager()
+    seed_tender_generic_award_name_fact_fixture(session_manager)
+    client = build_client(session_manager)
+
+    enrichment = client.get("/api/v1/tenders/arce-current-calls:generic-award-name-fact/enrichment")
+
+    assert enrichment.status_code == 200
+    payload = enrichment.json()
+    assert payload["suppliers"] == []
+    assert payload["supplier_evidence_documents"][0]["evidence_status"] == "no_supplier_evidence"
+    assert payload["supplier_evidence_documents"][0]["strongest_supplier_fact_name"] is None
 
 
 def test_suppliers_endpoint_handles_rupe_only_records_without_activity() -> None:

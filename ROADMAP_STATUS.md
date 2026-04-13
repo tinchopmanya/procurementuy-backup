@@ -26,7 +26,7 @@ Milestone 5E: completado
 Milestone 6: completado (lite)
 Milestone 6.1: completado
 Milestone 6.2: completado
-Milestone 7: operativo endurecido con awards history soberana inicial, supplier link conservador, acquisition de supplier evidence, extraction legacy/archive y promotion a strong facts en llamados vigentes (M7.6)
+Milestone 7: operativo endurecido con awards history soberana inicial, supplier link conservador, acquisition de supplier evidence, extraction legacy/archive, promotion a strong facts y linker-grade hardening en llamados vigentes (M7.7)
 
 ## Milestone 1
 
@@ -490,6 +490,11 @@ Implementado y util:
   - tender enrichment ahora muestra por documento `strongest_supplier_fact_name`, `strongest_supplier_fact_confidence` y `strongest_supplier_fact_snippet`
   - la visibilidad nueva explica mejor por que un documento parece fuerte aunque todavia no alcance para linkear supplier
   - el matching conservador se mantiene sin nombre difuso ni relajacion buyer-side
+- Linker-grade supplier facts:
+  - los facts de nombre supplier pasan ahora por filtros `name-like` mas estrictos antes de persistirse o considerarse fuertes
+  - se recortan candidatos por stop markers y se descartan frases contractuales genericas como `en concepto`, `forma de pago`, `cumplimiento`, `personal asignado`
+  - tender enrichment agrega `strongest_supplier_fact_value`, `strongest_supplier_fact_grade` y `strongest_supplier_fact_reason`
+  - `linker_grade` queda reservado para evidencia que el linker conservador podria usar sin relajar matching; `strong_candidate` deja visible evidencia fuerte pero aun no resoluble
 
 Validacion viva razonable cerrada:
 
@@ -550,6 +555,19 @@ Validacion viva razonable cerrada:
   - `GET /api/v1/tenders/arce-current-calls:1328234/enrichment` expone `strongest_supplier_fact_name=award_supplier_name`, `strongest_supplier_fact_confidence=0.95` y snippet por documento
   - sobre una muestra viva de `50` tenders recientes el linker conservador siguio en `resolved_count=0`
   - conclusion honesta: M7.6 sube la calidad y visibilidad de facts candidatos, pero parte del texto clasificado como `award_supplier_name` sigue siendo contractual/generico y no alcanza todavia para supplier resolution automatica
+- validacion viva M7.7:
+  - `docker compose up -d --build api worker`
+  - `docker compose exec -T api python -m worker.jobs.extract_structured_facts --limit 700`
+  - corrida viva observada: `documents_seen=620`, `facts_written=664`
+  - el hardening redujo ruido en facts fuertes ya persistidos:
+    - `award_supplier_name`: `104 -> 74`
+    - `supplier_name`: `167 -> 106`
+  - `supplier_tax_id` se mantuvo en `13`
+  - caso vivo relevante: `GET /api/v1/tenders/arce-current-calls:1328234/enrichment`
+    - dejo de mostrar strongest fact generico
+    - ahora queda en `supplier_terms_only` con `strongest_supplier_fact_* = null`
+  - la muestra viva de `50` tenders recientes siguio en `resolved_count=0`
+  - conclusion honesta: M7.7 mejora calidad linker-grade por poda de strong facts falsos, pero la evidencia realmente resoluble sigue siendo escasa en llamados recientes
 - tests en verde:
   - `tests/test_enrichment.py`
   - `tests/test_document_text.py`
@@ -558,6 +576,7 @@ Validacion viva razonable cerrada:
   - `tests/test_discovery.py`
   - `tests/test_web_ui.py`
   - M7.6 agrega regresiones para `award_supplier_tax_id`, `award_supplier_name`, documentos `completed_partial` y strongest fact visible en tender enrichment
+  - M7.7 agrega regresiones para rechazo de `award_supplier_name` generico y para strongest fact linker-grade vs ruido contractual
 
 Parcial / honesto:
 
@@ -579,7 +598,7 @@ Parcial / honesto:
 - Supplier link en tenders vigentes:
   - el resolver conservador ya existe, pero en datos vivos sigue sin aparecer en la mayoria de los llamados porque los pliegos recientes suelen mencionar `proveedor/adjudicatario/RUT` en sentido generico o para datos del organismo comprador
   - no se activo matching por nombre difuso; solo exacto y unico contra RUPE
-  - aun con M7.6, parte de la evidencia embebida o promovida a fact fuerte sigue siendo contextual/generica y no alcanza para resolver supplier con confianza
+  - aun con M7.7, parte de la evidencia embebida o promovida a fact fuerte sigue siendo contextual/generica y no alcanza para resolver supplier con confianza
   - siguen quedando casos sin procesar o parciales en archives complejos, protegidos, muy grandes o con entries no soportados
 
 Riesgos o ajustes detectados y cerrados durante la recuperacion:
@@ -589,4 +608,4 @@ Riesgos o ajustes detectados y cerrados durante la recuperacion:
 
 ## Siguiente foco recomendado
 
-Convertir la nueva evidencia legacy/archive en facts mas útiles sin relajar matching: priorizar entries embebidas que contengan `RUT`, `proveedor adjudicatario`, `empresa adjudicataria`, `oferente` o resoluciones de adjudicacion, y luego ampliar la corrida controlada a backlog restante de `zip/rar/7z` pendientes. El siguiente salto de valor ya no es abrir formatos, sino mejorar precision de extracción dentro de esos formatos.
+Empujar mas casos hacia `award_supplier_tax_id` explicito y exact matchable: priorizar tablas, anexos y resoluciones donde razon social y RUT aparezcan juntos, y luego medir cuantos de esos facts pasan efectivamente a `linker_grade`. El siguiente salto de valor ya no es abrir formatos ni mostrar mas evidence, sino convertir mas evidence util en supplier links reales sin relajar matching.

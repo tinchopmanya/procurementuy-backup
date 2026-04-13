@@ -46,6 +46,32 @@ GENERIC_SUPPLIER_NAME_TOKENS = {
     "EMPRESA ADJUDICATARIA",
     "EMPRESA PROVEEDORA",
 }
+GENERIC_SUPPLIER_NAME_HINTS = (
+    " EN CONCEPTO ",
+    " DEBERA ",
+    " DEBERÁ ",
+    " DEBERAN ",
+    " DEBERÁN ",
+    " QUE ",
+    " CUYA OFERTA ",
+    " FORMA DE PAGO ",
+    " CONDICIONES DE PAGO ",
+    " TRABAJOS ADJUDICADOS ",
+    " CONFORMIDAD ",
+    " PERSONAL ASIGNADO ",
+    " CUMPLIMIENTO ",
+    " PORCENTAJE ",
+    " PRECIO ",
+    " MANO DE OBRA ",
+    " MATERIALES ",
+)
+SUPPLIER_NAME_CONNECTOR_TOKENS = {"DE", "DEL", "LA", "LAS", "LOS", "Y", "E"}
+STRONG_FACT_REASON_BY_NAME = {
+    "award_supplier_tax_id": ("linker_grade", "RUT explicito en contexto de adjudicacion."),
+    "supplier_tax_id": ("linker_grade", "RUT explicito en contexto de proveedor."),
+    "award_supplier_name": ("strong_candidate", "Razon social explicita en contexto de adjudicacion."),
+    "supplier_name": ("strong_candidate", "Razon social explicita en contexto de proveedor."),
+}
 PUBLIC_BUYER_NAME_HINTS = (
     "MINISTERIO ",
     "INTENDENCIA ",
@@ -144,11 +170,31 @@ def supplier_pairs_for_rows(rows) -> list[tuple[str, str | None, str]]:
 
 
 def looks_generic_supplier_name(value: str | None) -> bool:
+    raw = normalize_spaces(value)
     normalized = normalize_name(value)
     if not normalized:
         return True
     if normalized in GENERIC_SUPPLIER_NAME_TOKENS:
         return True
+    if any(hint in normalized for hint in GENERIC_SUPPLIER_NAME_HINTS):
+        return True
+    if len(normalized.split()) > 8:
+        return True
+    tokens = [token.strip(".,;:-") for token in raw.split() if token.strip(".,;:-")]
+    alpha_tokens = [token for token in tokens if any(ch.isalpha() for ch in token)]
+    if len(alpha_tokens) >= 2:
+        valid = 0
+        for token in alpha_tokens:
+            compact = re.sub(r"[^A-Za-zÁÉÍÓÚÑáéíóúñ]", "", token)
+            if not compact:
+                continue
+            if compact.upper() in SUPPLIER_NAME_CONNECTOR_TOKENS:
+                valid += 1
+                continue
+            if compact.isupper() or compact.istitle():
+                valid += 1
+        if valid < max(2, len(alpha_tokens) - 1):
+            return True
     return len(normalized.split()) <= 1 and normalized in {"EMPRESA", "PROVEEDOR", "ADJUDICATARIO"}
 
 
@@ -157,6 +203,23 @@ def looks_public_buyer_name(value: str | None) -> bool:
     if not normalized:
         return False
     return any(hint in normalized for hint in PUBLIC_BUYER_NAME_HINTS)
+
+
+def strongest_fact_grade_and_reason(
+    fact_name: str | None,
+    fact_value: str | None,
+    *,
+    session=None,
+    organization_name: str | None = None,
+) -> tuple[str | None, str | None]:
+    if not fact_name:
+        return None, None
+    grade, reason = STRONG_FACT_REASON_BY_NAME.get(fact_name, ("strong_candidate", "Fact supplier extraido con evidencia trazable."))
+    if fact_name in SUPPLIER_NAME_FACTS and session is not None:
+        supplier = _exact_supplier_match_by_name(session, fact_value, organization_name=organization_name)
+        if supplier is not None:
+            return "linker_grade", f"{reason.rstrip('.')} Match exacto unico contra RUPE."
+    return grade, reason
 
 
 def _exact_supplier_match_by_name(session, raw_name: str | None, organization_name: str | None = None) -> Supplier | None:
@@ -248,10 +311,15 @@ def _document_supplier_evidence_items(session, tender_id: uuid.UUID, organizatio
                 "strongest_supplier_fact_name": None,
                 "strongest_supplier_fact_confidence": None,
                 "strongest_supplier_fact_snippet": None,
+                "strongest_supplier_fact_value": None,
+                "strongest_supplier_fact_grade": None,
+                "strongest_supplier_fact_reason": None,
             },
         )
         if row.fact_name in (*SUPPLIER_TAX_FACTS, *SUPPLIER_NAME_FACTS):
             supplier_name = row.fact_value_text or row.fact_value
+            if row.fact_name in SUPPLIER_NAME_FACTS and looks_generic_supplier_name(supplier_name):
+                continue
             if _looks_buyer_side_context(
                 row.source_snippet,
                 organization_name=organization_name,
@@ -262,9 +330,18 @@ def _document_supplier_evidence_items(session, tender_id: uuid.UUID, organizatio
                 current["supplier_fact_names"].add(row.fact_name)
                 confidence = float(row.confidence or 0.0)
                 if current["strongest_supplier_fact_confidence"] is None or confidence > current["strongest_supplier_fact_confidence"]:
+                    grade, reason = strongest_fact_grade_and_reason(
+                        row.fact_name,
+                        row.fact_value_text or row.fact_value,
+                        session=session,
+                        organization_name=organization_name,
+                    )
                     current["strongest_supplier_fact_name"] = row.fact_name
                     current["strongest_supplier_fact_confidence"] = round(confidence, 2)
                     current["strongest_supplier_fact_snippet"] = row.source_snippet
+                    current["strongest_supplier_fact_value"] = row.fact_value_text or row.fact_value
+                    current["strongest_supplier_fact_grade"] = grade
+                    current["strongest_supplier_fact_reason"] = reason
         if row.text_content:
             for label, pattern in SUPPLIER_EVIDENCE_TERM_PATTERNS.items():
                 if pattern.search(row.text_content):
@@ -297,6 +374,9 @@ def _document_supplier_evidence_items(session, tender_id: uuid.UUID, organizatio
                 "supplier_fact_names": supplier_fact_names,
                 "strongest_supplier_fact_name": current["strongest_supplier_fact_name"],
                 "strongest_supplier_fact_confidence": current["strongest_supplier_fact_confidence"],
+                "strongest_supplier_fact_value": current["strongest_supplier_fact_value"],
+                "strongest_supplier_fact_grade": current["strongest_supplier_fact_grade"],
+                "strongest_supplier_fact_reason": current["strongest_supplier_fact_reason"],
                 "strongest_supplier_fact_snippet": current["strongest_supplier_fact_snippet"],
                 "source_url": current["source_url"],
             }
@@ -323,6 +403,8 @@ def _resolve_tender_suppliers(session, tender_id: uuid.UUID, current_rows: list,
             continue
         supplier = session.scalar(select(Supplier).where(Supplier.tax_id == tax_id))
         paired_name = name_rows_by_prefix.get(prefix)
+        if paired_name and looks_generic_supplier_name(paired_name.fact_value_text or paired_name.fact_value):
+            paired_name = None
         supplier_name = supplier.name if supplier else ((paired_name.fact_value_text or paired_name.fact_value) if paired_name else None)
         if _looks_buyer_side_context(
             row.source_snippet,
@@ -351,6 +433,8 @@ def _resolve_tender_suppliers(session, tender_id: uuid.UUID, current_rows: list,
 
     for row in current_rows:
         if row.fact_name not in SUPPLIER_NAME_FACTS:
+            continue
+        if looks_generic_supplier_name(row.fact_value_text or row.fact_value):
             continue
         if _looks_buyer_side_context(row.source_snippet, organization_name=organization_name, supplier_name=row.fact_value_text or row.fact_value):
             continue

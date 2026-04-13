@@ -1234,6 +1234,9 @@
                       <span>${escapeHtml((doc.supplier_fact_names || []).join(", ") || "sin supplier facts")}</span>
                     </div>
                     <div class="muted">Strong fact: ${escapeHtml(doc.strongest_supplier_fact_name || "sin fact fuerte")} ${doc.strongest_supplier_fact_confidence !== null && doc.strongest_supplier_fact_confidence !== undefined ? `(${escapeHtml(doc.strongest_supplier_fact_confidence)})` : ""}</div>
+                    ${doc.strongest_supplier_fact_grade ? `<div class="muted">Grade: ${escapeHtml(doc.strongest_supplier_fact_grade)}</div>` : ""}
+                    ${doc.strongest_supplier_fact_reason ? `<div class="muted">${escapeHtml(doc.strongest_supplier_fact_reason)}</div>` : ""}
+                    ${doc.strongest_supplier_fact_value ? `<div class="muted">Value: <code>${escapeHtml(doc.strongest_supplier_fact_value)}</code></div>` : ""}
                     ${doc.strongest_supplier_fact_snippet ? `<div class="muted"><code>${escapeHtml(doc.strongest_supplier_fact_snippet)}</code></div>` : ""}
                     <div class="actions">
                       <a class="button-link" href="${escapeHtml(doc.source_url)}" target="_blank" rel="noopener noreferrer">Abrir origen</a>

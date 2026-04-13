@@ -10,6 +10,73 @@ from procurement_db.models import Document, DocumentPageText, ExtractedFact, Ext
 
 
 STRUCTURED_FACT_EXTRACTOR_NAME = "deterministic_rules_v1"
+SUPPLIER_NAME_STOP_MARKERS = (
+    " rut ",
+    " ruc ",
+    " c.i.",
+    " ci ",
+    " cédula ",
+    " cedula ",
+    " en concepto ",
+    " de pagos ",
+    " de pago ",
+    " forma de pago ",
+    " condiciones de pago ",
+    " debera ",
+    " deberá ",
+    " deberan ",
+    " deberán ",
+    " podra ",
+    " podrá ",
+    " sera ",
+    " será ",
+    " cuya ",
+    " que ",
+    " para ",
+    " originad",
+    " cumplimiento ",
+    " conformidad ",
+    " trabajos adjudicados",
+    " solicitud",
+    " personal asignado",
+)
+GENERIC_SUPPLIER_NAME_PATTERNS = (
+    r"\bCUYA OFERTA HAYA SIDO ADJUDICADA\b",
+    r"\bEMPRESA ADJUDICATARIA EN CONCEPTO\b",
+    r"\bPROVEEDOR ADJUDICATARIO EN CONCEPTO\b",
+    r"\bCONFORMIDAD DE DICHO PERSONAL\b",
+    r"\bTRABAJOS ADJUDICADOS\b",
+    r"\bAPLICACION DE LA PREFERENCIA\b",
+    r"\bEN CUMPLIMIENTO DE\b",
+    r"\bFORMA DE PAGO\b",
+    r"\bCONDICIONES DE PAGO\b",
+    r"\bATENCION A PROVEEDORES\b",
+)
+GENERIC_SUPPLIER_NAME_TOKENS = {
+    "PROVEEDOR",
+    "ADJUDICATARIO",
+    "CONTRATISTA",
+    "CONTRATISTA GENERAL",
+    "OFERENTE",
+    "PROPONENTE",
+    "EMPRESA ADJUDICATARIA",
+    "EMPRESA PROVEEDORA",
+    "RAZON SOCIAL",
+    "RAZON SOCIAL DEL PROVEEDOR",
+}
+COMPANY_SUFFIX_TOKENS = {
+    "SA",
+    "S.A",
+    "SAS",
+    "SRL",
+    "S.R.L",
+    "LTDA",
+    "LIMITADA",
+    "SUCURSAL",
+    "SOCIEDAD ANONIMA",
+    "SOCIEDAD DE RESPONSABILIDAD LIMITADA",
+}
+SUPPLIER_NAME_CONNECTOR_TOKENS = {"DE", "DEL", "LA", "LAS", "LOS", "Y", "E"}
 
 
 @dataclass(slots=True)
@@ -217,6 +284,76 @@ def normalize_datetime_value(raw_value: str) -> NormalizedValue | None:
     return NormalizedValue(fact_value=parsed, fact_value_text=normalize_spaces(raw_value))
 
 
+def _trim_supplier_name_candidate(raw_value: str) -> str:
+    cleaned = normalize_spaces(raw_value).strip(" .,:;-")
+    cleaned = re.sub(
+        r"(?i)^(?:la|el)\s+(?:empresa|firma|raz[oó]n social|oferente|proveedor|adjudicatari[oa])\s+",
+        "",
+        cleaned,
+    )
+    lowered = f" {cleaned.lower()} "
+    cut_at: int | None = None
+    for marker in SUPPLIER_NAME_STOP_MARKERS:
+        idx = lowered.find(marker)
+        if idx >= 0:
+            cut_at = idx if cut_at is None else min(cut_at, idx)
+    if cut_at is not None:
+        cleaned = cleaned[:cut_at].strip(" .,:;-")
+    return cleaned
+
+
+def _looks_generic_supplier_name_value(value: str) -> bool:
+    normalized = normalize_spaces(value).upper()
+    if not normalized:
+        return True
+    if normalized in GENERIC_SUPPLIER_NAME_TOKENS:
+        return True
+    if any(re.search(pattern, normalized) for pattern in GENERIC_SUPPLIER_NAME_PATTERNS):
+        return True
+    if re.search(
+        r"\b(DEBERA|DEBERÁ|DEBERAN|DEBERÁN|PODRA|PODRÁ|SERA|SERÁ|CONCEPTO|PAGO|FACTUR|TRABAJ|SOLICITUD|PERSONAL|CUMPLIMIENTO|CONFORMIDAD|PREFERENCIA)\b",
+        normalized,
+    ):
+        return True
+    words = [token for token in re.findall(r"[A-ZÁÉÍÓÚÑ0-9.&/-]+", normalized) if any(ch.isalpha() for ch in token)]
+    if len(words) < 2:
+        return True
+    if len(words) > 8 and not any(suffix in normalized for suffix in COMPANY_SUFFIX_TOKENS):
+        return True
+    return False
+
+
+def _looks_name_like_casing(value: str) -> bool:
+    tokens = [token.strip(".,;:-") for token in normalize_spaces(value).split() if token.strip(".,;:-")]
+    alpha_tokens = [token for token in tokens if any(ch.isalpha() for ch in token)]
+    if len(alpha_tokens) < 2:
+        return False
+    valid = 0
+    for token in alpha_tokens:
+        compact = re.sub(r"[^A-Za-zÁÉÍÓÚÑáéíóúñ]", "", token)
+        if not compact:
+            continue
+        if compact.upper() in SUPPLIER_NAME_CONNECTOR_TOKENS:
+            valid += 1
+            continue
+        if compact.isupper() or compact.istitle():
+            valid += 1
+    return valid >= max(2, len(alpha_tokens) - 1)
+
+
+def normalize_supplier_name_strong(raw_value: str) -> NormalizedValue | None:
+    cleaned = _trim_supplier_name_candidate(raw_value)
+    if not cleaned:
+        return None
+    if len(cleaned) < 4 or len(cleaned) > 120:
+        return None
+    if _looks_generic_supplier_name_value(cleaned):
+        return None
+    if not _looks_name_like_casing(cleaned) and not any(suffix in cleaned.upper() for suffix in COMPANY_SUFFIX_TOKENS):
+        return None
+    return NormalizedValue(fact_value=cleaned, fact_value_text=cleaned)
+
+
 def first_match_fact(
     page_number: int,
     page_text: str,
@@ -316,7 +453,7 @@ def extract_facts_from_page(page_number: int, page_text: str) -> list[CandidateF
                 (r"(?:se\s+adjudica\s+a|adjud[iÃ­]case\s+a|proveedor\s+adjudicatario|empresa\s+adjudicataria|firma\s+adjudicataria|oferente\s+adjudicado)\s*[:\-]?\s*(?P<value>[A-ZÃÃ‰ÃÃ“ÃšÃ‘0-9][^\n\r:]{3,160})", 0.95),
                 (r"(?:resoluci[oÃ³]n\s+de\s+adjudicaci[oÃ³]n|acto\s+de\s+adjudicaci[oÃ³]n)\D{0,120}(?:a\s+favor\s+de|a\s+la\s+empresa|al\s+oferente)\s*(?P<value>[A-ZÃÃ‰ÃÃ“ÃšÃ‘0-9][^\n\r:]{3,160})", 0.94),
             ],
-            normalize_plain_text,
+            normalize_supplier_name_strong,
         ),
         (
             "supplier_tax_id",
@@ -333,7 +470,7 @@ def extract_facts_from_page(page_number: int, page_text: str) -> list[CandidateF
                 (r"(?:proveedor|adjudicatario|raz[oó]n\s+social)\s*[:\-]\s*(?P<value>[A-ZÁÉÍÓÚÑ0-9][^\n\r:]{3,160})", 0.88),
                 (r"(?:proveedor\s+adjudicatario|empresa\s+adjudicataria|oferente|contratista(?:\s+general)?|raz[oó]n\s+social\s+del\s+proveedor)\s*[:\-]\s*(?P<value>[A-ZÁÉÍÓÚÑ0-9][^\n\r:]{3,160})", 0.87),
             ],
-            normalize_plain_text,
+            normalize_supplier_name_strong,
         ),
         (
             "amount_reference",
@@ -411,6 +548,11 @@ def extract_facts_from_page(page_number: int, page_text: str) -> list[CandidateF
         fact = first_match_fact(page_number, page_text, fact_name, patterns, normalizer)
         if fact is not None:
             facts.append(fact)
+
+    fact_by_name = {fact.fact_name: fact for fact in facts}
+    if "award_supplier_tax_id" in fact_by_name and "award_supplier_name" in fact_by_name:
+        fact_by_name["award_supplier_name"].confidence = max(fact_by_name["award_supplier_name"].confidence, 0.98)
+        facts = list(fact_by_name.values())
 
     return facts
 

@@ -53,6 +53,11 @@ Se adjudica a ACME SA.
 Proveedor adjudicatario RUT: 216684990015.
 """.strip()
 
+PAGE_6_GENERIC_AWARD_LANGUAGE = """
+La empresa adjudicataria en concepto de pagos salariales debera presentar constancias de cumplimiento.
+El oferente cuya oferta haya sido adjudicada debera concurrir dentro de los 5 dias habiles.
+""".strip()
+
 
 class StubSessionManager:
     def __init__(self, session_factory) -> None:
@@ -183,6 +188,8 @@ def test_extract_structured_facts_detects_small_field_set() -> None:
     assert fact_map["criterio_plazo"].unit == "puntos"
     assert fact_map["award_supplier_tax_id"].fact_value == "216684990015"
     assert "ACME SA" in fact_map["award_supplier_name"].fact_value
+    assert fact_map["award_supplier_name"].fact_value == "ACME SA"
+    assert fact_map["award_supplier_name"].confidence >= 0.98
     assert fact_map["award_supplier_tax_id"].confidence >= 0.96
     assert fact_map["garantia_mantenimiento_oferta"].page_from == 3
     assert "garantia de mantenimiento de oferta" in fact_map["garantia_mantenimiento_oferta"].source_snippet.lower()
@@ -199,6 +206,18 @@ def test_extract_structured_facts_reduces_false_positives_without_labels() -> No
     assert "criterio_antecedentes" not in fact_names
     assert "criterio_precio" not in fact_names
     assert "fecha_limite_consultas" not in fact_names
+
+
+def test_extract_structured_facts_rejects_generic_award_supplier_language() -> None:
+    page_texts = [
+        DocumentPageText(document_id=None, page_number=6, text_content=PAGE_6_GENERIC_AWARD_LANGUAGE, extraction_method="pdf_native_pypdf"),
+    ]
+
+    facts = extract_structured_facts(page_texts)
+    fact_names = {fact.fact_name for fact in facts}
+
+    assert "award_supplier_name" not in fact_names
+    assert "supplier_name" not in fact_names
 
 
 def test_extract_structured_facts_service_persists_facts_with_evidence() -> None:
