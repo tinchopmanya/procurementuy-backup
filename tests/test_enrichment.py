@@ -409,6 +409,102 @@ def seed_tender_page_text_supplier_fixture(session_manager: StubSessionManager) 
         return tender
 
 
+def seed_tender_award_tax_fact_fixture(session_manager: StubSessionManager) -> Tender:
+    with session_manager.session() as session:
+        supplier = Supplier(
+            tax_id="216684990015",
+            name="ACME SA",
+            normalized_name="ACME SA",
+            rupe_status="ACTIVO",
+        )
+        tender = Tender(
+            external_id="arce-current-calls:award-tax-fact",
+            title="Tender con adjudicatario identificado",
+            status="active",
+            published_at=datetime(2026, 4, 10, 9, 0, tzinfo=UTC),
+            procurement_method="licitacion publica",
+        )
+        document = Document(
+            tender=tender,
+            document_type="resolucion_adjudicacion",
+            file_name="resolucion.pdf",
+            title="Resolucion de adjudicacion",
+            source_url="https://example.test/resolucion.pdf",
+            storage_path="docs/resolucion.pdf",
+            sha256="5" * 64,
+            mime_type="application/pdf",
+            downloaded_at=datetime(2026, 4, 10, 10, 0, tzinfo=UTC),
+        )
+        extraction_run = ExtractionRun(
+            extractor_name="deterministic_rules_v1",
+            status="completed",
+            started_at=datetime(2026, 4, 10, 10, 5, tzinfo=UTC),
+            finished_at=datetime(2026, 4, 10, 10, 6, tzinfo=UTC),
+            documents_seen=1,
+            facts_written=2,
+        )
+        session.add_all([supplier, tender, document, extraction_run])
+        session.flush()
+        session.add_all(
+            [
+                DocumentPageText(
+                    document=document,
+                    page_number=1,
+                    text_content="Resolucion de adjudicacion\nProveedor adjudicatario | RUT\nACME SA | 216684990015",
+                    extraction_method="pdf_native_pypdf",
+                ),
+                ExtractedFact(
+                    extraction_run_id=extraction_run.id,
+                    document_id=document.id,
+                    fact_name="award_supplier_tax_id",
+                    fact_value="216684990015",
+                    fact_value_text="216684990015",
+                    source_snippet="Resolucion de adjudicacion Proveedor adjudicatario | RUT ACME SA | 216684990015",
+                    page_from=1,
+                    page_to=1,
+                    confidence=0.995,
+                    extractor_name="deterministic_rules_v1",
+                ),
+                ExtractedFact(
+                    extraction_run_id=extraction_run.id,
+                    document_id=document.id,
+                    fact_name="award_supplier_name",
+                    fact_value="ACME SA",
+                    fact_value_text="ACME SA",
+                    source_snippet="Resolucion de adjudicacion Proveedor adjudicatario | RUT ACME SA | 216684990015",
+                    page_from=1,
+                    page_to=1,
+                    confidence=0.995,
+                    extractor_name="deterministic_rules_v1",
+                ),
+                SupplierAwardHistory(
+                    supplier_tax_id="216684990015",
+                    supplier_name="ACME SA",
+                    supplier_normalized_name="ACME SA",
+                    buyer_name="UTE",
+                    buyer_normalized_name="UTE",
+                    ocid="ocds-yfs5dr-history-3",
+                    release_id="release-3",
+                    award_id="award-3",
+                    award_title="Adjudicacion historica 3",
+                    award_status="active",
+                    award_date=datetime(2025, 6, 1, 12, 0, tzinfo=UTC),
+                    amount=3000.0,
+                    amount_currency="UYU",
+                    amount_uyu=3000.0,
+                    amount_uyu_rate_date=date(2025, 6, 1),
+                    amount_calc_mode="award_value",
+                    source_url="https://catalogodatos.gub.uy/ocds-2025.zip",
+                    award_document_url="https://example.test/award3.pdf",
+                    metadata_json={},
+                ),
+            ]
+        )
+        session.commit()
+        session.refresh(tender)
+        return tender
+
+
 def seed_tender_page_text_buyer_only_fixture(session_manager: StubSessionManager) -> Tender:
     with session_manager.session() as session:
         tender = Tender(
@@ -763,6 +859,23 @@ def test_tender_enrichment_does_not_link_buyer_rut_as_supplier() -> None:
 
     assert enrichment.status_code == 200
     assert enrichment.json()["suppliers"] == []
+
+
+def test_tender_enrichment_marks_award_tax_id_as_linker_grade() -> None:
+    session_manager = build_session_manager()
+    seed_tender_award_tax_fact_fixture(session_manager)
+    client = build_client(session_manager)
+
+    enrichment = client.get("/api/v1/tenders/arce-current-calls:award-tax-fact/enrichment")
+
+    assert enrichment.status_code == 200
+    payload = enrichment.json()
+    assert payload["suppliers"][0]["tax_id"] == "216684990015"
+    assert payload["suppliers"][0]["source_fact"] == "award_supplier_tax_id"
+    assert payload["suppliers"][0]["link_basis"] == "fact_tax_id"
+    assert payload["supplier_evidence_documents"][0]["strongest_supplier_fact_name"] == "award_supplier_tax_id"
+    assert payload["supplier_evidence_documents"][0]["strongest_supplier_fact_grade"] == "linker_grade"
+    assert payload["supplier_evidence_documents"][0]["strongest_supplier_fact_reason"] == "RUT explicito en contexto de adjudicacion."
 
 
 def test_tender_enrichment_does_not_link_buyer_fact_tax_id_as_supplier() -> None:

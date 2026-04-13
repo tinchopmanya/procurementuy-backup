@@ -72,6 +72,12 @@ STRONG_FACT_REASON_BY_NAME = {
     "award_supplier_name": ("strong_candidate", "Razon social explicita en contexto de adjudicacion."),
     "supplier_name": ("strong_candidate", "Razon social explicita en contexto de proveedor."),
 }
+STRONG_FACT_PRIORITY = {
+    "award_supplier_tax_id": 4,
+    "supplier_tax_id": 3,
+    "award_supplier_name": 2,
+    "supplier_name": 1,
+}
 PUBLIC_BUYER_NAME_HINTS = (
     "MINISTERIO ",
     "INTENDENCIA ",
@@ -309,6 +315,7 @@ def _document_supplier_evidence_items(session, tender_id: uuid.UUID, organizatio
                 "supplier_fact_names": set(),
                 "buyer_context_hits": 0,
                 "strongest_supplier_fact_name": None,
+                "strongest_supplier_fact_confidence_raw": None,
                 "strongest_supplier_fact_confidence": None,
                 "strongest_supplier_fact_snippet": None,
                 "strongest_supplier_fact_value": None,
@@ -329,7 +336,25 @@ def _document_supplier_evidence_items(session, tender_id: uuid.UUID, organizatio
             else:
                 current["supplier_fact_names"].add(row.fact_name)
                 confidence = float(row.confidence or 0.0)
-                if current["strongest_supplier_fact_confidence"] is None or confidence > current["strongest_supplier_fact_confidence"]:
+                current_confidence_raw = current["strongest_supplier_fact_confidence_raw"]
+                current_priority = STRONG_FACT_PRIORITY.get(current["strongest_supplier_fact_name"], 0)
+                candidate_priority = STRONG_FACT_PRIORITY.get(row.fact_name, 0)
+                if (
+                    current_confidence_raw is None
+                    or confidence > current_confidence_raw
+                    or (
+                        abs(confidence - current_confidence_raw) < 1e-9
+                        and candidate_priority > current_priority
+                    )
+                    or (
+                        candidate_priority > current_priority
+                        and confidence >= (current_confidence_raw - 0.01)
+                    )
+                    or (
+                        round(confidence, 2) == round(current_confidence_raw, 2)
+                        and candidate_priority > current_priority
+                    )
+                ):
                     grade, reason = strongest_fact_grade_and_reason(
                         row.fact_name,
                         row.fact_value_text or row.fact_value,
@@ -337,6 +362,7 @@ def _document_supplier_evidence_items(session, tender_id: uuid.UUID, organizatio
                         organization_name=organization_name,
                     )
                     current["strongest_supplier_fact_name"] = row.fact_name
+                    current["strongest_supplier_fact_confidence_raw"] = confidence
                     current["strongest_supplier_fact_confidence"] = round(confidence, 2)
                     current["strongest_supplier_fact_snippet"] = row.source_snippet
                     current["strongest_supplier_fact_value"] = row.fact_value_text or row.fact_value

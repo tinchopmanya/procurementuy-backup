@@ -58,6 +58,12 @@ La empresa adjudicataria en concepto de pagos salariales debera presentar consta
 El oferente cuya oferta haya sido adjudicada debera concurrir dentro de los 5 dias habiles.
 """.strip()
 
+PAGE_7_AWARD_TABLE = """
+Resolucion de adjudicacion
+Proveedor adjudicatario | RUT
+ACME SA | 216684990015
+""".strip()
+
 
 class StubSessionManager:
     def __init__(self, session_factory) -> None:
@@ -218,6 +224,21 @@ def test_extract_structured_facts_rejects_generic_award_supplier_language() -> N
 
     assert "award_supplier_name" not in fact_names
     assert "supplier_name" not in fact_names
+
+
+def test_extract_structured_facts_detects_award_pair_from_table_line() -> None:
+    page_texts = [
+        DocumentPageText(document_id=None, page_number=7, text_content=PAGE_7_AWARD_TABLE, extraction_method="pdf_native_pypdf"),
+    ]
+
+    facts = extract_structured_facts(page_texts)
+    fact_map = {fact.fact_name: fact for fact in facts}
+
+    assert fact_map["award_supplier_tax_id"].fact_value == "216684990015"
+    assert fact_map["award_supplier_tax_id"].confidence >= 0.995
+    assert fact_map["award_supplier_name"].fact_value == "ACME SA"
+    assert fact_map["award_supplier_name"].confidence >= 0.995
+    assert "ACME SA" in fact_map["award_supplier_tax_id"].source_snippet
 
 
 def test_extract_structured_facts_service_persists_facts_with_evidence() -> None:

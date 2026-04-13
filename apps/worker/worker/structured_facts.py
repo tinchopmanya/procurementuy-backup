@@ -77,6 +77,11 @@ COMPANY_SUFFIX_TOKENS = {
     "SOCIEDAD DE RESPONSABILIDAD LIMITADA",
 }
 SUPPLIER_NAME_CONNECTOR_TOKENS = {"DE", "DEL", "LA", "LAS", "LOS", "Y", "E"}
+AWARD_CONTEXT_PATTERNS = (
+    re.compile(r"(?i)\b(resoluci[oó]n\s+de\s+adjudicaci[oó]n|acto\s+de\s+adjudicaci[oó]n|se\s+adjudica\s+a|adjud[ií]case|oferente\s+adjudicado)\b"),
+    re.compile(r"(?i)\b(proveedor\s+adjudicatario|empresa\s+adjudicataria|firma\s+adjudicataria|contratista)\b"),
+    re.compile(r"(?i)\b(adjudicatario|adjudicataria)\b.*\b(rut|ruc|raz[oó]n\s+social|empresa|proveedor)\b"),
+)
 
 
 @dataclass(slots=True)
@@ -383,6 +388,98 @@ def first_match_fact(
     return None
 
 
+def _line_has_award_context(line: str) -> bool:
+    normalized = normalize_spaces(line)
+    if not normalized:
+        return False
+    return any(pattern.search(normalized) for pattern in AWARD_CONTEXT_PATTERNS)
+
+
+def _table_like_delimiter_present(line: str) -> bool:
+    return any(token in line for token in ("|", ";", "\t")) or bool(re.search(r"\s{2,}", line))
+
+
+def _extract_award_pair_facts_from_lines(page_number: int, page_text: str) -> list[CandidateFact]:
+    raw_lines = [normalize_spaces(part) for part in re.split(r"[\r\n]+", page_text) if normalize_spaces(part)]
+    if not raw_lines:
+        return []
+    facts: list[CandidateFact] = []
+    header_present = any(
+        ("rut" in line.lower() or "ruc" in line.lower())
+        and (
+            "razon social" in line.lower()
+            or "razón social" in line.lower()
+            or "empresa" in line.lower()
+            or "proveedor" in line.lower()
+            or "adjudicatario" in line.lower()
+        )
+        for line in raw_lines
+    )
+    pair_patterns = (
+        re.compile(
+            r"(?i)(?P<name>[A-ZÁÉÍÓÚÑ0-9][A-ZÁÉÍÓÚÑ0-9 .,&/\-]{2,120}?)(?:\s{2,}|\s*\|\s*|\s*;\s*|\s+)(?:RUT|RUC)\s*[:\-]?\s*(?P<tax>\d[\d\.\-]{7,20})"
+        ),
+        re.compile(
+            r"(?i)(?P<name>[A-ZÁÉÍÓÚÑ0-9][A-ZÁÉÍÓÚÑ0-9 .,&/\-]{2,120}?)\s+(?:RUT|RUC)\s*[:\-]?\s*(?P<tax>\d[\d\.\-]{7,20})"
+        ),
+        re.compile(
+            r"(?i)(?:RUT|RUC)\s*[:\-]?\s*(?P<tax>\d[\d\.\-]{7,20})(?:\s{2,}|\s*\|\s*|\s*;\s*|\s+)(?P<name>[A-ZÁÉÍÓÚÑ0-9][A-ZÁÉÍÓÚÑ0-9 .,&/\-]{2,120})"
+        ),
+    )
+    header_pair_patterns = (
+        re.compile(
+            r"(?i)(?P<name>[A-ZÁÉÍÓÚÑ0-9][A-ZÁÉÍÓÚÑ0-9 .,&/\-]{2,120}?)(?:\s{2,}|\s*\|\s*|\s*;\s*|\t+)(?P<tax>\d[\d\.\-]{7,20})"
+        ),
+        re.compile(
+            r"(?i)(?P<tax>\d[\d\.\-]{7,20})(?:\s{2,}|\s*\|\s*|\s*;\s*|\t+)(?P<name>[A-ZÁÉÍÓÚÑ0-9][A-ZÁÉÍÓÚÑ0-9 .,&/\-]{2,120})"
+        ),
+    )
+    for index, line in enumerate(raw_lines):
+        context_lines = raw_lines[max(0, index - 1) : min(len(raw_lines), index + 2)]
+        context_text = " ".join(context_lines)
+        context_strong = _line_has_award_context(context_text) or (header_present and _table_like_delimiter_present(line))
+        if not context_strong:
+            continue
+        active_patterns = pair_patterns + (header_pair_patterns if header_present else ())
+        for pattern in active_patterns:
+            match = pattern.search(line)
+            if not match:
+                continue
+            normalized_tax = normalize_tax_id(match.group("tax"))
+            normalized_name = normalize_supplier_name_strong(match.group("name"))
+            if normalized_tax is None or normalized_name is None:
+                continue
+            snippet = normalize_spaces(context_text)
+            facts.append(
+                CandidateFact(
+                    fact_name="award_supplier_tax_id",
+                    fact_value=normalized_tax.fact_value,
+                    fact_value_text=normalized_tax.fact_value_text,
+                    fact_value_num=None,
+                    unit=None,
+                    source_snippet=snippet,
+                    page_from=page_number,
+                    page_to=page_number,
+                    confidence=0.995,
+                )
+            )
+            facts.append(
+                CandidateFact(
+                    fact_name="award_supplier_name",
+                    fact_value=normalized_name.fact_value,
+                    fact_value_text=normalized_name.fact_value_text,
+                    fact_value_num=None,
+                    unit=None,
+                    source_snippet=snippet,
+                    page_from=page_number,
+                    page_to=page_number,
+                    confidence=0.995,
+                )
+            )
+            break
+    return facts
+
+
 def choose_better_fact(current: CandidateFact | None, candidate: CandidateFact) -> CandidateFact:
     if current is None:
         return candidate
@@ -548,6 +645,8 @@ def extract_facts_from_page(page_number: int, page_text: str) -> list[CandidateF
         fact = first_match_fact(page_number, page_text, fact_name, patterns, normalizer)
         if fact is not None:
             facts.append(fact)
+
+    facts.extend(_extract_award_pair_facts_from_lines(page_number, page_text))
 
     fact_by_name = {fact.fact_name: fact for fact in facts}
     if "award_supplier_tax_id" in fact_by_name and "award_supplier_name" in fact_by_name:

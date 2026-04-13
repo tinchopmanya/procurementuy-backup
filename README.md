@@ -25,6 +25,7 @@ La base actual ya cubre un flujo operativo minimo:
 - M7.5 con extraction legacy/archive para `doc`, `xls`, `zip`, `rar` y `7z` cuando el contenedor dispone de tooling de lectura
 - M7.6 con promotion de supplier evidence a strong facts y visibilidad de strongest fact por documento en tender detail
 - M7.7 con linker-grade supplier facts, bajando strong facts genericos y degradando evidencia no name-like a `supplier_terms_only`
+- M7.8 con linker-grade tax id extraction para pares nombre+RUT en resoluciones, tablas y filas tabulares de adjudicacion
 - carga defensiva en UI para que Inbox/Ops no caigan por una sola request fallida
 - paginacion y orden client-side en Inbox, Alerts, Tasks y descargas recientes de Ops
 - estados de loading, empty y error en vistas principales
@@ -513,6 +514,11 @@ Que parte quedo parcial o transicional:
   - se rechazan frases contractuales genericas y valores que no parecen razon social o nombre de persona/proveedor
   - tender enrichment agrega `strongest_supplier_fact_value`, `strongest_supplier_fact_grade` y `strongest_supplier_fact_reason`
   - `linker_grade` queda reservado para evidencia utilizable por el linker conservador; `strong_candidate` deja visible evidencia fuerte pero todavia no resoluble
+- Linker-grade tax id extraction:
+  - se agrego una pasada especifica para pares `nombre + RUT` en lineas/tablas con contexto de adjudicacion
+  - esa pasada prioriza filas tipo `Proveedor adjudicatario | RUT` y variantes tabulares con `|`, `;`, tabs o columnas por espacios
+  - cuando encuentra el par, genera `award_supplier_tax_id` y `award_supplier_name` con confidence alta y snippet comun
+  - tender enrichment ahora prioriza `award_supplier_tax_id` como strongest fact cuando comparte evidencia con el nombre
 
 Comandos principales:
 
@@ -614,6 +620,31 @@ Validacion real cerrada en esta iteracion:
     - ahora queda en `supplier_terms_only` con `strongest_supplier_fact_* = null`
   - en la muestra viva de `50` tenders recientes el linker conservador siguio en `resolved_count=0`
   - conclusion honesta: M7.7 mejoro la calidad linker-grade reduciendo falsos strong facts, pero aun faltan mas casos con `award_supplier_tax_id` o razon social explicitamente resoluble
+- Validacion M7.8:
+  - tests:
+    - `pytest tests/test_structured_facts.py tests/test_enrichment.py -q`
+    - `pytest tests/test_document_text.py tests/test_admin.py tests/test_web_ui.py tests/test_discovery.py tests/test_tender_documents.py -q`
+  - validacion controlada:
+    - `extract_structured_facts` sobre `Resolucion de adjudicacion / Proveedor adjudicatario | RUT / ACME SA | 216684990015` devuelve:
+      - `award_supplier_tax_id=216684990015`
+      - `award_supplier_name=ACME SA`
+      - `confidence=0.995`
+    - tender enrichment controlado deja:
+      - `source_fact=award_supplier_tax_id`
+      - `strongest_supplier_fact_name=award_supplier_tax_id`
+      - `strongest_supplier_fact_grade=linker_grade`
+      - `strongest_supplier_fact_reason=RUT explicito en contexto de adjudicacion.`
+  - validacion viva:
+    - `docker compose up -d --build api worker`
+    - `docker compose exec -T api python -m worker.jobs.extract_structured_facts --limit 700`
+    - corrida viva observada: `documents_seen=620`, `facts_written=565`
+    - fact counts vivos tras el endurecimiento:
+      - `award_supplier_name=74`
+      - `supplier_name=106`
+      - `supplier_tax_id=13`
+      - `award_supplier_tax_id` sigue sin aparecer en la muestra viva reciente
+    - en la muestra viva de `50` tenders recientes el linker conservador siguio en `resolved_count=0`
+  - conclusion honesta: M7.8 mejora el camino linker-grade para evidencia tabular/resolutiva cuando existe, pero la base viva actual sigue aportando pocos pares nombre+RUT explicitos en llamados recientes
 - tests nuevos:
   - `tests/test_enrichment.py` cubre syncs controlados y endpoints de supplier/tender enrichment
   - se agregaron regresiones para fallback BCU degradado, chunking RUPE y deduplicacion intra-batch
@@ -623,6 +654,7 @@ Validacion real cerrada en esta iteracion:
   - M7.5 agrega regresiones para `doc`, `xls` y `zip` con adjuntos embebidos
   - M7.6 agrega regresiones para `award_supplier_tax_id`, `award_supplier_name`, documentos `completed_partial` y strongest fact visible en tender enrichment
   - M7.7 agrega regresiones para rechazo de `award_supplier_name` generico y para clasificacion API de strongest fact linker-grade vs ruido contractual
+  - M7.8 agrega regresiones para extraccion tabular `award_supplier_tax_id + award_supplier_name` y para prioridad de `tax_id` como strongest fact en tender enrichment
 
 Hardening adicional vigente al 2026-04-09:
 

@@ -26,7 +26,7 @@ Milestone 5E: completado
 Milestone 6: completado (lite)
 Milestone 6.1: completado
 Milestone 6.2: completado
-Milestone 7: operativo endurecido con awards history soberana inicial, supplier link conservador, acquisition de supplier evidence, extraction legacy/archive, promotion a strong facts y linker-grade hardening en llamados vigentes (M7.7)
+Milestone 7: operativo endurecido con awards history soberana inicial, supplier link conservador, acquisition de supplier evidence, extraction legacy/archive, promotion a strong facts, linker-grade hardening y tax-id extraction tabular en llamados vigentes (M7.8)
 
 ## Milestone 1
 
@@ -495,6 +495,11 @@ Implementado y util:
   - se recortan candidatos por stop markers y se descartan frases contractuales genericas como `en concepto`, `forma de pago`, `cumplimiento`, `personal asignado`
   - tender enrichment agrega `strongest_supplier_fact_value`, `strongest_supplier_fact_grade` y `strongest_supplier_fact_reason`
   - `linker_grade` queda reservado para evidencia que el linker conservador podria usar sin relajar matching; `strong_candidate` deja visible evidencia fuerte pero aun no resoluble
+- Linker-grade tax id extraction:
+  - `structured_facts` agrega una pasada especifica para pares `nombre + RUT` en contexto de adjudicacion
+  - se priorizan filas/tablas y lineas resolutivas con separadores `|`, `;`, tabs o columnas por espacios
+  - cuando aparece el par, se generan `award_supplier_tax_id` y `award_supplier_name` con snippet comun y confidence alta
+  - tender enrichment prioriza `award_supplier_tax_id` como strongest fact frente al nombre cuando ambos comparten evidencia
 
 Validacion viva razonable cerrada:
 
@@ -568,6 +573,26 @@ Validacion viva razonable cerrada:
     - ahora queda en `supplier_terms_only` con `strongest_supplier_fact_* = null`
   - la muestra viva de `50` tenders recientes siguio en `resolved_count=0`
   - conclusion honesta: M7.7 mejora calidad linker-grade por poda de strong facts falsos, pero la evidencia realmente resoluble sigue siendo escasa en llamados recientes
+- validacion M7.8:
+  - tests en verde:
+    - `tests/test_structured_facts.py`
+    - `tests/test_enrichment.py`
+    - `tests/test_document_text.py`
+    - `tests/test_admin.py`
+    - `tests/test_web_ui.py`
+    - `tests/test_discovery.py`
+    - `tests/test_tender_documents.py`
+  - validacion controlada:
+    - extraccion sobre una resolucion/tablas con `Proveedor adjudicatario | RUT / ACME SA | 216684990015` devuelve `award_supplier_tax_id` y `award_supplier_name` con `confidence=0.995`
+    - tender enrichment controlado deja `source_fact=award_supplier_tax_id`, `strongest_supplier_fact_name=award_supplier_tax_id` y `strongest_supplier_fact_grade=linker_grade`
+  - validacion viva:
+    - `docker compose up -d --build api worker`
+    - `docker compose exec -T api python -m worker.jobs.extract_structured_facts --limit 700`
+    - corrida viva observada: `documents_seen=620`, `facts_written=565`
+    - counts vivos: `award_supplier_name=74`, `supplier_name=106`, `supplier_tax_id=13`
+    - `award_supplier_tax_id` no aparecio aun en la muestra viva reciente
+    - la muestra viva de `50` tenders recientes siguio en `resolved_count=0`
+  - conclusion honesta: M7.8 deja listo el camino linker-grade para pares nombre+RUT en tablas/resoluciones, pero el cuello sigue siendo la escasez de esa evidencia explicita en llamados vigentes recientes
 - tests en verde:
   - `tests/test_enrichment.py`
   - `tests/test_document_text.py`
@@ -577,6 +602,7 @@ Validacion viva razonable cerrada:
   - `tests/test_web_ui.py`
   - M7.6 agrega regresiones para `award_supplier_tax_id`, `award_supplier_name`, documentos `completed_partial` y strongest fact visible en tender enrichment
   - M7.7 agrega regresiones para rechazo de `award_supplier_name` generico y para strongest fact linker-grade vs ruido contractual
+  - M7.8 agrega regresiones para extraccion tabular `award_supplier_tax_id + award_supplier_name` y para prioridad de `tax_id` como strongest fact en tender enrichment
 
 Parcial / honesto:
 
@@ -598,7 +624,7 @@ Parcial / honesto:
 - Supplier link en tenders vigentes:
   - el resolver conservador ya existe, pero en datos vivos sigue sin aparecer en la mayoria de los llamados porque los pliegos recientes suelen mencionar `proveedor/adjudicatario/RUT` en sentido generico o para datos del organismo comprador
   - no se activo matching por nombre difuso; solo exacto y unico contra RUPE
-  - aun con M7.7, parte de la evidencia embebida o promovida a fact fuerte sigue siendo contextual/generica y no alcanza para resolver supplier con confianza
+  - aun con M7.8, parte de la evidencia embebida o promovida a fact fuerte sigue siendo contextual/generica y no alcanza para resolver supplier con confianza
   - siguen quedando casos sin procesar o parciales en archives complejos, protegidos, muy grandes o con entries no soportados
 
 Riesgos o ajustes detectados y cerrados durante la recuperacion:
