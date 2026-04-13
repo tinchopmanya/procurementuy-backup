@@ -56,6 +56,7 @@ class DocumentQueryService:
             file_extension=_extension_from(document.file_name, document.source_url),
             source_domain=_source_domain(document.source_url),
             download_url=f"/api/v1/documents/{document.id}/download",
+            metadata_json=document.metadata_json or {},
         )
 
     def _get_document_model(self, session, document_id: str) -> Document:

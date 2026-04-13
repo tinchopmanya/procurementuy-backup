@@ -32,6 +32,7 @@ from procurement_db.models import (
     TcrResolution,
     Tender,
 )
+from procurement_utils.document_targeting import classify_document_targeting, document_priority_context
 
 
 SUPPLIER_TAX_FACTS = ("supplier_tax_id", "award_supplier_tax_id")
@@ -124,6 +125,7 @@ SUPPLIER_EVIDENCE_TERM_PATTERNS = {
     "supplier_role": re.compile(r"(?i)\b(proveedor|adjudicatario|oferente|contratista)\b"),
     "supplier_name_phrase": re.compile(r"(?i)(raz[oó]n social|empresa adjudicataria|proveedor adjudicatario)"),
 }
+ARCHIVE_ENTRY_PREFIX_PATTERN = re.compile(r"^\[archive entry:\s*(?P<entry>[^\]]+)\]\s*", re.IGNORECASE)
 
 
 def normalize_spaces(value: str | None) -> str:
@@ -287,9 +289,12 @@ def _document_supplier_evidence_items(session, tender_id: uuid.UUID, organizatio
             Document.id,
             Document.file_name,
             Document.document_type,
+            Document.title,
+            Document.metadata_json.label("document_metadata_json"),
             Document.text_extraction_status,
             Document.source_url,
             DocumentPageText.text_content,
+            DocumentPageText.metadata_json.label("page_metadata_json"),
             ExtractedFact.fact_name,
             ExtractedFact.source_snippet,
             ExtractedFact.fact_value_text,
@@ -309,6 +314,8 @@ def _document_supplier_evidence_items(session, tender_id: uuid.UUID, organizatio
                 "document_id": row.id,
                 "file_name": row.file_name,
                 "document_type": row.document_type,
+                "title": row.title,
+                "document_metadata_json": row.document_metadata_json or {},
                 "text_extraction_status": row.text_extraction_status,
                 "source_url": row.source_url,
                 "matched_terms": set(),
@@ -321,8 +328,51 @@ def _document_supplier_evidence_items(session, tender_id: uuid.UUID, organizatio
                 "strongest_supplier_fact_value": None,
                 "strongest_supplier_fact_grade": None,
                 "strongest_supplier_fact_reason": None,
+                "targeting_entry_name": None,
+                "targeting_entry_bucket": None,
+                "targeting_entry_rank": None,
+                "targeting": classify_document_targeting(
+                    document_type=row.document_type,
+                    file_name=row.file_name,
+                    title=row.title,
+                    source_label=(row.document_metadata_json or {}).get("source_label"),
+                    link_text=(row.document_metadata_json or {}).get("source_link_text"),
+                    link_context=(row.document_metadata_json or {}).get("source_link_context"),
+                ),
             },
         )
+        if row.text_content:
+            entry_metadata = row.page_metadata_json or {}
+            entry_name = entry_metadata.get("archive_entry_name")
+            if not entry_name:
+                match = ARCHIVE_ENTRY_PREFIX_PATTERN.match(row.text_content)
+                if match:
+                    entry_name = normalize_spaces(match.group("entry"))
+            if entry_name:
+                entry_targeting = classify_document_targeting(
+                    document_type=row.document_type,
+                    file_name=row.file_name,
+                    title=row.title,
+                    source_label=(row.document_metadata_json or {}).get("source_label"),
+                    link_text=(row.document_metadata_json or {}).get("source_link_text"),
+                    link_context=(row.document_metadata_json or {}).get("source_link_context"),
+                    entry_name=entry_name,
+                )
+                if (
+                    entry_targeting.targeting_priority < current["targeting"].targeting_priority
+                    or (
+                        entry_targeting.targeting_priority == current["targeting"].targeting_priority
+                        and current["targeting_entry_name"] is None
+                    )
+                ):
+                    current["targeting"] = entry_targeting
+                    current["targeting_entry_name"] = entry_name
+                    current["targeting_entry_bucket"] = entry_metadata.get("targeting_bucket") or entry_targeting.targeting_label
+                    current["targeting_entry_rank"] = entry_metadata.get("archive_entry_rank")
+            if current.get("targeting_entry_bucket") is None and entry_metadata.get("targeting_bucket"):
+                current["targeting_entry_bucket"] = entry_metadata.get("targeting_bucket")
+            if current.get("targeting_entry_rank") is None and entry_metadata.get("archive_entry_rank"):
+                current["targeting_entry_rank"] = entry_metadata.get("archive_entry_rank")
         if row.fact_name in (*SUPPLIER_TAX_FACTS, *SUPPLIER_NAME_FACTS):
             supplier_name = row.fact_value_text or row.fact_value
             if row.fact_name in SUPPLIER_NAME_FACTS and looks_generic_supplier_name(supplier_name):
@@ -376,28 +426,40 @@ def _document_supplier_evidence_items(session, tender_id: uuid.UUID, organizatio
     for current in by_document.values():
         supplier_fact_names = sorted(current["supplier_fact_names"])
         matched_terms = sorted(current["matched_terms"])
+        targeting = current["targeting"]
         if supplier_fact_names:
             evidence_status = "supplier_fact"
-            evidence_score = 100
+            evidence_score = 100 if targeting.adjudication_candidate else 95
         elif current["buyer_context_hits"]:
             evidence_status = "buyer_context_only"
             evidence_score = 15
         elif matched_terms:
             evidence_status = "supplier_terms_only"
-            evidence_score = 65 if "rut_or_ruc" in matched_terms and "supplier_role" in matched_terms else 40
+            evidence_score = 75 if targeting.adjudication_candidate else 65 if "rut_or_ruc" in matched_terms and "supplier_role" in matched_terms else 40
         else:
             evidence_status = "no_supplier_evidence"
-            evidence_score = 0
+            evidence_score = 5 if targeting.adjudication_candidate else 0
         items.append(
             {
                 "document_id": current["document_id"],
                 "file_name": current["file_name"],
                 "document_type": current["document_type"],
+                "source_title": current["document_metadata_json"].get("source_title") or current["title"],
+                "source_label": current["document_metadata_json"].get("source_label"),
+                "source_link_context": current["document_metadata_json"].get("source_link_context"),
                 "text_extraction_status": current["text_extraction_status"],
                 "evidence_status": evidence_status,
                 "evidence_score": evidence_score,
+                "adjudication_candidate": targeting.adjudication_candidate,
+                "adjudication_hint": targeting.adjudication_hint,
+                "targeting_entry_name": current["targeting_entry_name"],
+                "targeting_entry_bucket": current.get("targeting_entry_bucket"),
+                "targeting_entry_rank": current.get("targeting_entry_rank"),
+                "targeting_reasons": targeting.targeting_reasons,
                 "matched_terms": matched_terms,
                 "supplier_fact_names": supplier_fact_names,
+                "low_value_document": targeting.low_value_document,
+                "low_value_reason": targeting.low_value_reason,
                 "strongest_supplier_fact_name": current["strongest_supplier_fact_name"],
                 "strongest_supplier_fact_confidence": current["strongest_supplier_fact_confidence"],
                 "strongest_supplier_fact_value": current["strongest_supplier_fact_value"],
@@ -407,7 +469,35 @@ def _document_supplier_evidence_items(session, tender_id: uuid.UUID, organizatio
                 "source_url": current["source_url"],
             }
         )
-    items.sort(key=lambda item: (-item["evidence_score"], item["file_name"]))
+    items.sort(
+        key=lambda item: (
+            0 if item["strongest_supplier_fact_grade"] == "linker_grade" else 1,
+            document_priority_context(
+                document_type=item["document_type"],
+                file_name=item["file_name"],
+                title=item["source_title"],
+                metadata_json={
+                    "source_label": item["source_label"],
+                    "source_link_context": item["source_link_context"],
+                    "archive_entry_summaries": (
+                        [
+                            {
+                                "entry_name": item["targeting_entry_name"],
+                                "entry_rank": item["targeting_entry_rank"],
+                                "targeting_bucket": item["targeting_entry_bucket"],
+                                "targeting_reasons": item["targeting_reasons"],
+                            }
+                        ]
+                        if item["targeting_entry_name"]
+                        else []
+                    ),
+                },
+            ).targeting_priority,
+            -(item["evidence_score"] or 0),
+            item["targeting_entry_rank"] if item["targeting_entry_rank"] is not None else 9999,
+            item["file_name"],
+        )
+    )
     return items
 
 

@@ -1,6 +1,6 @@
 # ROADMAP STATUS
 
-Fecha de actualizacion: 2026-04-12
+Fecha de actualizacion: 2026-04-13
 
 ## Referencia vigente
 
@@ -26,7 +26,7 @@ Milestone 5E: completado
 Milestone 6: completado (lite)
 Milestone 6.1: completado
 Milestone 6.2: completado
-Milestone 7: operativo endurecido con awards history soberana inicial, supplier link conservador, acquisition de supplier evidence, extraction legacy/archive, promotion a strong facts, linker-grade hardening y tax-id extraction tabular en llamados vigentes (M7.8)
+Milestone 7: operativo endurecido con awards history soberana inicial, supplier link conservador, acquisition de supplier evidence, extraction legacy/archive, promotion a strong facts, linker-grade hardening, tax-id extraction tabular, adjudication evidence targeting, source metadata surfacing y metadata-driven prioritization en llamados vigentes (M7.11)
 
 ## Milestone 1
 
@@ -500,6 +500,23 @@ Implementado y util:
   - se priorizan filas/tablas y lineas resolutivas con separadores `|`, `;`, tabs o columnas por espacios
   - cuando aparece el par, se generan `award_supplier_tax_id` y `award_supplier_name` con snippet comun y confidence alta
   - tender enrichment prioriza `award_supplier_tax_id` como strongest fact frente al nombre cuando ambos comparten evidencia
+- Adjudication evidence targeting:
+  - se agrego un helper compartido para clasificar documentos y entries como `adjudication_candidate`, `supplier_evidence_candidate`, `low_value_document` o `baseline`
+  - discovery/governance documental ahora persiste esas banderas en metadata de `dataset_resource` / queue
+  - `document_text` prioriza entries embebidas de archives usando esas heuristicas, favoreciendo resoluciones, cuadros comparativos, ofertas y archivos con `RUT`/`proveedor`
+  - tender enrichment muestra por documento `adjudication_candidate`, `adjudication_hint`, `low_value_document`, `low_value_reason` y `targeting_entry_name`
+  - ops agrega KPIs `documents_adjudication_candidates` y `documents_low_value`
+- Source metadata & archive-entry evidence surfacing:
+  - `documents.metadata_json` persiste metadata de origen del adjunto ARCE: `source_title`, `source_label`, `source_link_text`, `source_link_context`
+  - `document_page_text.metadata_json` persiste metadata por entry embebida: `archive_entry_name`, `archive_entry_ext`, `archive_entry_rank`, `targeting_bucket`, `targeting_reasons`
+  - `extract_document_text` deja tambien `archive_prioritized_entry_name`, `archive_prioritized_entry_bucket` y `archive_entry_summaries` a nivel documento
+  - discovery/queue puede clasificar mejor adjuntos con nombre externo generico usando metadata de origen en vez de depender solo del file name
+  - tender enrichment, document detail, document text API y ops exponen esa metadata estructurada sin depender solo del prefijo renderizado `[archive entry: ...]`
+- Metadata-driven evidence prioritization:
+  - se agrega una prioridad efectiva por documento que combina `source_title`, `source_label`, `source_link_text`, `source_link_context` y `archive_entry_summaries`
+  - `extract_document_text` y `extract_structured_facts` ahora aplican esa prioridad antes del `limit`, en vez de depender solo de recencia
+  - tender enrichment ordena `supplier_evidence_documents` con la misma logica para promover primero evidencia adjudicatoria o supplier-grade
+  - la prioridad favorece `adjudication_candidate`, luego `supplier_evidence_candidate`, y deja atras `baseline/low_value_document` sin tocar el linker conservador
 
 Validacion viva razonable cerrada:
 
@@ -590,9 +607,81 @@ Validacion viva razonable cerrada:
     - `docker compose exec -T api python -m worker.jobs.extract_structured_facts --limit 700`
     - corrida viva observada: `documents_seen=620`, `facts_written=565`
     - counts vivos: `award_supplier_name=74`, `supplier_name=106`, `supplier_tax_id=13`
-    - `award_supplier_tax_id` no aparecio aun en la muestra viva reciente
-    - la muestra viva de `50` tenders recientes siguio en `resolved_count=0`
+  - `award_supplier_tax_id` no aparecio aun en la muestra viva reciente
+  - la muestra viva de `50` tenders recientes siguio en `resolved_count=0`
   - conclusion honesta: M7.8 deja listo el camino linker-grade para pares nombre+RUT en tablas/resoluciones, pero el cuello sigue siendo la escasez de esa evidencia explicita en llamados vigentes recientes
+- validacion M7.9:
+  - tests en verde:
+    - `tests/test_discovery.py`
+    - `tests/test_admin.py`
+    - `tests/test_enrichment.py`
+    - `tests/test_document_text.py`
+    - `tests/test_web_ui.py`
+    - `tests/test_structured_facts.py`
+    - `tests/test_tender_documents.py`
+  - validacion viva sobre Docker rebuildado:
+    - `docker compose up -d --build api worker`
+    - `docker compose exec -T api alembic upgrade head`
+    - `docker compose exec -T api alembic current` -> `20260412_0014 (head)`
+    - `docker compose exec -T api python -m worker.jobs.extract_document_text --limit 120` -> `documents_seen=120`, `documents_extracted=104`, `pages_written=1365`
+    - `docker compose exec -T api python -m worker.jobs.extract_structured_facts --limit 120` -> `facts_written=17`
+  - evidencia viva:
+    - `GET /api/v1/admin/operations/summary` ya devuelve `documents_adjudication_candidates=11` y `documents_low_value=622`
+    - `GET /api/v1/tenders/arce-current-calls:1307102/enrichment` expone `targeting_entry_name` para evidencia embebida en archives
+    - `GET /api/v1/tenders/arce-current-calls:1330518/enrichment` muestra documentos `adjudication_candidate` sin crear supplier links falsos
+  - conclusion honesta:
+    - en una muestra viva de `120` documentos recientes el targeting quedo en `100 baseline`, `17 low_value_document` y `3 supplier_evidence_candidate`
+    - la mejora principal de M7.9 es seleccionar y explicar mejor que documentos/entries merecen prioridad; no cambia el matching ni inventa evidencia de adjudicacion explicita donde los llamados recientes no la traen
+- validacion M7.10:
+  - tests en verde:
+    - `tests/test_discovery.py`
+    - `tests/test_admin.py`
+    - `tests/test_document_text.py`
+    - `tests/test_enrichment.py`
+    - `tests/test_structured_facts.py`
+    - `tests/test_web_ui.py`
+    - `tests/test_tender_documents.py`
+  - validacion viva sobre Docker rebuildado:
+    - `docker compose up -d --build api worker`
+    - `docker compose exec -T api alembic heads` -> `20260413_0015 (head)`
+    - `docker compose exec -T api alembic upgrade head`
+    - `docker compose exec -T api python -m worker.jobs.fetch_tender_documents --limit 20` -> `tenders_seen=20`, `documents_detected=31`, `documents_written=0`
+    - `docker compose exec -T api python -m worker.jobs.extract_document_text --limit 80` -> `documents_seen=80`, `documents_extracted=76`, `pages_written=762`
+  - evidencia viva:
+    - `GET /api/v1/admin/operations/summary` devuelve `documents_adjudication_candidates=11`, `documents_with_archive_entry_metadata=8`, `documents_low_value=622`
+    - `GET /api/v1/documents/2c8a233d-0821-4773-8c5f-614cd3982fa8` devuelve `metadata_json` con `source_title=Pliego principal`, `source_label=Pliego principal`, `source_link_text=pedido_1330774.odt`, `source_link_context=xml:compra/nombre_pliego`
+    - `GET /api/v1/documents/50aef5ab-fe03-4131-96f4-80aeddf74726/text` devuelve metadata estructurada por pagina para archive entries, incluyendo `archive_entry_name`, `archive_entry_rank` y `targeting_bucket=supplier_evidence_candidate`
+    - `GET /api/v1/tenders/arce-current-calls:1307102/enrichment` ya muestra `source_title`, `targeting_entry_name`, `targeting_entry_bucket`, `targeting_entry_rank` y `targeting_reasons`
+  - conclusion honesta:
+    - M7.10 mejora selection/explainability para adjuntos con naming externo generico
+    - no cambia el matching ni crea supplier links por si mismo; prepara mejor el terreno para targeting y priorizacion posteriores
+- validacion M7.11:
+  - tests en verde:
+    - `tests/test_document_text.py`
+    - `tests/test_structured_facts.py`
+    - `tests/test_enrichment.py`
+    - `tests/test_discovery.py`
+    - `tests/test_admin.py`
+    - `tests/test_web_ui.py`
+    - `tests/test_tender_documents.py`
+  - validacion viva sobre Docker rebuildado:
+    - `docker compose up -d --build api worker`
+    - `docker compose exec -T api alembic heads` -> `20260413_0015 (head)`
+    - `docker compose exec -T api alembic current` -> `20260413_0015 (head)`
+    - `docker compose exec -T api python -m worker.jobs.extract_document_text --limit 80` -> `documents_seen=80`, `documents_extracted=75`, `pages_written=574`
+    - `docker compose exec -T api python -m worker.jobs.extract_structured_facts --limit 80` -> `documents_seen=80`, `facts_written=91`
+  - comparacion viva naive vs metadata-driven:
+    - top 80 de `extract_document_text` por orden viejo: `76 baseline`, `2 supplier_evidence_candidate`, `2 low_value_document`
+    - top 80 con prioridad M7.11: `11 adjudication_candidate`, `20 supplier_evidence_candidate`, `49 baseline`
+    - top 80 de `extract_structured_facts` por orden viejo: `49 baseline`, `19 supplier_evidence_candidate`, `11 adjudication_candidate`, `1 low_value_document`
+    - top 80 con prioridad M7.11: `50 baseline`, `19 supplier_evidence_candidate`, `11 adjudication_candidate`
+  - impacto honesto sobre facts linker-grade en muestra viva:
+    - lote naive: `docs_with_award_supplier_tax_id=0`, `docs_with_award_pair=0`, `docs_with_linker_grade_tax_fact=1`
+    - lote priorizado: `docs_with_award_supplier_tax_id=0`, `docs_with_award_pair=0`, `docs_with_linker_grade_tax_fact=1`
+  - conclusion honesta:
+    - M7.11 mejora claramente la seleccion del lote documental para `extract_document_text`
+    - en `extract_structured_facts` la muestra viva reciente sigue limitada por la escasez de adjudicaciones con `RUT` explicito; no hubo salto observable aun en `award_supplier_tax_id`
+    - el avance viene de priorizacion documental, no de matching mas laxo
 - tests en verde:
   - `tests/test_enrichment.py`
   - `tests/test_document_text.py`
@@ -603,6 +692,8 @@ Validacion viva razonable cerrada:
   - M7.6 agrega regresiones para `award_supplier_tax_id`, `award_supplier_name`, documentos `completed_partial` y strongest fact visible en tender enrichment
   - M7.7 agrega regresiones para rechazo de `award_supplier_name` generico y para strongest fact linker-grade vs ruido contractual
   - M7.8 agrega regresiones para extraccion tabular `award_supplier_tax_id + award_supplier_name` y para prioridad de `tax_id` como strongest fact en tender enrichment
+  - M7.10 agrega regresiones para persistencia de metadata de adjunto, metadata estructurada por archive entry y surfaced fields nuevos en admin/discovery/document APIs/tender enrichment
+  - M7.11 agrega regresiones para aplicar prioridad efectiva antes del `limit` en `extract_document_text` y `extract_structured_facts`, y para mantener arriba la evidencia supplier mas util en tender enrichment
 
 Parcial / honesto:
 
@@ -624,8 +715,11 @@ Parcial / honesto:
 - Supplier link en tenders vigentes:
   - el resolver conservador ya existe, pero en datos vivos sigue sin aparecer en la mayoria de los llamados porque los pliegos recientes suelen mencionar `proveedor/adjudicatario/RUT` en sentido generico o para datos del organismo comprador
   - no se activo matching por nombre difuso; solo exacto y unico contra RUPE
-  - aun con M7.8, parte de la evidencia embebida o promovida a fact fuerte sigue siendo contextual/generica y no alcanza para resolver supplier con confianza
+- aun con M7.8, parte de la evidencia embebida o promovida a fact fuerte sigue siendo contextual/generica y no alcanza para resolver supplier con confianza
+- aun con M7.9, muchos documentos con facts fuertes siguen viniendo bajo nombres de archivo genericos (`pliego`, `aclaracion`) y el targeting solo puede mejorar explicabilidad/priorizacion cuando detecta señales internas o de entry
   - siguen quedando casos sin procesar o parciales en archives complejos, protegidos, muy grandes o con entries no soportados
+- aun con M7.10, la metadata de origen y de archive entry mejora mucho la trazabilidad y la clasificacion, pero no sustituye evidencia de adjudicacion explicita cuando el adjunto reciente solo trae pliegos o circulares genericas
+- aun con M7.11, la priorizacion basada en metadata mejora mucho la composicion del lote a procesar, pero no crea `award_supplier_tax_id` nuevos cuando la fuente viva reciente sigue sin traer RUT explicito de adjudicacion
 
 Riesgos o ajustes detectados y cerrados durante la recuperacion:
 
@@ -634,4 +728,4 @@ Riesgos o ajustes detectados y cerrados durante la recuperacion:
 
 ## Siguiente foco recomendado
 
-Empujar mas casos hacia `award_supplier_tax_id` explicito y exact matchable: priorizar tablas, anexos y resoluciones donde razon social y RUT aparezcan juntos, y luego medir cuantos de esos facts pasan efectivamente a `linker_grade`. El siguiente salto de valor ya no es abrir formatos ni mostrar mas evidence, sino convertir mas evidence util en supplier links reales sin relajar matching.
+Atacar ahora los lotes ya priorizados con targeting mas fino por resolucion/adjudicacion real: usar `source_link_context`, `archive_entry_summaries` y buckets efectivos para separar mejor resoluciones de prorroga/aprobacion de llamado vs adjudicaciones con identidad supplier. El siguiente salto de valor ya no es priorizar mejor en general, sino convertir esa mejor seleccion en mas `award_supplier_tax_id` reales sin relajar matching.

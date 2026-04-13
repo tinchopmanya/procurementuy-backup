@@ -50,6 +50,7 @@ from procurement_db.models import (
     TenderScore,
     WorkflowTask,
 )
+from procurement_utils.document_targeting import classify_document_targeting
 
 
 ARCE_DOCUMENT_SOURCE_CODE = "arce_tender_documents"
@@ -202,8 +203,11 @@ class OperationsSummaryService:
                 documents_total=metrics["total_documents"],
                 total_downloaded_mb=_mb(metrics["total_size_bytes"]) or 0.0,
                 documents_with_text=metrics["documents_with_text"],
+                documents_adjudication_candidates=metrics["documents_adjudication_candidates"],
+                documents_with_archive_entry_metadata=metrics["documents_with_archive_entry_metadata"],
                 documents_with_supplier_evidence=metrics["documents_with_supplier_evidence"],
                 tenders_with_supplier_evidence=metrics["tenders_with_supplier_evidence"],
+                documents_low_value=metrics["documents_low_value"],
                 facts_total=metrics["total_facts"],
                 tenders_scored=metrics["tenders_scored"],
                 alerts_total=metrics["alerts_total"],
@@ -767,6 +771,22 @@ class OperationsSummaryService:
         )
 
     def _core_metrics(self, session) -> dict[str, int | datetime | None]:
+        document_rows = session.execute(select(Document.document_type, Document.file_name, Document.title, Document.metadata_json)).all()
+        documents_adjudication_candidates = 0
+        documents_low_value = 0
+        for row in document_rows:
+            targeting = classify_document_targeting(
+                document_type=row.document_type,
+                file_name=row.file_name,
+                title=row.title,
+                source_label=(row.metadata_json or {}).get("source_label"),
+                link_text=(row.metadata_json or {}).get("source_link_text"),
+                link_context=(row.metadata_json or {}).get("source_link_context"),
+            )
+            if targeting.adjudication_candidate:
+                documents_adjudication_candidates += 1
+            if targeting.low_value_document:
+                documents_low_value += 1
         duplicate_counts = (
             select(
                 Document.tender_id.label("tender_id"),
@@ -799,6 +819,11 @@ class OperationsSummaryService:
                 select(func.count()).select_from(Document).where(Document.text_extraction_status == "completed")
             )
             or 0,
+            "documents_adjudication_candidates": documents_adjudication_candidates,
+            "documents_with_archive_entry_metadata": session.scalar(
+                select(func.count()).select_from(Document).where(func.coalesce(Document.metadata_json["archive_prioritized_entry_name"].as_string(), "") != "")
+            )
+            or 0,
             "text_pages": session.scalar(select(func.count()).select_from(DocumentPageText)) or 0,
             "documents_with_supplier_evidence": (
                 session.scalar(
@@ -826,6 +851,7 @@ class OperationsSummaryService:
                 )
                 or 0
             ),
+            "documents_low_value": documents_low_value,
             "total_facts": session.scalar(select(func.count()).select_from(ExtractedFact)) or 0,
             "documents_with_facts": session.scalar(select(func.count(func.distinct(ExtractedFact.document_id)))) or 0,
             "tenders_with_facts": session.scalar(

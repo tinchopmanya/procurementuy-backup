@@ -35,6 +35,7 @@ from procurement_db.models import (
     SourceSystem,
 )
 from procurement_utils.settings import get_settings
+from procurement_utils.document_targeting import classify_document_targeting
 
 
 DISCOVERY_POLICY_NAME = "governance_lite_v1"
@@ -167,21 +168,6 @@ def _result_status_to_queue_status(result_status: str, error_summary: str | None
     if result_status in DOWNLOAD_RUN_TERMINAL_STATUSES:
         return result_status
     return "failed"
-
-
-def _supplier_evidence_hint(document_type: str | None, file_name: str | None, effective_format: str | None) -> tuple[bool, str | None]:
-    kind = (document_type or "").lower()
-    name = (file_name or "").lower()
-    fmt = (effective_format or "").lower()
-    if kind in {"aclaracion_adjudicacion"}:
-        return True, "aclaracion de adjudicacion: alta probabilidad de evidencia supplier"
-    if any(token in name for token in ("ofert", "propuesta", "adjud", "resol", "fallo", "acta")):
-        return True, "nombre de archivo sugiere oferta/adjudicacion"
-    if fmt in {"doc", "docx", "xls", "xlsx", "odt", "ods", "html", "zip", "rar", "7z"}:
-        return True, "formato textual/office util para capturar evidencia supplier"
-    if kind in {"pliego", "aclaracion_llamado"}:
-        return False, "pliego/aclaracion general; evidencia supplier posible pero no prioritaria"
-    return False, None
 
 
 def discovery_seed_catalog() -> list[SeedDatasetDefinition]:
@@ -554,6 +540,10 @@ class DiscoveryGovernanceService:
         source_record_id: str,
         document_type: str,
         file_name: str,
+        source_title: str | None = None,
+        source_label: str | None = None,
+        source_link_text: str | None = None,
+        source_link_context: str | None = None,
         source_url: str,
         storage_path: str,
         probe_content_type: str | None = None,
@@ -629,13 +619,30 @@ class DiscoveryGovernanceService:
                 "tender_external_id": tender_external_id,
                 "source_record_id": source_record_id,
                 "document_type": document_type,
+                "title": source_title,
+                "source_label": source_label,
+                "source_link_text": source_link_text,
+                "source_link_context": source_link_context,
                 "storage_path": storage_path,
             }
-            supplier_candidate, supplier_hint = _supplier_evidence_hint(document_type, file_name, resource.format_hint)
+            targeting = classify_document_targeting(
+                document_type=document_type,
+                file_name=file_name,
+                title=source_title,
+                source_label=source_label,
+                link_text=source_link_text,
+                link_context=source_link_context,
+                effective_format=resource.format_hint,
+            )
             resource.metadata_json = {
                 **resource.metadata_json,
-                "supplier_evidence_candidate": supplier_candidate,
-                "supplier_evidence_hint": supplier_hint,
+                "adjudication_candidate": targeting.adjudication_candidate,
+                "adjudication_hint": targeting.adjudication_hint,
+                "supplier_evidence_candidate": targeting.supplier_evidence_candidate,
+                "supplier_evidence_hint": targeting.supplier_evidence_hint,
+                "low_value_document": targeting.low_value_document,
+                "low_value_reason": targeting.low_value_reason,
+                "targeting_label": targeting.targeting_label,
             }
 
             payload = self._build_score_payload(dataset, resource)
@@ -1132,14 +1139,20 @@ class DiscoveryGovernanceService:
                     candidate_vertical=dataset.candidate_vertical,
                     resource_name=resource.name,
                     resource_url=resource.resource_url,
+                    source_title=(resource.metadata_json or {}).get("title"),
+                    source_label=(resource.metadata_json or {}).get("source_label"),
                     format_hint=resource.format_hint,
                     size_bytes=resource.size_bytes,
                     size_mb=_effective_size_mb(resource),
                     total_score=float(score.total_score) if score else None,
                     decision=decision.decision,
                     decision_reason=decision.decision_reason,
+                    adjudication_candidate=bool((resource.metadata_json or {}).get("adjudication_candidate")),
+                    adjudication_hint=(resource.metadata_json or {}).get("adjudication_hint"),
                     supplier_evidence_candidate=bool((resource.metadata_json or {}).get("supplier_evidence_candidate")),
                     supplier_evidence_hint=(resource.metadata_json or {}).get("supplier_evidence_hint"),
+                    low_value_document=bool((resource.metadata_json or {}).get("low_value_document")),
+                    low_value_reason=(resource.metadata_json or {}).get("low_value_reason"),
                     queue_status=decision.queue_status,
                     queue_status_updated_at=decision.queue_status_updated_at,
                     claimed_at=decision.claimed_at,

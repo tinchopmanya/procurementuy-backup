@@ -95,14 +95,20 @@ class DownloadQueueItem(BaseModel):
     candidate_vertical: str
     resource_name: str
     resource_url: str
+    source_title: str | None = None
+    source_label: str | None = None
     format_hint: str | None
     size_bytes: int | None
     size_mb: float | None
     total_score: float | None
     decision: str
     decision_reason: str
+    adjudication_candidate: bool = False
+    adjudication_hint: str | None = None
     supplier_evidence_candidate: bool = False
     supplier_evidence_hint: str | None = None
+    low_value_document: bool = False
+    low_value_reason: str | None = None
     queue_status: str
     queue_status_updated_at: datetime | None = None
     claimed_at: datetime | None = None

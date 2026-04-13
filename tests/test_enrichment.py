@@ -364,21 +364,66 @@ def seed_tender_page_text_supplier_fixture(session_manager: StubSessionManager) 
             document_type="pliego",
             file_name="pliego_texto.pdf",
             title="Pliego con supplier",
+            metadata_json={
+                "source_label": "Adjunto proveedor adjudicatario",
+                "source_link_context": "xml:aclaraciones_adj/aclaracion/@texto",
+            },
             source_url="https://example.test/pliego_texto.pdf",
             storage_path="docs/pliego_texto.pdf",
             sha256="2" * 64,
             mime_type="application/pdf",
             downloaded_at=datetime(2026, 4, 10, 10, 0, tzinfo=UTC),
         )
+        generic_document = Document(
+            tender=tender,
+            document_type="pliego",
+            file_name="pliego_generico.pdf",
+            title="Pliego principal",
+            source_url="https://example.test/pliego_generico.pdf",
+            storage_path="docs/pliego_generico.pdf",
+            sha256="2b" * 32,
+            mime_type="application/pdf",
+            downloaded_at=datetime(2026, 4, 10, 11, 0, tzinfo=UTC),
+            text_extraction_status="completed",
+            text_extracted_at=datetime(2026, 4, 10, 11, 1, tzinfo=UTC),
+        )
+        circular_document = Document(
+            tender=tender,
+            document_type="aclaracion_llamado",
+            file_name="circular_generica.pdf",
+            title="Circular general",
+            source_url="https://example.test/circular_generica.pdf",
+            storage_path="docs/circular_generica.pdf",
+            sha256="2c" * 32,
+            mime_type="application/pdf",
+            downloaded_at=datetime(2026, 4, 10, 11, 5, tzinfo=UTC),
+            text_extraction_status="completed",
+            text_extracted_at=datetime(2026, 4, 10, 11, 6, tzinfo=UTC),
+        )
         session.add_all(
             [
                 supplier,
                 tender,
                 document,
+                generic_document,
+                circular_document,
                 DocumentPageText(
                     document=document,
                     page_number=1,
                     text_content="Proveedor adjudicatario: ACME SA RUT 216684990015. Antecedentes del proveedor y forma de pago.",
+                    extraction_method="pdf_native_pypdf",
+                    metadata_json={
+                        "archive_entry_name": "Acta adjudicacion.xlsx",
+                        "archive_entry_ext": ".xlsx",
+                        "archive_entry_rank": 1,
+                        "targeting_bucket": "adjudication_candidate",
+                        "targeting_reasons": ["nombre/titulo sugiere adjudicacion"],
+                    },
+                ),
+                DocumentPageText(
+                    document=circular_document,
+                    page_number=1,
+                    text_content="El proveedor debera presentar consultas y constancias generales.",
                     extraction_method="pdf_native_pypdf",
                 ),
                 SupplierAwardHistory(
@@ -773,6 +818,8 @@ def test_supplier_and_tender_enrichment_endpoints_return_useful_context() -> Non
     assert enrichment_payload["supplier_evidence_documents"][0]["strongest_supplier_fact_grade"] == "linker_grade"
     assert enrichment_payload["supplier_evidence_documents"][0]["strongest_supplier_fact_reason"] == "RUT explicito en contexto de proveedor."
     assert enrichment_payload["supplier_evidence_documents"][0]["strongest_supplier_fact_value"] == "216684990015"
+    assert enrichment_payload["supplier_evidence_documents"][0]["low_value_document"] is True
+    assert enrichment_payload["supplier_evidence_documents"][0]["adjudication_candidate"] is False
     assert "216684990015" in enrichment_payload["supplier_evidence_documents"][0]["strongest_supplier_fact_snippet"]
     assert enrichment_payload["tcr_signals"][0]["match_basis"] == "organization_name_heuristic"
 
@@ -848,6 +895,11 @@ def test_tender_enrichment_resolves_supplier_from_document_text_when_facts_are_m
     assert payload["suppliers"][0]["historical_award_count"] == 1
     assert payload["suppliers"][0]["historical_amount_uyu"] == 2000.0
     assert "216684990015" in payload["suppliers"][0]["source_snippet"]
+    assert payload["supplier_evidence_documents"][0]["source_label"] == "Adjunto proveedor adjudicatario"
+    assert payload["supplier_evidence_documents"][0]["source_link_context"] == "xml:aclaraciones_adj/aclaracion/@texto"
+    assert payload["supplier_evidence_documents"][0]["targeting_entry_name"] == "Acta adjudicacion.xlsx"
+    assert payload["supplier_evidence_documents"][0]["targeting_entry_bucket"] == "adjudication_candidate"
+    assert payload["supplier_evidence_documents"][0]["targeting_entry_rank"] == 1
 
 
 def test_tender_enrichment_does_not_link_buyer_rut_as_supplier() -> None:
@@ -876,6 +928,8 @@ def test_tender_enrichment_marks_award_tax_id_as_linker_grade() -> None:
     assert payload["supplier_evidence_documents"][0]["strongest_supplier_fact_name"] == "award_supplier_tax_id"
     assert payload["supplier_evidence_documents"][0]["strongest_supplier_fact_grade"] == "linker_grade"
     assert payload["supplier_evidence_documents"][0]["strongest_supplier_fact_reason"] == "RUT explicito en contexto de adjudicacion."
+    assert payload["supplier_evidence_documents"][0]["adjudication_candidate"] is True
+    assert "adjudic" in (payload["supplier_evidence_documents"][0]["adjudication_hint"] or "")
 
 
 def test_tender_enrichment_does_not_link_buyer_fact_tax_id_as_supplier() -> None:

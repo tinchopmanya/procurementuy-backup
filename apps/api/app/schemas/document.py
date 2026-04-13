@@ -25,3 +25,4 @@ class DocumentMetadataResponse(BaseModel):
     file_extension: str
     source_domain: str
     download_url: str
+    metadata_json: dict

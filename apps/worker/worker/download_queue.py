@@ -164,6 +164,12 @@ class DownloadQueueExecutionService:
                     document_type=document_type,
                     file_name=resource.name,
                     title=resource.metadata_json.get("title"),
+                    metadata_json={
+                        "source_title": resource.metadata_json.get("title"),
+                        "source_label": resource.metadata_json.get("source_label"),
+                        "source_link_text": resource.metadata_json.get("source_link_text"),
+                        "source_link_context": resource.metadata_json.get("source_link_context"),
+                    },
                     source_url=resource.resource_url,
                     storage_path=storage_path,
                     sha256=sha256,
@@ -190,6 +196,14 @@ class DownloadQueueExecutionService:
                 else:
                     document.document_type = document_type
                     document.file_name = resource.name
+                    document.title = resource.metadata_json.get("title")
+                    document.metadata_json = {
+                        **(document.metadata_json or {}),
+                        "source_title": resource.metadata_json.get("title"),
+                        "source_label": resource.metadata_json.get("source_label"),
+                        "source_link_text": resource.metadata_json.get("source_link_text"),
+                        "source_link_context": resource.metadata_json.get("source_link_context"),
+                    }
                     document.source_url = resource.resource_url
                     document.storage_path = storage_path
                     document.sha256 = sha256

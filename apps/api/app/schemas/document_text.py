@@ -1,13 +1,14 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class DocumentTextPageItem(BaseModel):
     page_number: int
     text_content: str
     extraction_method: str
+    metadata_json: dict = Field(default_factory=dict)
 
 
 class DocumentTextResponse(BaseModel):

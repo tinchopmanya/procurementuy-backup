@@ -17,7 +17,7 @@ from app.services.document import DocumentQueryService
 from app.services.document_text import DocumentTextQueryService
 from procurement_db.base import Base
 from procurement_db.models import Document, DocumentPageText, IngestionRun, Tender
-from worker.document_text import ExtractDocumentTextService, PypdfNativeTextExtractor
+from worker.document_text import ExtractDocumentTextService, PypdfNativeTextExtractor, _archive_entry_priority
 
 
 def build_pdf_with_text(page_texts: list[str]) -> bytes:
@@ -372,10 +372,88 @@ def test_extract_document_text_service_reads_legacy_doc_xls_and_zip_archives() -
     assert "Empresa adjudicataria" in xls_pages[0].text_content
     assert refreshed_zip is not None
     assert refreshed_zip.text_extraction_status == "completed"
+    assert refreshed_zip.metadata_json["archive_prioritized_entry_name"] == "oferta/proveedor.txt"
+    assert refreshed_zip.metadata_json["archive_entry_summaries"][0]["entry_rank"] == 1
     assert len(zip_pages) >= 2
     assert zip_pages[0].extraction_method.startswith("zip_archive_embedded::")
     assert "[archive entry:" in zip_pages[0].text_content
+    assert zip_pages[0].metadata_json["archive_entry_name"] == "oferta/proveedor.txt"
+    assert zip_pages[0].metadata_json["targeting_bucket"] == "supplier_evidence_candidate"
     assert any("Proveedor adjudicatario" in page.text_content for page in zip_pages)
+
+
+def test_archive_entry_priority_prefers_adjudication_like_entries() -> None:
+    entries = [
+        "formularios/pliego_general.pdf",
+        "resolucion_adjudicacion/acme_sa_rut.pdf",
+        "constancias/garantia.txt",
+        "tablas/cuadro_comparativo.xlsx",
+    ]
+
+    ordered = sorted(entries, key=_archive_entry_priority)
+
+    assert ordered[0] == "resolucion_adjudicacion/acme_sa_rut.pdf"
+    assert ordered[1] == "tablas/cuadro_comparativo.xlsx"
+    assert ordered[-1] == "formularios/pliego_general.pdf"
+
+
+def test_extract_document_text_service_prioritizes_metadata_rich_documents_before_newer_baseline() -> None:
+    session_manager = build_session_manager()
+    with session_manager.session() as session:
+        tender = Tender(external_id="arce-current-calls:priority", title="Tender prioridad", status="active")
+        baseline = Document(
+            tender=tender,
+            document_type="pliego",
+            file_name="pliego_generico.html",
+            title="Pliego generico",
+            source_url="https://example.test/pliego_generico.html",
+            storage_path="docs/pliego_generico.html",
+            sha256="h" * 64,
+            mime_type="text/html",
+            downloaded_at=datetime(2026, 4, 8, 2, 0, tzinfo=UTC),
+            content_bytes=b"<html><body>Pliego base general</body></html>",
+        )
+        targeted = Document(
+            tender=tender,
+            document_type="anexo",
+            file_name="adjunto_1.html",
+            title="Adjunto generico",
+            metadata_json={
+                "source_title": "Resolucion de adjudicacion ACME",
+                "source_label": "Resolucion de adjudicacion ACME",
+                "source_link_text": "Resolucion de adjudicacion ACME",
+                "source_link_context": "xml:aclaraciones_adj/aclaracion/@texto",
+            },
+            source_url="https://example.test/adjunto_1.html",
+            storage_path="docs/adjunto_1.html",
+            sha256="i" * 64,
+            mime_type="text/html",
+            downloaded_at=datetime(2026, 4, 8, 1, 0, tzinfo=UTC),
+            content_bytes=b"<html><body>Proveedor adjudicatario ACME SA RUT 216684990015</body></html>",
+        )
+        session.add_all([tender, baseline, targeted])
+        session.commit()
+        session.refresh(baseline)
+        session.refresh(targeted)
+
+    service = ExtractDocumentTextService(session_manager=session_manager)
+    result = service.run(limit=1)
+
+    assert result.documents_seen == 1
+    assert result.documents_extracted == 1
+
+    with session_manager.session() as session:
+        refreshed_baseline = session.get(Document, baseline.id)
+        refreshed_targeted = session.get(Document, targeted.id)
+        targeted_pages = session.scalars(select(DocumentPageText).where(DocumentPageText.document_id == targeted.id)).all()
+        baseline_pages = session.scalars(select(DocumentPageText).where(DocumentPageText.document_id == baseline.id)).all()
+
+    assert refreshed_targeted is not None
+    assert refreshed_targeted.text_extraction_status == "completed"
+    assert len(targeted_pages) == 1
+    assert refreshed_baseline is not None
+    assert refreshed_baseline.text_extraction_status == "pending"
+    assert baseline_pages == []
 
 
 def test_get_document_text_endpoint_returns_pages() -> None:
@@ -418,6 +496,7 @@ def test_get_document_text_endpoint_returns_pages() -> None:
     assert payload["text_extraction_status"] == "completed"
     assert len(payload["pages"]) == 2
     assert payload["pages"][0]["page_number"] == 1
+    assert payload["pages"][0]["metadata_json"] == {}
 
 
 def test_get_document_text_endpoint_returns_404_for_missing_document() -> None:
@@ -447,6 +526,7 @@ def test_get_document_metadata_and_download_endpoints() -> None:
     assert metadata_payload["download_url"] == f"/api/v1/documents/{pdf_document.id}/download"
     assert metadata_payload["file_extension"] == "pdf"
     assert metadata_payload["file_size_bytes"] > 0
+    assert metadata_payload["metadata_json"] == {}
 
     download_response = client.get(metadata_payload["download_url"])
     assert download_response.status_code == 200

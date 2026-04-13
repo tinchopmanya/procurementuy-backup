@@ -98,6 +98,7 @@ def seed_operations_fixture(session_manager: StubSessionManager) -> dict[str, st
             document_type="aclaracion_llamado",
             file_name="aclaracion_ops_1.docx",
             title="Aclaracion uno",
+            metadata_json={"source_label": "Resolucion de adjudicacion complementaria"},
             source_url="https://www.comprasestatales.gub.uy/Aclaraciones/aclaracion_ops_1.docx",
             storage_path="arce_current_calls/ops-1/aclaraciones/aclaracion_ops_1.docx",
             sha256="b" * 64,
@@ -317,6 +318,9 @@ def test_admin_operations_summary_endpoint() -> None:
     payload = response.json()
     assert payload["kpis"]["tenders_total"] == 2
     assert payload["kpis"]["documents_total"] == 3
+    assert payload["kpis"]["documents_adjudication_candidates"] == 1
+    assert payload["kpis"]["documents_with_archive_entry_metadata"] == 0
+    assert payload["kpis"]["documents_low_value"] == 2
     assert payload["documents"]["documents_with_text"] == 2
     assert payload["facts"]["total_facts"] == 2
     assert payload["downloads"]["failed_documents"] == 2

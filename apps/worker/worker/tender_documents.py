@@ -37,6 +37,9 @@ class TenderDocumentCandidate:
     document_type: str
     file_name: str
     title: str | None
+    source_label: str | None
+    source_link_text: str | None
+    source_link_context: str | None
     source_url: str
     storage_path: str
 
@@ -154,6 +157,9 @@ def detect_arce_tender_documents(raw_xml: str, tender_external_id: str) -> list[
                 document_type="pliego",
                 file_name=nombre_pliego,
                 title="Pliego principal",
+                source_label="Pliego principal",
+                source_link_text=nombre_pliego,
+                source_link_context="xml:compra/nombre_pliego",
                 source_url=build_arce_document_url("pliego", nombre_pliego),
                 storage_path=f"arce_current_calls/{source_record_id}/pliego/{nombre_pliego}",
             )
@@ -171,6 +177,9 @@ def detect_arce_tender_documents(raw_xml: str, tender_external_id: str) -> list[
                     document_type=document_type,
                     file_name=file_name,
                     title=aclaracion.attrib.get("texto"),
+                    source_label=aclaracion.attrib.get("texto") or file_name,
+                    source_link_text=aclaracion.attrib.get("texto") or file_name,
+                    source_link_context=f"xml:{container_tag}/aclaracion/@texto",
                     source_url=build_arce_document_url(document_type, file_name),
                     storage_path=f"arce_current_calls/{source_record_id}/aclaraciones/{file_name}",
                 )
@@ -188,6 +197,15 @@ def guess_mime_type(file_name: str, reported_mime_type: str | None) -> str | Non
 
 def mb_from_bytes(total_bytes: int) -> float:
     return float((Decimal(total_bytes) / Decimal(1024 * 1024)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def _candidate_metadata(candidate: TenderDocumentCandidate) -> dict:
+    return {
+        "source_title": candidate.title,
+        "source_label": candidate.source_label,
+        "source_link_text": candidate.source_link_text,
+        "source_link_context": candidate.source_link_context,
+    }
 
 
 class FetchTenderDocumentsService:
@@ -288,6 +306,10 @@ class FetchTenderDocumentsService:
                                 source_record_id=candidate.source_record_id,
                                 document_type=candidate.document_type,
                                 file_name=candidate.file_name,
+                                source_title=candidate.title,
+                                source_label=candidate.source_label,
+                                source_link_text=candidate.source_link_text,
+                                source_link_context=candidate.source_link_context,
                                 source_url=candidate.source_url,
                                 storage_path=candidate.storage_path,
                                 probe_content_type=probe.mime_type,
@@ -303,6 +325,10 @@ class FetchTenderDocumentsService:
                                 source_record_id=candidate.source_record_id,
                                 document_type=candidate.document_type,
                                 file_name=candidate.file_name,
+                                source_title=candidate.title,
+                                source_label=candidate.source_label,
+                                source_link_text=candidate.source_link_text,
+                                source_link_context=candidate.source_link_context,
                                 source_url=candidate.source_url,
                                 storage_path=candidate.storage_path,
                                 probe_status="failed",
@@ -549,6 +575,7 @@ class FetchTenderDocumentsService:
                                 source_url=candidate.source_url,
                                 storage_path=candidate.storage_path,
                                 sha256=sha256,
+                                metadata_json=_candidate_metadata(candidate),
                             )
                             session.add(document)
                             document.mime_type = mime_type
@@ -611,6 +638,7 @@ class FetchTenderDocumentsService:
                                     and document.content_bytes == downloaded.body
                                 )
                                 if unchanged:
+                                    document.metadata_json = _candidate_metadata(candidate)
                                     documents_skipped += 1
                                     documents_unchanged += 1
                                     self._append_document_event(
@@ -646,6 +674,7 @@ class FetchTenderDocumentsService:
                                     document.source_url = candidate.source_url
                                     document.storage_path = candidate.storage_path
                                     document.sha256 = sha256
+                                    document.metadata_json = _candidate_metadata(candidate)
                                     document.mime_type = mime_type
                                     document.downloaded_at = downloaded.downloaded_at
                                     document.content_bytes = downloaded.body
@@ -690,6 +719,7 @@ class FetchTenderDocumentsService:
                                 and document.content_bytes == downloaded.body
                             )
                             if unchanged:
+                                document.metadata_json = _candidate_metadata(candidate)
                                 documents_skipped += 1
                                 documents_unchanged += 1
                                 self._append_document_event(
@@ -725,6 +755,7 @@ class FetchTenderDocumentsService:
                                 document.source_url = candidate.source_url
                                 document.storage_path = candidate.storage_path
                                 document.sha256 = sha256
+                                document.metadata_json = _candidate_metadata(candidate)
                                 document.mime_type = mime_type
                                 document.downloaded_at = downloaded.downloaded_at
                                 document.content_bytes = downloaded.body

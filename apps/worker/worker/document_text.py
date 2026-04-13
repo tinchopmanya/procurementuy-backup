@@ -19,6 +19,7 @@ from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from procurement_db.models import Document, DocumentPageText, IngestionRun, SourceSystem
+from procurement_utils.document_targeting import archive_entry_priority_key, classify_document_targeting, document_priority_sort_key
 
 
 DOCUMENT_TEXT_SOURCE_CODE = "document_text_extraction"
@@ -51,14 +52,12 @@ ARCHIVE_TEXT_EXTENSIONS = {
     ".ods",
     ".rtf",
 }
-SUPPLIER_ARCHIVE_FILENAME_HINTS = ("ofert", "propuesta", "adjud", "resol", "fallo", "acta", "rut", "proveedor", "empresa")
-
-
 @dataclass(slots=True)
 class ExtractedPageText:
     page_number: int
     text_content: str
     extraction_method: str
+    metadata_json: dict | None = None
 
 
 @dataclass(slots=True)
@@ -74,6 +73,16 @@ class ExtractionAttempt:
     pages: list[ExtractedPageText]
     status: str
     error_summary: str | None = None
+    metadata_json: dict | None = None
+
+
+@dataclass(slots=True)
+class SelectedArchiveEntry:
+    entry_name: str
+    entry_ext: str
+    entry_rank: int
+    targeting_bucket: str
+    targeting_reasons: list[str]
 
 
 class NativePdfExtractor(Protocol):
@@ -176,9 +185,7 @@ def _strip_rtf(rtf_text: str) -> str:
 
 
 def _archive_entry_priority(name: str) -> tuple[int, str]:
-    lowered = name.lower()
-    hint_score = 0 if any(token in lowered for token in SUPPLIER_ARCHIVE_FILENAME_HINTS) else 1
-    return (hint_score, lowered)
+    return archive_entry_priority_key(name)
 
 
 def extraction_kind_for_name(file_name: str | None, mime_type: str | None = None) -> str | None:
@@ -305,9 +312,19 @@ class ExtractDocumentTextService:
 
             try:
                 query = select(Document).order_by(Document.downloaded_at.desc(), Document.created_at.desc())
-                if limit is not None:
-                    query = query.limit(limit)
                 documents = session.scalars(query).all()
+                documents.sort(
+                    key=lambda document: document_priority_sort_key(
+                        document_type=document.document_type,
+                        file_name=document.file_name,
+                        title=document.title,
+                        metadata_json=document.metadata_json,
+                        downloaded_at=document.downloaded_at,
+                        created_at=document.created_at,
+                    )
+                )
+                if limit is not None:
+                    documents = documents[:limit]
 
                 documents_extracted = 0
                 pages_written = 0
@@ -335,12 +352,16 @@ class ExtractDocumentTextService:
                         document.text_extraction_status = attempt.status
                         document.text_extracted_at = datetime.now(UTC)
                         document.text_extraction_error = attempt.error_summary
+                        if attempt.metadata_json:
+                            document.metadata_json = {**(document.metadata_json or {}), **attempt.metadata_json}
                         continue
                     pages_written += len(attempt.pages)
 
                     document.text_extraction_status = attempt.status
                     document.text_extracted_at = datetime.now(UTC)
                     document.text_extraction_error = attempt.error_summary
+                    if attempt.metadata_json:
+                        document.metadata_json = {**(document.metadata_json or {}), **attempt.metadata_json}
                     documents_extracted += 1
 
                 run.status = "completed"
@@ -421,9 +442,14 @@ class ExtractDocumentTextService:
         try:
             with ZipFile(BytesIO(body)) as archive:
                 entry_names = [name for name in archive.namelist() if not name.endswith("/")]
-                selected = self._select_archive_entry_names(entry_names)
+                selected = self._select_archive_entries(entry_names)
                 if not selected:
-                    return ExtractionAttempt(pages=[], status="archive_no_supported_entries", error_summary="archive readable but no supported entries")
+                    return ExtractionAttempt(
+                        pages=[],
+                        status="archive_no_supported_entries",
+                        error_summary="archive readable but no supported entries",
+                        metadata_json={"archive_entry_summaries": []},
+                    )
                 pages, issues = self._extract_archive_selected_entries(
                     selected,
                     read_entry=lambda name: archive.read(name),
@@ -431,7 +457,7 @@ class ExtractDocumentTextService:
                 )
         except BadZipFile:
             return ExtractionAttempt(pages=[], status="archive_unreadable", error_summary="invalid zip archive")
-        return self._archive_attempt_from_pages(pages, issues)
+        return self._archive_attempt_from_pages(selected, pages, issues)
 
     def _extract_external_archive_pages(self, file_name: str | None, body: bytes | None, *, extraction_kind: str) -> ExtractionAttempt:
         if not body:
@@ -455,15 +481,20 @@ class ExtractDocumentTextService:
                 stderr = (listed.stderr or listed.stdout or "").strip()
                 return ExtractionAttempt(pages=[], status="archive_unreadable", error_summary=stderr or f"{extraction_kind} archive unreadable")
             entry_names = [line.strip() for line in listed.stdout.splitlines() if line.strip() and not line.endswith("/")]
-            selected = self._select_archive_entry_names(entry_names)
+            selected = self._select_archive_entries(entry_names)
             if not selected:
-                return ExtractionAttempt(pages=[], status="archive_no_supported_entries", error_summary="archive readable but no supported entries")
+                return ExtractionAttempt(
+                    pages=[],
+                    status="archive_no_supported_entries",
+                    error_summary="archive readable but no supported entries",
+                    metadata_json={"archive_entry_summaries": []},
+                )
             pages, issues = self._extract_archive_selected_entries(
                 selected,
                 read_entry=lambda name: self._extract_external_archive_entry(temp_path, name),
                 method_prefix=RAR_ARCHIVE_TEXT_EXTRACTION_METHOD if extraction_kind == "rar" else SEVEN_Z_ARCHIVE_TEXT_EXTRACTION_METHOD,
             )
-            return self._archive_attempt_from_pages(pages, issues)
+            return self._archive_attempt_from_pages(selected, pages, issues)
         finally:
             if temp_path:
                 try:
@@ -482,31 +513,44 @@ class ExtractDocumentTextService:
             raise RuntimeError(stderr or f"unable to extract archive entry {entry_name}")
         return result.stdout
 
-    def _select_archive_entry_names(self, entry_names: list[str]) -> list[str]:
+    def _select_archive_entries(self, entry_names: list[str]) -> list[SelectedArchiveEntry]:
         candidates = [
             name
             for name in entry_names
             if PurePosixPath(name).suffix.lower() in ARCHIVE_TEXT_EXTENSIONS and not PurePosixPath(name).name.startswith(".")
         ]
         candidates.sort(key=_archive_entry_priority)
-        return candidates[:ARCHIVE_ENTRY_LIMIT]
+        selected: list[SelectedArchiveEntry] = []
+        for rank, name in enumerate(candidates[:ARCHIVE_ENTRY_LIMIT], start=1):
+            targeting = classify_document_targeting(document_type="archive_entry", file_name=PurePosixPath(name).name, entry_name=name)
+            selected.append(
+                SelectedArchiveEntry(
+                    entry_name=name,
+                    entry_ext=PurePosixPath(name).suffix.lower(),
+                    entry_rank=rank,
+                    targeting_bucket=targeting.targeting_label,
+                    targeting_reasons=targeting.targeting_reasons,
+                )
+            )
+        return selected
 
-    def _extract_archive_selected_entries(self, entry_names: list[str], *, read_entry, method_prefix: str) -> tuple[list[ExtractedPageText], list[str]]:
+    def _extract_archive_selected_entries(self, entry_names: list[SelectedArchiveEntry], *, read_entry, method_prefix: str) -> tuple[list[ExtractedPageText], list[dict]]:
         pages: list[ExtractedPageText] = []
-        issues: list[str] = []
+        issues: list[dict] = []
         current_page_number = 1
-        for entry_name in entry_names:
+        for entry in entry_names:
+            entry_name = entry.entry_name
             try:
                 body = read_entry(entry_name)
             except Exception as exc:
-                issues.append(f"{entry_name}: {exc}")
+                issues.append({"entry_name": entry_name, "detail": str(exc)})
                 continue
             if len(body) > ARCHIVE_ENTRY_MAX_BYTES:
-                issues.append(f"{entry_name}: entry too large")
+                issues.append({"entry_name": entry_name, "detail": "entry too large"})
                 continue
             extracted = self._extract_embedded_entry_pages(entry_name, body, method_prefix=method_prefix)
             if not extracted:
-                issues.append(f"{entry_name}: unsupported or no text")
+                issues.append({"entry_name": entry_name, "detail": "unsupported or no text"})
                 continue
             for page in extracted:
                 pages.append(
@@ -514,6 +558,14 @@ class ExtractDocumentTextService:
                         page_number=current_page_number,
                         text_content=f"[archive entry: {entry_name}]\n{page.text_content}",
                         extraction_method=f"{method_prefix}::{page.extraction_method}",
+                        metadata_json={
+                            **(page.metadata_json or {}),
+                            "archive_entry_name": entry.entry_name,
+                            "archive_entry_ext": entry.entry_ext,
+                            "archive_entry_rank": entry.entry_rank,
+                            "targeting_bucket": entry.targeting_bucket,
+                            "targeting_reasons": entry.targeting_reasons,
+                        },
                     )
                 )
                 current_page_number += 1
@@ -539,22 +591,47 @@ class ExtractDocumentTextService:
         attempt = self._extract_pages(proxy, extraction_kind)
         return attempt.pages
 
-    def _archive_attempt_from_pages(self, pages: list[ExtractedPageText], issues: list[str]) -> ExtractionAttempt:
+    def _archive_attempt_from_pages(
+        self,
+        selected_entries: list[SelectedArchiveEntry],
+        pages: list[ExtractedPageText],
+        issues: list[dict],
+    ) -> ExtractionAttempt:
+        issue_by_entry = {issue["entry_name"]: issue["detail"] for issue in issues}
+        summaries = [
+            {
+                "entry_name": entry.entry_name,
+                "entry_ext": entry.entry_ext,
+                "targeting_bucket": entry.targeting_bucket,
+                "targeting_reasons": entry.targeting_reasons,
+                "entry_rank": entry.entry_rank,
+                "status": "issue" if entry.entry_name in issue_by_entry else "readable",
+                "detail": issue_by_entry.get(entry.entry_name),
+            }
+            for entry in selected_entries
+        ]
+        metadata_json = {
+            "archive_entry_summaries": summaries,
+            "archive_prioritized_entry_name": summaries[0]["entry_name"] if summaries else None,
+            "archive_prioritized_entry_bucket": summaries[0]["targeting_bucket"] if summaries else None,
+        }
         if pages and issues:
             return ExtractionAttempt(
                 pages=pages,
                 status="completed_partial",
                 error_summary=f"archive partial: {len(pages)} pages extracted; {len(issues)} entry issues",
+                metadata_json=metadata_json,
             )
         if pages:
-            return ExtractionAttempt(pages=pages, status="completed")
+            return ExtractionAttempt(pages=pages, status="completed", metadata_json=metadata_json)
         if issues:
             return ExtractionAttempt(
                 pages=[],
                 status="archive_entries_unreadable",
-                error_summary="; ".join(issues[:4]),
+                error_summary="; ".join(f"{issue['entry_name']}: {issue['detail']}" for issue in issues[:4]),
+                metadata_json=metadata_json,
             )
-        return ExtractionAttempt(pages=[], status="archive_no_supported_entries")
+        return ExtractionAttempt(pages=[], status="archive_no_supported_entries", metadata_json=metadata_json)
 
     def _persist_extracted_pages(self, session, document: Document, extracted_pages: list[ExtractedPageText]) -> None:
         page_numbers = [page.page_number for page in extracted_pages]
@@ -569,6 +646,7 @@ class ExtractDocumentTextService:
                 "page_number": page.page_number,
                 "text_content": page.text_content,
                 "extraction_method": page.extraction_method,
+                "metadata_json": page.metadata_json or {},
             }
             for page in extracted_pages
         ]
@@ -582,6 +660,7 @@ class ExtractDocumentTextService:
                         page_number=row["page_number"],
                         text_content=row["text_content"],
                         extraction_method=row["extraction_method"],
+                        metadata_json=row["metadata_json"],
                     )
                     for row in page_rows
                 ]
@@ -612,6 +691,7 @@ class ExtractDocumentTextService:
             set_={
                 "text_content": statement.excluded.text_content,
                 "extraction_method": statement.excluded.extraction_method,
+                "metadata_json": statement.excluded.metadata_json,
             },
         )
 

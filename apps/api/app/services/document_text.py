@@ -32,6 +32,7 @@ class DocumentTextQueryService:
                     page_number=page.page_number,
                     text_content=page.text_content,
                     extraction_method=page.extraction_method,
+                    metadata_json=page.metadata_json or {},
                 )
                 for page in pages
             ],

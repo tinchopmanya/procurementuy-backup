@@ -122,3 +122,51 @@ def test_discovery_recalculate_endpoint_runs_end_to_end() -> None:
     assert payload["status"] == "ok"
     assert payload["resources_seen"] >= 7
     assert payload["resources_changed"] >= payload["resources_seen"]
+
+
+def test_procurement_document_governance_marks_targeting_flags() -> None:
+    session_manager = build_session_manager()
+    service = DiscoveryGovernanceService(session_manager)
+    client = build_client(session_manager)
+
+    service.ensure_procurement_document_governance(
+        tender_external_id="arce-current-calls:targeting-1",
+        source_record_id="targeting-1",
+        document_type="anexo",
+        file_name="adjunto_1.zip",
+        source_title="Resolucion de adjudicacion ACME",
+        source_label="Resolucion de adjudicacion ACME",
+        source_link_text="Resolucion de adjudicacion ACME",
+        source_link_context="xml:aclaraciones_adj/aclaracion/@texto",
+        source_url="https://example.test/adjunto_1.zip",
+        storage_path="docs/adjunto_1.zip",
+        probe_content_type="application/zip",
+        probe_size_bytes=2048,
+    )
+    service.ensure_procurement_document_governance(
+        tender_external_id="arce-current-calls:targeting-2",
+        source_record_id="targeting-2",
+        document_type="pliego",
+        file_name="pliego_general.pdf",
+        source_url="https://example.test/pliego_general.pdf",
+        storage_path="docs/pliego_general.pdf",
+        probe_content_type="application/pdf",
+        probe_size_bytes=1024,
+    )
+
+    queue = client.get("/api/v1/downloads/queue")
+    assert queue.status_code == 200
+    items = queue.json()["items"]
+    adjudication_item = next(item for item in items if item["resource_name"] == "adjunto_1.zip")
+    low_value_item = next(item for item in items if item["resource_name"] == "pliego_general.pdf")
+
+    assert adjudication_item["adjudication_candidate"] is True
+    assert adjudication_item["supplier_evidence_candidate"] is True
+    assert adjudication_item["source_title"] == "Resolucion de adjudicacion ACME"
+    assert adjudication_item["source_label"] == "Resolucion de adjudicacion ACME"
+    assert "adjudicacion" in (adjudication_item["adjudication_hint"] or "")
+    assert adjudication_item["low_value_document"] is False
+
+    assert low_value_item["adjudication_candidate"] is False
+    assert low_value_item["low_value_document"] is True
+    assert "pliego" in (low_value_item["low_value_reason"] or "")

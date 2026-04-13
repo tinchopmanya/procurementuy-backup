@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class TenderListItem(BaseModel):
@@ -55,6 +55,7 @@ class TenderDocumentItem(BaseModel):
     text_extraction_status: str | None = None
     text_extracted_at: datetime | None = None
     download_url: str | None = None
+    metadata_json: dict = Field(default_factory=dict)
 
 
 class TenderDocumentsResponse(BaseModel):
@@ -81,11 +82,22 @@ class TenderSupplierEvidenceDocumentItem(BaseModel):
     document_id: uuid.UUID
     file_name: str
     document_type: str
+    source_title: str | None = None
+    source_label: str | None = None
+    source_link_context: str | None = None
     text_extraction_status: str | None = None
     evidence_status: str
     evidence_score: int
+    adjudication_candidate: bool = False
+    adjudication_hint: str | None = None
+    targeting_entry_name: str | None = None
+    targeting_entry_bucket: str | None = None
+    targeting_entry_rank: int | None = None
+    targeting_reasons: list[str] = []
     matched_terms: list[str]
     supplier_fact_names: list[str]
+    low_value_document: bool = False
+    low_value_reason: str | None = None
     strongest_supplier_fact_name: str | None = None
     strongest_supplier_fact_confidence: float | None = None
     strongest_supplier_fact_value: str | None = None

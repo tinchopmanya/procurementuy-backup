@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 
 from procurement_db.models import Document, DocumentPageText, ExtractedFact, ExtractionRun
+from procurement_utils.document_targeting import document_priority_sort_key
 
 
 STRUCTURED_FACT_EXTRACTOR_NAME = "deterministic_rules_v1"
@@ -684,9 +685,19 @@ class ExtractStructuredFactsService:
                     .where(Document.text_extraction_status.in_(("completed", "completed_partial")))
                     .order_by(Document.text_extracted_at.desc(), Document.created_at.desc())
                 )
-                if limit is not None:
-                    query = query.limit(limit)
                 documents = session.scalars(query).all()
+                documents.sort(
+                    key=lambda document: document_priority_sort_key(
+                        document_type=document.document_type,
+                        file_name=document.file_name,
+                        title=document.title,
+                        metadata_json=document.metadata_json,
+                        downloaded_at=document.text_extracted_at or document.downloaded_at,
+                        created_at=document.created_at,
+                    )
+                )
+                if limit is not None:
+                    documents = documents[:limit]
 
                 facts_written = 0
                 for document in documents:

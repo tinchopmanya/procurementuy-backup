@@ -286,6 +286,80 @@ def test_extract_structured_facts_service_includes_completed_partial_documents()
     assert result.facts_written >= 18
 
 
+def test_extract_structured_facts_service_prioritizes_metadata_rich_documents_before_newer_baseline() -> None:
+    session_manager = build_session_manager()
+    with session_manager.session() as session:
+        tender = Tender(external_id="arce-current-calls:structured-priority", title="Tender prioridad facts", status="active")
+        baseline = Document(
+            tender=tender,
+            document_type="pliego",
+            file_name="pliego_generico.pdf",
+            title="Pliego generico",
+            source_url="https://example.test/pliego_generico.pdf",
+            storage_path="docs/pliego_generico.pdf",
+            sha256="9" * 64,
+            mime_type="application/pdf",
+            downloaded_at=datetime(2026, 4, 8, 2, 30, tzinfo=UTC),
+            text_extraction_status="completed",
+            text_extracted_at=datetime(2026, 4, 8, 2, 31, tzinfo=UTC),
+        )
+        targeted = Document(
+            tender=tender,
+            document_type="anexo",
+            file_name="adjunto_1.pdf",
+            title="Adjunto generico",
+            metadata_json={
+                "source_title": "Resolucion de adjudicacion ACME",
+                "source_label": "Resolucion de adjudicacion ACME",
+                "source_link_context": "xml:aclaraciones_adj/aclaracion/@texto",
+            },
+            source_url="https://example.test/adjunto_1.pdf",
+            storage_path="docs/adjunto_1.pdf",
+            sha256="a" * 64,
+            mime_type="application/pdf",
+            downloaded_at=datetime(2026, 4, 8, 1, 30, tzinfo=UTC),
+            text_extraction_status="completed",
+            text_extracted_at=datetime(2026, 4, 8, 1, 31, tzinfo=UTC),
+        )
+        session.add_all(
+            [
+                tender,
+                baseline,
+                targeted,
+                DocumentPageText(
+                    document=baseline,
+                    page_number=1,
+                    text_content=PAGE_1,
+                    extraction_method="pdf_native_pypdf",
+                ),
+                DocumentPageText(
+                    document=targeted,
+                    page_number=1,
+                    text_content=PAGE_7_AWARD_TABLE,
+                    extraction_method="pdf_native_pypdf",
+                ),
+            ]
+        )
+        session.commit()
+        session.refresh(baseline)
+        session.refresh(targeted)
+
+    service = ExtractStructuredFactsService(session_manager)
+    result = service.run(limit=1)
+
+    assert result.documents_seen == 1
+    assert result.facts_written == 2
+
+    with session_manager.session() as session:
+        baseline_facts = session.scalars(select(ExtractedFact).where(ExtractedFact.document_id == baseline.id)).all()
+        targeted_facts = session.scalars(
+            select(ExtractedFact).where(ExtractedFact.document_id == targeted.id).order_by(ExtractedFact.fact_name.asc())
+        ).all()
+
+    assert baseline_facts == []
+    assert [fact.fact_name for fact in targeted_facts] == ["award_supplier_name", "award_supplier_tax_id"]
+
+
 def test_document_and_tender_facts_endpoints_return_evidence() -> None:
     session_manager = build_session_manager()
     tender, document = seed_document_with_page_text(session_manager)

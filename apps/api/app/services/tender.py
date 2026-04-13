@@ -130,6 +130,7 @@ class TenderQueryService:
                 text_extraction_status=document.text_extraction_status,
                 text_extracted_at=document.text_extracted_at,
                 download_url=f"/api/v1/documents/{document.id}/download",
+                metadata_json=document.metadata_json or {},
             )
             for document in documents
         ]
