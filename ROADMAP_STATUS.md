@@ -26,7 +26,7 @@ Milestone 5E: completado
 Milestone 6: completado (lite)
 Milestone 6.1: completado
 Milestone 6.2: completado
-Milestone 7: operativo endurecido con awards history soberana inicial, supplier link conservador y acquisition de supplier evidence en llamados vigentes (M7.4)
+Milestone 7: operativo endurecido con awards history soberana inicial, supplier link conservador, acquisition de supplier evidence, extraction legacy/archive y promotion a strong facts en llamados vigentes (M7.6)
 
 ## Milestone 1
 
@@ -476,6 +476,20 @@ Implementado y util:
   - `GET /api/v1/tenders/{id}/enrichment` agrega `supplier_evidence_documents` para mostrar por documento si hubo `supplier_fact`, `supplier_terms_only`, `buyer_context_only` o `no_supplier_evidence`
   - `#/ops` incorpora KPIs `documents_with_supplier_evidence` y `tenders_with_supplier_evidence`
   - `#/discovery` muestra `supplier_evidence_candidate` y `supplier_evidence_hint` en la queue
+- Legacy & archive evidence extraction:
+  - `doc` y `xls` se procesan con heuristica de `printable strings`, sin OCR y sin dependencias Python pesadas
+  - `zip` se abre de forma nativa y recorre adjuntos soportados embebidos
+  - `rar` y `7z` se procesan via `bsdtar`/`7z` dentro del contenedor cuando esas utilidades estan disponibles
+  - `document_page_text.text_content` deja prefijo `[archive entry: ...]` para trazabilidad de archivos internos
+  - metodos nuevos observables: `zip_archive_embedded::...`, `rar_archive_embedded::...`, `7z_archive_embedded::...`
+  - estados nuevos observables: `completed_partial`, `archive_no_supported_entries`, `archive_entries_unreadable`, `archive_tool_unavailable`
+
+- Supplier evidence to strong facts:
+  - `extract_structured_facts` ya procesa documentos `completed_partial` para capturar evidencia supplier fuerte dentro de archives parcialmente legibles
+  - se agregan `award_supplier_tax_id` y `award_supplier_name` como facts trazables orientados a adjudicacion
+  - tender enrichment ahora muestra por documento `strongest_supplier_fact_name`, `strongest_supplier_fact_confidence` y `strongest_supplier_fact_snippet`
+  - la visibilidad nueva explica mejor por que un documento parece fuerte aunque todavia no alcance para linkear supplier
+  - el matching conservador se mantiene sin nombre difuso ni relajacion buyer-side
 
 Validacion viva razonable cerrada:
 
@@ -510,6 +524,32 @@ Validacion viva razonable cerrada:
   - una validacion intermedia llego a `resolved_count=2`, pero resultaron falsos positivos buyer-side por datos de facturacion del organismo comprador
   - se endurecio la exclusion buyer-side y la muestra viva de 30 tenders recientes volvio a `resolved_count=0`, lo que mantiene la politica conservadora sin inventar supplier links
   - `GET /api/v1/tenders/arce-current-calls:1330812/enrichment` ahora muestra `buyer_context_only` en `supplier_evidence_documents` y deja `suppliers=[]`
+- validacion viva M7.5:
+  - stack Docker rebuild con `libarchive-tools` y `p7zip-full`
+  - corrida controlada sobre 20 documentos reales `doc/xls/zip/rar/7z` pendientes
+  - resultados observados:
+    - `doc`: completado en archivos reales como `pliego_1327489.doc`
+    - `xls`: completado en archivos reales como `aclar_llamado_1327958_213.xls`
+    - `zip`: completado en archivos reales como `pliego_1327529.zip` con `35` paginas embebidas
+    - `rar`: completado en archivos reales como `aclar_llamado_i488656_2.RAR` con `56` paginas embebidas
+    - `7z`: `completed_partial` en `pliego_1328234.7z` con `205` paginas y `2` entry issues
+  - impacto vivo despues de la corrida controlada:
+    - `documents_with_text`: `363 -> 608`
+    - `documents_with_supplier_evidence`: `276 -> 410`
+    - `tenders_with_supplier_evidence`: `168 -> 202`
+  - ejemplos vivos:
+    - `GET /api/v1/tenders/arce-current-calls:1327529/enrichment` muestra `pliego_1327529.zip` con `supplier_terms_only`
+    - `GET /api/v1/tenders/arce-current-calls:1328234/enrichment` muestra `pliego_1328234.7z` con `completed_partial` y evidencia supplier visible
+  - en una muestra viva de `50` tenders recientes el resolver siguio en `resolved_count=0`
+  - conclusion honesta: M7.5 gano mucha cobertura de evidencia, pero todavia no aparecen supplier links nuevos en recientes sin mas evidencia explicita
+- validacion viva M7.6:
+  - `docker compose exec -T api python -m worker.jobs.extract_structured_facts --limit 700`
+  - corrida viva observada: `documents_seen=620`, `facts_written=755`
+  - en la base quedaron visibles facts fuertes nuevos: `award_supplier_name=104`, `supplier_name=167`, `supplier_tax_id=13`
+  - esos facts aparecen tambien sobre formatos legacy/archive ya incorporados en M7.5
+  - `GET /api/v1/tenders/arce-current-calls:1328234/enrichment` expone `strongest_supplier_fact_name=award_supplier_name`, `strongest_supplier_fact_confidence=0.95` y snippet por documento
+  - sobre una muestra viva de `50` tenders recientes el linker conservador siguio en `resolved_count=0`
+  - conclusion honesta: M7.6 sube la calidad y visibilidad de facts candidatos, pero parte del texto clasificado como `award_supplier_name` sigue siendo contractual/generico y no alcanza todavia para supplier resolution automatica
 - tests en verde:
   - `tests/test_enrichment.py`
   - `tests/test_document_text.py`
@@ -517,6 +557,7 @@ Validacion viva razonable cerrada:
   - `tests/test_tender_documents.py`
   - `tests/test_discovery.py`
   - `tests/test_web_ui.py`
+  - M7.6 agrega regresiones para `award_supplier_tax_id`, `award_supplier_name`, documentos `completed_partial` y strongest fact visible en tender enrichment
 
 Parcial / honesto:
 
@@ -538,7 +579,8 @@ Parcial / honesto:
 - Supplier link en tenders vigentes:
   - el resolver conservador ya existe, pero en datos vivos sigue sin aparecer en la mayoria de los llamados porque los pliegos recientes suelen mencionar `proveedor/adjudicatario/RUT` en sentido generico o para datos del organismo comprador
   - no se activo matching por nombre difuso; solo exacto y unico contra RUPE
-  - todavia quedan adjuntos legacy `doc`, `xls`, `zip`, `rar`, `7z` sin extraccion de texto nativa; algunos pueden contener evidencia supplier pero hoy solo quedan visibles como candidatos o pendientes
+  - aun con M7.6, parte de la evidencia embebida o promovida a fact fuerte sigue siendo contextual/generica y no alcanza para resolver supplier con confianza
+  - siguen quedando casos sin procesar o parciales en archives complejos, protegidos, muy grandes o con entries no soportados
 
 Riesgos o ajustes detectados y cerrados durante la recuperacion:
 
@@ -547,4 +589,4 @@ Riesgos o ajustes detectados y cerrados durante la recuperacion:
 
 ## Siguiente foco recomendado
 
-Extender la captura de evidencia supplier a adjuntos legacy y documentos comprimidos de llamados vigentes antes que relajar el matching. El siguiente salto de valor es abrir `doc/xls` y algunos `zip/rar/7z` relevantes o priorizar su conversión/normalización, no bajar el umbral de confianza del link.
+Convertir la nueva evidencia legacy/archive en facts mas útiles sin relajar matching: priorizar entries embebidas que contengan `RUT`, `proveedor adjudicatario`, `empresa adjudicataria`, `oferente` o resoluciones de adjudicacion, y luego ampliar la corrida controlada a backlog restante de `zip/rar/7z` pendientes. El siguiente salto de valor ya no es abrir formatos, sino mejorar precision de extracción dentro de esos formatos.

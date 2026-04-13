@@ -177,7 +177,7 @@ def _supplier_evidence_hint(document_type: str | None, file_name: str | None, ef
         return True, "aclaracion de adjudicacion: alta probabilidad de evidencia supplier"
     if any(token in name for token in ("ofert", "propuesta", "adjud", "resol", "fallo", "acta")):
         return True, "nombre de archivo sugiere oferta/adjudicacion"
-    if fmt in {"docx", "odt", "xlsx", "ods", "html"}:
+    if fmt in {"doc", "docx", "xls", "xlsx", "odt", "ods", "html", "zip", "rar", "7z"}:
         return True, "formato textual/office util para capturar evidencia supplier"
     if kind in {"pliego", "aclaracion_llamado"}:
         return False, "pliego/aclaracion general; evidencia supplier posible pero no prioritaria"

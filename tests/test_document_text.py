@@ -79,6 +79,14 @@ def build_zip_xml_document(entries: dict[str, str]) -> bytes:
     return buffer.getvalue()
 
 
+def build_zip_archive(entries: dict[str, bytes]) -> bytes:
+    buffer = BytesIO()
+    with ZipFile(buffer, "w", compression=ZIP_DEFLATED) as archive:
+        for name, content in entries.items():
+            archive.writestr(name, content)
+    return buffer.getvalue()
+
+
 class StubSessionManager:
     def __init__(self, session_factory) -> None:
         self._session_factory = session_factory
@@ -178,6 +186,71 @@ def seed_documents(session_manager: StubSessionManager) -> tuple[Document, Docum
         return pdf_document, html_document, docx_document, xlsx_document
 
 
+def seed_legacy_and_archive_documents(session_manager: StubSessionManager) -> tuple[Document, Document, Document]:
+    doc_bytes = (
+        b"\xd0\xcf\x11\xe0Legacy DOC\x00Proveedor adjudicatario: ACME SA\x00RUT proveedor: 216684990015\x00"
+    )
+    xls_bytes = (
+        b"\xd0\xcf\x11\xe0Legacy XLS\x00Empresa adjudicataria\x00ACME SA\x00216684990015\x00Monto UYU 1000\x00"
+    )
+    zip_bytes = build_zip_archive(
+        {
+            "oferta/proveedor.txt": b"Proveedor adjudicatario: ACME SA\nRUT proveedor: 216684990015\n",
+            "tablas/rubrado.xlsx": build_zip_xml_document(
+                {
+                    "[Content_Types].xml": "<Types></Types>",
+                    "xl/sharedStrings.xml": "<sst><si><t>Empresa adjudicataria</t></si><si><t>ACME SA</t></si><si><t>216684990015</t></si></sst>",
+                    "xl/worksheets/sheet1.xml": "<worksheet><sheetData><row><c t='s'><v>0</v></c><c t='s'><v>1</v></c><c t='s'><v>2</v></c></row></sheetData></worksheet>",
+                }
+            ),
+        }
+    )
+    with session_manager.session() as session:
+        tender = Tender(external_id="arce-current-calls:legacy", title="Tender Legacy", status="active")
+        doc_document = Document(
+            tender=tender,
+            document_type="anexo",
+            file_name="formulario.doc",
+            title="Formulario DOC",
+            source_url="https://example.test/formulario.doc",
+            storage_path="docs/formulario.doc",
+            sha256="e" * 64,
+            mime_type="application/msword",
+            downloaded_at=datetime(2026, 4, 8, 0, 34, tzinfo=UTC),
+            content_bytes=doc_bytes,
+        )
+        xls_document = Document(
+            tender=tender,
+            document_type="anexo",
+            file_name="rubrado.xls",
+            title="Rubrado XLS",
+            source_url="https://example.test/rubrado.xls",
+            storage_path="docs/rubrado.xls",
+            sha256="f" * 64,
+            mime_type="application/vnd.ms-excel",
+            downloaded_at=datetime(2026, 4, 8, 0, 35, tzinfo=UTC),
+            content_bytes=xls_bytes,
+        )
+        zip_document = Document(
+            tender=tender,
+            document_type="anexo",
+            file_name="ofertas.zip",
+            title="Ofertas ZIP",
+            source_url="https://example.test/ofertas.zip",
+            storage_path="docs/ofertas.zip",
+            sha256="g" * 64,
+            mime_type="application/zip",
+            downloaded_at=datetime(2026, 4, 8, 0, 36, tzinfo=UTC),
+            content_bytes=zip_bytes,
+        )
+        session.add_all([tender, doc_document, xls_document, zip_document])
+        session.commit()
+        session.refresh(doc_document)
+        session.refresh(xls_document)
+        session.refresh(zip_document)
+        return doc_document, xls_document, zip_document
+
+
 def test_pypdf_native_text_extractor_reads_pages() -> None:
     pdf_document = Document(
         tender_id=None,
@@ -267,6 +340,42 @@ def test_extract_document_text_service_is_idempotent_on_rerun() -> None:
 
     assert len(pages) == 5
     assert {page.document_id for page in pages} == {pdf_document.id, html_document.id, docx_document.id, xlsx_document.id}
+
+
+def test_extract_document_text_service_reads_legacy_doc_xls_and_zip_archives() -> None:
+    session_manager = build_session_manager()
+    doc_document, xls_document, zip_document = seed_legacy_and_archive_documents(session_manager)
+    service = ExtractDocumentTextService(session_manager=session_manager)
+
+    result = service.run(limit=10)
+
+    assert result.documents_seen == 3
+    assert result.documents_extracted == 3
+
+    with session_manager.session() as session:
+        refreshed_doc = session.get(Document, doc_document.id)
+        refreshed_xls = session.get(Document, xls_document.id)
+        refreshed_zip = session.get(Document, zip_document.id)
+        doc_pages = session.scalars(select(DocumentPageText).where(DocumentPageText.document_id == doc_document.id)).all()
+        xls_pages = session.scalars(select(DocumentPageText).where(DocumentPageText.document_id == xls_document.id)).all()
+        zip_pages = session.scalars(
+            select(DocumentPageText).where(DocumentPageText.document_id == zip_document.id).order_by(DocumentPageText.page_number)
+        ).all()
+
+    assert refreshed_doc is not None
+    assert refreshed_doc.text_extraction_status == "completed"
+    assert doc_pages[0].extraction_method == "doc_binary_strings_basic"
+    assert "216684990015" in doc_pages[0].text_content
+    assert refreshed_xls is not None
+    assert refreshed_xls.text_extraction_status == "completed"
+    assert xls_pages[0].extraction_method == "xls_binary_strings_basic"
+    assert "Empresa adjudicataria" in xls_pages[0].text_content
+    assert refreshed_zip is not None
+    assert refreshed_zip.text_extraction_status == "completed"
+    assert len(zip_pages) >= 2
+    assert zip_pages[0].extraction_method.startswith("zip_archive_embedded::")
+    assert "[archive entry:" in zip_pages[0].text_content
+    assert any("Proveedor adjudicatario" in page.text_content for page in zip_pages)
 
 
 def test_get_document_text_endpoint_returns_pages() -> None:

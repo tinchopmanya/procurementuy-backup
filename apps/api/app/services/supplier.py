@@ -225,6 +225,7 @@ def _document_supplier_evidence_items(session, tender_id: uuid.UUID, organizatio
             ExtractedFact.source_snippet,
             ExtractedFact.fact_value_text,
             ExtractedFact.fact_value,
+            ExtractedFact.confidence,
         )
         .join(DocumentPageText, DocumentPageText.document_id == Document.id, isouter=True)
         .join(ExtractedFact, ExtractedFact.document_id == Document.id, isouter=True)
@@ -244,6 +245,9 @@ def _document_supplier_evidence_items(session, tender_id: uuid.UUID, organizatio
                 "matched_terms": set(),
                 "supplier_fact_names": set(),
                 "buyer_context_hits": 0,
+                "strongest_supplier_fact_name": None,
+                "strongest_supplier_fact_confidence": None,
+                "strongest_supplier_fact_snippet": None,
             },
         )
         if row.fact_name in (*SUPPLIER_TAX_FACTS, *SUPPLIER_NAME_FACTS):
@@ -256,6 +260,11 @@ def _document_supplier_evidence_items(session, tender_id: uuid.UUID, organizatio
                 current["buyer_context_hits"] += 1
             else:
                 current["supplier_fact_names"].add(row.fact_name)
+                confidence = float(row.confidence or 0.0)
+                if current["strongest_supplier_fact_confidence"] is None or confidence > current["strongest_supplier_fact_confidence"]:
+                    current["strongest_supplier_fact_name"] = row.fact_name
+                    current["strongest_supplier_fact_confidence"] = round(confidence, 2)
+                    current["strongest_supplier_fact_snippet"] = row.source_snippet
         if row.text_content:
             for label, pattern in SUPPLIER_EVIDENCE_TERM_PATTERNS.items():
                 if pattern.search(row.text_content):
@@ -286,6 +295,9 @@ def _document_supplier_evidence_items(session, tender_id: uuid.UUID, organizatio
                 "evidence_score": evidence_score,
                 "matched_terms": matched_terms,
                 "supplier_fact_names": supplier_fact_names,
+                "strongest_supplier_fact_name": current["strongest_supplier_fact_name"],
+                "strongest_supplier_fact_confidence": current["strongest_supplier_fact_confidence"],
+                "strongest_supplier_fact_snippet": current["strongest_supplier_fact_snippet"],
                 "source_url": current["source_url"],
             }
         )

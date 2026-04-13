@@ -303,6 +303,22 @@ def extract_facts_from_page(page_number: int, page_text: str) -> list[CandidateF
             normalize_lower_text,
         ),
         (
+            "award_supplier_tax_id",
+            [
+                (r"(?:resoluci[oÃ³]n\s+de\s+adjudicaci[oÃ³]n|acto\s+de\s+adjudicaci[oÃ³]n|adjud[iÃ­]case|se\s+adjudica\s+a|proveedor\s+adjudicatario|empresa\s+adjudicataria|firma\s+adjudicataria)\D{0,120}(?:rut|ruc)\s*[:\-]?\s*(?P<value>\d[\d\.\-]{7,20})", 0.97),
+                (r"(?:rut|ruc)\s*[:\-]?\s*(?P<value>\d[\d\.\-]{7,20})\D{0,120}(?:adjudicatari[oa]|empresa\s+adjudicataria|proveedor\s+adjudicatario|se\s+adjudica\s+a)", 0.96),
+            ],
+            normalize_tax_id,
+        ),
+        (
+            "award_supplier_name",
+            [
+                (r"(?:se\s+adjudica\s+a|adjud[iÃ­]case\s+a|proveedor\s+adjudicatario|empresa\s+adjudicataria|firma\s+adjudicataria|oferente\s+adjudicado)\s*[:\-]?\s*(?P<value>[A-ZÃÃ‰ÃÃ“ÃšÃ‘0-9][^\n\r:]{3,160})", 0.95),
+                (r"(?:resoluci[oÃ³]n\s+de\s+adjudicaci[oÃ³]n|acto\s+de\s+adjudicaci[oÃ³]n)\D{0,120}(?:a\s+favor\s+de|a\s+la\s+empresa|al\s+oferente)\s*(?P<value>[A-ZÃÃ‰ÃÃ“ÃšÃ‘0-9][^\n\r:]{3,160})", 0.94),
+            ],
+            normalize_plain_text,
+        ),
+        (
             "supplier_tax_id",
             [
                 (r"(?:rut|ruc)\s*(?:del\s+proveedor|del\s+adjudicatario|proveedor|adjudicatario)?\s*[:\-]?\s*(?P<value>\d[\d\.\-]{7,20})", 0.92),
@@ -424,7 +440,7 @@ class ExtractStructuredFactsService:
             try:
                 query = (
                     select(Document)
-                    .where(Document.text_extraction_status == "completed")
+                    .where(Document.text_extraction_status.in_(("completed", "completed_partial")))
                     .order_by(Document.text_extracted_at.desc(), Document.created_at.desc())
                 )
                 if limit is not None:

@@ -612,6 +612,9 @@ def test_supplier_and_tender_enrichment_endpoints_return_useful_context() -> Non
     assert enrichment_payload["suppliers"][0]["source_snippet"]
     assert enrichment_payload["suppliers"][0]["historical_award_count"] == 1
     assert enrichment_payload["suppliers"][0]["historical_amount_uyu"] == 40223.0
+    assert enrichment_payload["supplier_evidence_documents"][0]["strongest_supplier_fact_name"] == "supplier_tax_id"
+    assert enrichment_payload["supplier_evidence_documents"][0]["strongest_supplier_fact_confidence"] == 0.92
+    assert "216684990015" in enrichment_payload["supplier_evidence_documents"][0]["strongest_supplier_fact_snippet"]
     assert enrichment_payload["tcr_signals"][0]["match_basis"] == "organization_name_heuristic"
 
 

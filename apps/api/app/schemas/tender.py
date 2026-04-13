@@ -86,6 +86,9 @@ class TenderSupplierEvidenceDocumentItem(BaseModel):
     evidence_score: int
     matched_terms: list[str]
     supplier_fact_names: list[str]
+    strongest_supplier_fact_name: str | None = None
+    strongest_supplier_fact_confidence: float | None = None
+    strongest_supplier_fact_snippet: str | None = None
     source_url: str
 
 

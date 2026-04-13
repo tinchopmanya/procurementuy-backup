@@ -22,6 +22,8 @@ La base actual ya cubre un flujo operativo minimo:
 - discovery/governance lite en `#/discovery` con catalogo, score, decisiones, queue y rechazados
 - procurement enrichment M7 con supplier view en `#/suppliers`, detalle de tender enriquecido, RUPE real, BCU real y TCR/DGI con trazabilidad honesta
 - M7.4 con acquisition de supplier evidence en llamados vigentes, panel por documento en tender detail y KPIs de evidencia en `#/ops`
+- M7.5 con extraction legacy/archive para `doc`, `xls`, `zip`, `rar` y `7z` cuando el contenedor dispone de tooling de lectura
+- M7.6 con promotion de supplier evidence a strong facts y visibilidad de strongest fact por documento en tender detail
 - carga defensiva en UI para que Inbox/Ops no caigan por una sola request fallida
 - paginacion y orden client-side en Inbox, Alerts, Tasks y descargas recientes de Ops
 - estados de loading, empty y error en vistas principales
@@ -490,6 +492,20 @@ Que parte quedo parcial o transicional:
   - `#/ops` ahora muestra `Docs con supplier evidence` y `Tenders con supplier evidence`
   - `#/discovery` marca recursos/documentos candidatos a supplier evidence con `supplier_evidence_candidate` y `supplier_evidence_hint`
   - `buyer_context_only` deja visible cuando el documento tiene terminos tipo supplier pero en realidad corresponde a instrucciones del organismo comprador
+- Legacy & archive evidence extraction:
+  - `doc` y `xls` se procesan con heuristica de `printable strings` para capturar texto operativo sin OCR ni dependencias pesadas
+  - `zip` se abre de forma nativa y recorre adjuntos soportados embebidos (`pdf`, `txt`, `html`, `doc`, `docx`, `xls`, `xlsx`, `odt`, `ods`, `rtf`)
+  - `rar` y `7z` se procesan via `bsdtar`/`7z` cuando el contenedor tiene esas utilidades
+  - cada page text embebido deja trazabilidad con prefijo `[archive entry: ...]` y método `zip_archive_embedded::...`, `rar_archive_embedded::...` o `7z_archive_embedded::...`
+  - estados nuevos visibles por documento: `completed_partial`, `archive_no_supported_entries`, `archive_entries_unreadable`, `archive_tool_unavailable`
+
+- Supplier evidence to strong facts:
+  - `extract_structured_facts` ahora tambien procesa documentos con `text_extraction_status=completed_partial`
+  - se agregaron facts mas fuertes y trazables para contexto de adjudicacion: `award_supplier_tax_id` y `award_supplier_name`
+  - la extraccion prioriza frases como `proveedor adjudicatario`, `empresa adjudicataria`, `oferente`, `contratista`, `se adjudica a` y lineas con `RUT`
+  - `GET /api/v1/tenders/{id}/enrichment` expone por documento `strongest_supplier_fact_name`, `strongest_supplier_fact_confidence` y `strongest_supplier_fact_snippet`
+  - la UI de tender detail muestra ese strongest fact para distinguir evidencia fuerte de `supplier_terms_only`
+  - la politica de matching no se relajo: subir facts fuertes no implica linkear supplier si la identidad sigue siendo ambigua o parece buyer-side
 
 Comandos principales:
 
@@ -554,12 +570,38 @@ Validacion real cerrada en esta iteracion:
   - se confirmo extraccion viva no-PDF para `text/html`, `docx`, `odt`, `xlsx`, `ods`
   - la muestra viva de 30 tenders recientes volvio a `resolved_count=0` despues de endurecer exclusion buyer-side; esto es correcto y evita falsos positivos como `BANCO DE PREVISION SOCIAL` capturado desde instrucciones de facturacion
   - `GET /api/v1/tenders/arce-current-calls:1330812/enrichment` ahora muestra `supplier_evidence_documents` con `buyer_context_only` y `suppliers=[]`
+- Validacion viva M7.5:
+  - imagen Docker rebuild con `libarchive-tools` y `p7zip-full`, dejando `bsdtar` y `7z` disponibles dentro de `api/worker`
+  - corrida controlada real sobre 20 documentos pendientes legacy/archive:
+    - `doc`: completado
+    - `xls`: completado
+    - `zip`: completado con 5-35 paginas embebidas segun archivo
+    - `rar`: completado con 18-63 paginas embebidas segun archivo
+    - `7z`: `completed_partial` con `205` paginas y `2` entry issues en un caso real
+  - despues de esa corrida:
+    - `documents_with_text`: `363 -> 608`
+    - `documents_with_supplier_evidence`: `276 -> 410`
+    - `tenders_with_supplier_evidence`: `168 -> 202`
+  - ejemplos vivos:
+    - `GET /api/v1/tenders/arce-current-calls:1327529/enrichment` muestra `pliego_1327529.zip` con `supplier_terms_only`
+    - `GET /api/v1/tenders/arce-current-calls:1328234/enrichment` muestra `pliego_1328234.7z` con `completed_partial` y `supplier_terms_only`
+  - en una muestra viva de 50 tenders recientes el resolver siguio en `resolved_count=0`; la ganancia vino por mejor acquisition/evidence, no por matching mas laxo
+- Validacion viva M7.6:
+  - `docker compose exec -T api python -m worker.jobs.extract_structured_facts --limit 700`
+  - corrida viva observada: `documents_seen=620`, `facts_written=755`
+  - en PostgreSQL quedaron visibles facts fuertes nuevos, incluyendo `award_supplier_name=104`, `supplier_name=167` y `supplier_tax_id=13`
+  - sobre documentos legacy/archive ya procesados quedaron facts fuertes observables en `doc`, `zip` y `rar`
+  - `GET /api/v1/tenders/arce-current-calls:1328234/enrichment` ahora expone `strongest_supplier_fact_name=award_supplier_name`, `strongest_supplier_fact_confidence=0.95` y snippet visible por documento
+  - en una muestra viva de 50 tenders recientes el resolver siguio en `resolved_count=0`
+  - conclusion honesta: M7.6 mejoro el pasaje de evidencia a facts fuertes y la explicabilidad en API/UI, pero una parte relevante de `award_supplier_name` sigue viniendo de texto contractual generico; todavia no todo strong fact es linker-grade
 - tests nuevos:
   - `tests/test_enrichment.py` cubre syncs controlados y endpoints de supplier/tender enrichment
   - se agregaron regresiones para fallback BCU degradado, chunking RUPE y deduplicacion intra-batch
   - M7.2 agrega regresion para awards history soberana y capado defensivo del endpoint de awards
   - M7.3 agrega regresiones para resolucion de supplier por texto de documento y para evitar linkear el RUT del comprador como si fuera supplier
   - M7.4 agrega regresiones para rerun idempotente de `extract_document_text`, extraccion no-PDF y exclusion de facts buyer-side
+  - M7.5 agrega regresiones para `doc`, `xls` y `zip` con adjuntos embebidos
+  - M7.6 agrega regresiones para `award_supplier_tax_id`, `award_supplier_name`, documentos `completed_partial` y strongest fact visible en tender enrichment
 
 Hardening adicional vigente al 2026-04-09:
 

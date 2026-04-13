@@ -4,9 +4,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from html import unescape
 from io import BytesIO
+import os
+from pathlib import PurePosixPath
 import re
+import shutil
+import subprocess
+import tempfile
 from typing import Protocol
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 from pypdf import PdfReader
 from sqlalchemy import delete, select
@@ -25,6 +30,28 @@ DOCX_TEXT_EXTRACTION_METHOD = "docx_xml_basic"
 ODT_TEXT_EXTRACTION_METHOD = "odt_xml_basic"
 XLSX_TEXT_EXTRACTION_METHOD = "xlsx_xml_basic"
 ODS_TEXT_EXTRACTION_METHOD = "ods_xml_basic"
+RTF_TEXT_EXTRACTION_METHOD = "rtf_text_basic"
+DOC_BINARY_TEXT_EXTRACTION_METHOD = "doc_binary_strings_basic"
+XLS_BINARY_TEXT_EXTRACTION_METHOD = "xls_binary_strings_basic"
+ZIP_ARCHIVE_TEXT_EXTRACTION_METHOD = "zip_archive_embedded"
+RAR_ARCHIVE_TEXT_EXTRACTION_METHOD = "rar_archive_embedded"
+SEVEN_Z_ARCHIVE_TEXT_EXTRACTION_METHOD = "7z_archive_embedded"
+ARCHIVE_ENTRY_LIMIT = 24
+ARCHIVE_ENTRY_MAX_BYTES = 8 * 1024 * 1024
+ARCHIVE_TEXT_EXTENSIONS = {
+    ".pdf",
+    ".txt",
+    ".html",
+    ".htm",
+    ".doc",
+    ".docx",
+    ".xls",
+    ".xlsx",
+    ".odt",
+    ".ods",
+    ".rtf",
+}
+SUPPLIER_ARCHIVE_FILENAME_HINTS = ("ofert", "propuesta", "adjud", "resol", "fallo", "acta", "rut", "proveedor", "empresa")
 
 
 @dataclass(slots=True)
@@ -40,6 +67,13 @@ class DocumentTextExtractionResult:
     documents_seen: int
     documents_extracted: int
     pages_written: int
+
+
+@dataclass(slots=True)
+class ExtractionAttempt:
+    pages: list[ExtractedPageText]
+    status: str
+    error_summary: str | None = None
 
 
 class NativePdfExtractor(Protocol):
@@ -98,6 +132,85 @@ def _extract_xml_text(xml_bytes: bytes) -> str:
     text = _decode_bytes(xml_bytes)
     text = re.sub(r"(?is)<[^>]+>", " ", text)
     return _normalize_extracted_text(text)
+
+
+def _extract_binary_strings(body: bytes | None, *, min_chars: int = 6, max_items: int = 240) -> str:
+    if not body:
+        return ""
+
+    candidates: list[str] = []
+    for match in re.findall(rb"[\x20-\x7E\xA0-\xFF]{%d,}" % min_chars, body):
+        text = _normalize_extracted_text(match.decode("latin-1", errors="ignore"))
+        if text:
+            candidates.append(text)
+    for match in re.findall(rb"(?:[\x20-\x7E\xA0-\xFF]\x00){%d,}" % max(min_chars // 2, 4), body):
+        text = _normalize_extracted_text(match.decode("utf-16le", errors="ignore"))
+        if text:
+            candidates.append(text)
+
+    unique: list[str] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        if candidate in seen:
+            continue
+        if len(candidate) > 400:
+            continue
+        if sum(ch.isalpha() for ch in candidate) < 3 and sum(ch.isdigit() for ch in candidate) < 8:
+            continue
+        if candidate.count(" ") == 0 and sum(ch.isdigit() for ch in candidate) < 8:
+            continue
+        seen.add(candidate)
+        unique.append(candidate)
+        if len(unique) >= max_items:
+            break
+    return _normalize_extracted_text("\n".join(unique))
+
+
+def _strip_rtf(rtf_text: str) -> str:
+    text = re.sub(r"\\'[0-9a-fA-F]{2}", " ", rtf_text)
+    text = re.sub(r"\\par[d]? ?", "\n", text)
+    text = re.sub(r"\\tab ?", " ", text)
+    text = re.sub(r"\\[a-zA-Z]+-?\d* ?", " ", text)
+    text = text.replace("{", " ").replace("}", " ")
+    return _normalize_extracted_text(text)
+
+
+def _archive_entry_priority(name: str) -> tuple[int, str]:
+    lowered = name.lower()
+    hint_score = 0 if any(token in lowered for token in SUPPLIER_ARCHIVE_FILENAME_HINTS) else 1
+    return (hint_score, lowered)
+
+
+def extraction_kind_for_name(file_name: str | None, mime_type: str | None = None) -> str | None:
+    mime = (mime_type or "").lower()
+    name = (file_name or "").lower()
+    if mime == "application/pdf" or name.endswith(".pdf"):
+        return "pdf"
+    if mime == "text/html" or name.endswith((".html", ".htm")):
+        return "html"
+    if mime == "text/plain" or name.endswith(".txt"):
+        return "plain"
+    if mime == "text/rtf" or name.endswith(".rtf"):
+        return "rtf"
+    if mime == "application/msword" or name.endswith(".doc"):
+        return "doc"
+    if mime == "application/vnd.ms-excel" or name.endswith(".xls"):
+        return "xls"
+    if mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" or name.endswith(".docx"):
+        return "docx"
+    if mime == "application/vnd.oasis.opendocument.text" or name.endswith(".odt"):
+        return "odt"
+    if mime == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" or name.endswith(".xlsx"):
+        return "xlsx"
+    if mime == "application/vnd.oasis.opendocument.spreadsheet" or name.endswith(".ods"):
+        return "ods"
+    if mime == "application/zip" or name.endswith(".zip"):
+        return "zip"
+    if mime == "application/x-rar" or name.endswith(".rar"):
+        return "rar"
+    if mime == "application/x-7z-compressed" or name.endswith(".7z"):
+        return "7z"
+    return None
 
 
 def _zip_entry_texts(document: Document, *, entry_prefixes: tuple[str, ...], extraction_method: str) -> list[ExtractedPageText]:
@@ -164,23 +277,7 @@ class OdsTextExtractor:
 
 
 def extraction_kind_for_document(document: Document) -> str | None:
-    mime_type = (document.mime_type or "").lower()
-    file_name = document.file_name.lower()
-    if mime_type == "application/pdf" or file_name.endswith(".pdf"):
-        return "pdf"
-    if mime_type == "text/html" or file_name.endswith((".html", ".htm")):
-        return "html"
-    if mime_type == "text/plain" or file_name.endswith(".txt"):
-        return "plain"
-    if mime_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" or file_name.endswith(".docx"):
-        return "docx"
-    if mime_type == "application/vnd.oasis.opendocument.text" or file_name.endswith(".odt"):
-        return "odt"
-    if mime_type == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" or file_name.endswith(".xlsx"):
-        return "xlsx"
-    if mime_type == "application/vnd.oasis.opendocument.spreadsheet" or file_name.endswith(".ods"):
-        return "ods"
-    return None
+    return extraction_kind_for_name(document.file_name, document.mime_type)
 
 
 class ExtractDocumentTextService:
@@ -224,9 +321,9 @@ class ExtractDocumentTextService:
                         continue
 
                     try:
-                        extracted_pages = self._extract_pages(document, extraction_kind)
+                        attempt = self._extract_pages(document, extraction_kind)
                         with session.begin_nested():
-                            self._persist_extracted_pages(session, document, extracted_pages)
+                            self._persist_extracted_pages(session, document, attempt.pages)
                     except Exception as exc:
                         document.text_extraction_status = "failed"
                         document.text_extracted_at = datetime.now(UTC)
@@ -234,16 +331,16 @@ class ExtractDocumentTextService:
                         session.flush()
                         continue
 
-                    if not extracted_pages:
-                        document.text_extraction_status = "no_native_text"
+                    if not attempt.pages:
+                        document.text_extraction_status = attempt.status
                         document.text_extracted_at = datetime.now(UTC)
-                        document.text_extraction_error = None
+                        document.text_extraction_error = attempt.error_summary
                         continue
-                    pages_written += len(extracted_pages)
+                    pages_written += len(attempt.pages)
 
-                    document.text_extraction_status = "completed"
+                    document.text_extraction_status = attempt.status
                     document.text_extracted_at = datetime.now(UTC)
-                    document.text_extraction_error = None
+                    document.text_extraction_error = attempt.error_summary
                     documents_extracted += 1
 
                 run.status = "completed"
@@ -269,22 +366,195 @@ class ExtractDocumentTextService:
             pages_written=run.records_written,
         )
 
-    def _extract_pages(self, document: Document, extraction_kind: str) -> list[ExtractedPageText]:
+    def _extract_pages(self, document: Document, extraction_kind: str) -> ExtractionAttempt:
         if extraction_kind == "pdf":
-            return self._extractor.extract_pages(document)
+            pages = self._extractor.extract_pages(document)
+            return ExtractionAttempt(pages=pages, status="completed" if pages else "no_native_text")
         if extraction_kind == "html":
-            return self._html_extractor.extract_pages(document)
+            pages = self._html_extractor.extract_pages(document)
+            return ExtractionAttempt(pages=pages, status="completed" if pages else "no_native_text")
         if extraction_kind == "plain":
-            return self._plain_text_extractor.extract_pages(document)
+            pages = self._plain_text_extractor.extract_pages(document)
+            return ExtractionAttempt(pages=pages, status="completed" if pages else "no_native_text")
+        if extraction_kind == "rtf":
+            pages = self._extract_rtf_pages(document.file_name, document.content_bytes)
+            return ExtractionAttempt(pages=pages, status="completed" if pages else "no_native_text")
+        if extraction_kind == "doc":
+            pages = self._extract_binary_legacy_pages(document.file_name, document.content_bytes, DOC_BINARY_TEXT_EXTRACTION_METHOD)
+            return ExtractionAttempt(pages=pages, status="completed" if pages else "no_native_text")
         if extraction_kind == "docx":
-            return self._docx_extractor.extract_pages(document)
+            pages = self._docx_extractor.extract_pages(document)
+            return ExtractionAttempt(pages=pages, status="completed" if pages else "no_native_text")
+        if extraction_kind == "xls":
+            pages = self._extract_binary_legacy_pages(document.file_name, document.content_bytes, XLS_BINARY_TEXT_EXTRACTION_METHOD)
+            return ExtractionAttempt(pages=pages, status="completed" if pages else "no_native_text")
         if extraction_kind == "odt":
-            return self._odt_extractor.extract_pages(document)
+            pages = self._odt_extractor.extract_pages(document)
+            return ExtractionAttempt(pages=pages, status="completed" if pages else "no_native_text")
         if extraction_kind == "xlsx":
-            return self._xlsx_extractor.extract_pages(document)
+            pages = self._xlsx_extractor.extract_pages(document)
+            return ExtractionAttempt(pages=pages, status="completed" if pages else "no_native_text")
         if extraction_kind == "ods":
-            return self._ods_extractor.extract_pages(document)
-        return []
+            pages = self._ods_extractor.extract_pages(document)
+            return ExtractionAttempt(pages=pages, status="completed" if pages else "no_native_text")
+        if extraction_kind == "zip":
+            return self._extract_zip_archive_pages(document.file_name, document.content_bytes)
+        if extraction_kind in {"rar", "7z"}:
+            return self._extract_external_archive_pages(document.file_name, document.content_bytes, extraction_kind=extraction_kind)
+        return ExtractionAttempt(pages=[], status="skipped_non_pdf")
+
+    def _extract_rtf_pages(self, file_name: str | None, body: bytes | None) -> list[ExtractedPageText]:
+        text = _strip_rtf(_decode_bytes(body))
+        if not text:
+            return []
+        return [ExtractedPageText(page_number=1, text_content=text, extraction_method=RTF_TEXT_EXTRACTION_METHOD)]
+
+    def _extract_binary_legacy_pages(self, file_name: str | None, body: bytes | None, extraction_method: str) -> list[ExtractedPageText]:
+        text = _extract_binary_strings(body)
+        if not text:
+            return []
+        return [ExtractedPageText(page_number=1, text_content=text, extraction_method=extraction_method)]
+
+    def _extract_zip_archive_pages(self, file_name: str | None, body: bytes | None) -> ExtractionAttempt:
+        if not body:
+            return ExtractionAttempt(pages=[], status="archive_no_supported_entries")
+        try:
+            with ZipFile(BytesIO(body)) as archive:
+                entry_names = [name for name in archive.namelist() if not name.endswith("/")]
+                selected = self._select_archive_entry_names(entry_names)
+                if not selected:
+                    return ExtractionAttempt(pages=[], status="archive_no_supported_entries", error_summary="archive readable but no supported entries")
+                pages, issues = self._extract_archive_selected_entries(
+                    selected,
+                    read_entry=lambda name: archive.read(name),
+                    method_prefix=ZIP_ARCHIVE_TEXT_EXTRACTION_METHOD,
+                )
+        except BadZipFile:
+            return ExtractionAttempt(pages=[], status="archive_unreadable", error_summary="invalid zip archive")
+        return self._archive_attempt_from_pages(pages, issues)
+
+    def _extract_external_archive_pages(self, file_name: str | None, body: bytes | None, *, extraction_kind: str) -> ExtractionAttempt:
+        if not body:
+            return ExtractionAttempt(pages=[], status="archive_no_supported_entries")
+        if shutil.which("bsdtar") is None:
+            return ExtractionAttempt(pages=[], status="archive_tool_unavailable", error_summary=f"bsdtar unavailable for {extraction_kind}")
+
+        suffix = f".{extraction_kind}"
+        temp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as handle:
+                handle.write(body)
+                temp_path = handle.name
+            listed = subprocess.run(
+                ["bsdtar", "-tf", temp_path],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if listed.returncode != 0:
+                stderr = (listed.stderr or listed.stdout or "").strip()
+                return ExtractionAttempt(pages=[], status="archive_unreadable", error_summary=stderr or f"{extraction_kind} archive unreadable")
+            entry_names = [line.strip() for line in listed.stdout.splitlines() if line.strip() and not line.endswith("/")]
+            selected = self._select_archive_entry_names(entry_names)
+            if not selected:
+                return ExtractionAttempt(pages=[], status="archive_no_supported_entries", error_summary="archive readable but no supported entries")
+            pages, issues = self._extract_archive_selected_entries(
+                selected,
+                read_entry=lambda name: self._extract_external_archive_entry(temp_path, name),
+                method_prefix=RAR_ARCHIVE_TEXT_EXTRACTION_METHOD if extraction_kind == "rar" else SEVEN_Z_ARCHIVE_TEXT_EXTRACTION_METHOD,
+            )
+            return self._archive_attempt_from_pages(pages, issues)
+        finally:
+            if temp_path:
+                try:
+                    os.unlink(temp_path)
+                except FileNotFoundError:
+                    pass
+
+    def _extract_external_archive_entry(self, archive_path: str, entry_name: str) -> bytes:
+        result = subprocess.run(
+            ["bsdtar", "-xOf", archive_path, entry_name],
+            capture_output=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            stderr = result.stderr.decode("utf-8", errors="ignore").strip()
+            raise RuntimeError(stderr or f"unable to extract archive entry {entry_name}")
+        return result.stdout
+
+    def _select_archive_entry_names(self, entry_names: list[str]) -> list[str]:
+        candidates = [
+            name
+            for name in entry_names
+            if PurePosixPath(name).suffix.lower() in ARCHIVE_TEXT_EXTENSIONS and not PurePosixPath(name).name.startswith(".")
+        ]
+        candidates.sort(key=_archive_entry_priority)
+        return candidates[:ARCHIVE_ENTRY_LIMIT]
+
+    def _extract_archive_selected_entries(self, entry_names: list[str], *, read_entry, method_prefix: str) -> tuple[list[ExtractedPageText], list[str]]:
+        pages: list[ExtractedPageText] = []
+        issues: list[str] = []
+        current_page_number = 1
+        for entry_name in entry_names:
+            try:
+                body = read_entry(entry_name)
+            except Exception as exc:
+                issues.append(f"{entry_name}: {exc}")
+                continue
+            if len(body) > ARCHIVE_ENTRY_MAX_BYTES:
+                issues.append(f"{entry_name}: entry too large")
+                continue
+            extracted = self._extract_embedded_entry_pages(entry_name, body, method_prefix=method_prefix)
+            if not extracted:
+                issues.append(f"{entry_name}: unsupported or no text")
+                continue
+            for page in extracted:
+                pages.append(
+                    ExtractedPageText(
+                        page_number=current_page_number,
+                        text_content=f"[archive entry: {entry_name}]\n{page.text_content}",
+                        extraction_method=f"{method_prefix}::{page.extraction_method}",
+                    )
+                )
+                current_page_number += 1
+        return pages, issues
+
+    def _extract_embedded_entry_pages(self, entry_name: str, body: bytes, *, method_prefix: str) -> list[ExtractedPageText]:
+        extraction_kind = extraction_kind_for_name(entry_name)
+        if extraction_kind is None:
+            return []
+        proxy = Document(
+            tender_id=None,
+            document_type="archive_entry",
+            file_name=PurePosixPath(entry_name).name,
+            title=PurePosixPath(entry_name).name,
+            source_url="archive://embedded",
+            storage_path=f"archive/{entry_name}",
+            sha256="0" * 64,
+            mime_type=None,
+            content_bytes=body,
+        )
+        if extraction_kind in {"zip", "rar", "7z"}:
+            return []
+        attempt = self._extract_pages(proxy, extraction_kind)
+        return attempt.pages
+
+    def _archive_attempt_from_pages(self, pages: list[ExtractedPageText], issues: list[str]) -> ExtractionAttempt:
+        if pages and issues:
+            return ExtractionAttempt(
+                pages=pages,
+                status="completed_partial",
+                error_summary=f"archive partial: {len(pages)} pages extracted; {len(issues)} entry issues",
+            )
+        if pages:
+            return ExtractionAttempt(pages=pages, status="completed")
+        if issues:
+            return ExtractionAttempt(
+                pages=[],
+                status="archive_entries_unreadable",
+                error_summary="; ".join(issues[:4]),
+            )
+        return ExtractionAttempt(pages=[], status="archive_no_supported_entries")
 
     def _persist_extracted_pages(self, session, document: Document, extracted_pages: list[ExtractedPageText]) -> None:
         page_numbers = [page.page_number for page in extracted_pages]

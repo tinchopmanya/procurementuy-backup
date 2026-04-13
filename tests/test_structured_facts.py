@@ -47,6 +47,12 @@ El precio mas bajo historico del mercado no constituye criterio de adjudicacion.
 Las consultas recibidas hasta ahora fueron varias, pero no fijan fecha limite.
 """.strip()
 
+PAGE_5_AWARD_SUPPLIER = """
+Resolucion de adjudicacion
+Se adjudica a ACME SA.
+Proveedor adjudicatario RUT: 216684990015.
+""".strip()
+
 
 class StubSessionManager:
     def __init__(self, session_factory) -> None:
@@ -116,6 +122,12 @@ def seed_document_with_page_text(session_manager: StubSessionManager) -> tuple[T
                     text_content=PAGE_4_FALSE_POSITIVES,
                     extraction_method="pdf_native_pypdf",
                 ),
+                DocumentPageText(
+                    document=document,
+                    page_number=5,
+                    text_content=PAGE_5_AWARD_SUPPLIER,
+                    extraction_method="pdf_native_pypdf",
+                ),
             ]
         )
         session.commit()
@@ -130,6 +142,7 @@ def test_extract_structured_facts_detects_small_field_set() -> None:
         DocumentPageText(document_id=None, page_number=2, text_content=PAGE_2, extraction_method="pdf_native_pypdf"),
         DocumentPageText(document_id=None, page_number=3, text_content=PAGE_3, extraction_method="pdf_native_pypdf"),
         DocumentPageText(document_id=None, page_number=4, text_content=PAGE_4_FALSE_POSITIVES, extraction_method="pdf_native_pypdf"),
+        DocumentPageText(document_id=None, page_number=5, text_content=PAGE_5_AWARD_SUPPLIER, extraction_method="pdf_native_pypdf"),
     ]
 
     facts = extract_structured_facts(page_texts)
@@ -168,6 +181,9 @@ def test_extract_structured_facts_detects_small_field_set() -> None:
     assert fact_map["criterio_plazo"].fact_value == "10 puntos"
     assert fact_map["criterio_plazo"].fact_value_num == 10.0
     assert fact_map["criterio_plazo"].unit == "puntos"
+    assert fact_map["award_supplier_tax_id"].fact_value == "216684990015"
+    assert "ACME SA" in fact_map["award_supplier_name"].fact_value
+    assert fact_map["award_supplier_tax_id"].confidence >= 0.96
     assert fact_map["garantia_mantenimiento_oferta"].page_from == 3
     assert "garantia de mantenimiento de oferta" in fact_map["garantia_mantenimiento_oferta"].source_snippet.lower()
 
@@ -193,7 +209,7 @@ def test_extract_structured_facts_service_persists_facts_with_evidence() -> None
     result = service.run(limit=10)
 
     assert result.documents_seen == 1
-    assert result.facts_written == 15
+    assert result.facts_written == 18
 
     with session_manager.session() as session:
         facts = session.scalars(
@@ -201,16 +217,33 @@ def test_extract_structured_facts_service_persists_facts_with_evidence() -> None
         ).all()
         run = session.scalar(select(ExtractionRun).where(ExtractionRun.extractor_name == STRUCTURED_FACT_EXTRACTOR_NAME))
 
-    assert len(facts) == 15
+    assert len(facts) == 18
     assert facts[0].extractor_name == STRUCTURED_FACT_EXTRACTOR_NAME
     assert facts[0].source_snippet
     assert facts[0].page_from >= 1
     assert facts[0].page_to >= facts[0].page_from
     assert any(fact.fact_name == "multa_diaria_pct" and fact.fact_value_num == 0.5 and fact.unit == "pct" for fact in facts)
     assert any(fact.fact_name == "plazo_entrega" and fact.fact_value_num == 30.0 and fact.unit == "dias_corridos" for fact in facts)
+    assert any(fact.fact_name == "award_supplier_tax_id" and fact.fact_value == "216684990015" for fact in facts)
+    assert any(fact.fact_name == "award_supplier_name" and "ACME SA" in fact.fact_value for fact in facts)
     assert run is not None
     assert run.status == "completed"
-    assert run.facts_written == 15
+    assert run.facts_written == 18
+
+
+def test_extract_structured_facts_service_includes_completed_partial_documents() -> None:
+    session_manager = build_session_manager()
+    _, document = seed_document_with_page_text(session_manager)
+    with session_manager.session() as session:
+        current = session.get(Document, document.id)
+        current.text_extraction_status = "completed_partial"
+        session.commit()
+
+    service = ExtractStructuredFactsService(session_manager)
+    result = service.run(limit=10)
+
+    assert result.documents_seen == 1
+    assert result.facts_written >= 18
 
 
 def test_document_and_tender_facts_endpoints_return_evidence() -> None:
