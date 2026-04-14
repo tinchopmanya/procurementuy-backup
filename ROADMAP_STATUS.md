@@ -44,16 +44,62 @@ P-ALERT: completado - saved searches, watches y alert profiles iniciales en `/pr
 P-DOCQA-LITE: completado - summary y Q&A documental evidence-first en `/product/`, sin dependencia obligatoria de APIs pagas ni endpoints legacy
 P-DOCQA-RICH: completado - retrieval/ranking documental mejorado en `/product/`, manteniendo evidencia-first y compatibilidad de contrato
 P-DOCQA-STRUCTURED: completado - segmentos y secciones documentales persistidos y reutilizados por producto
+P-DOCQA-HYBRID-LITE: completado - retrieval híbrido liviano sobre segmentos persistidos, facts y fallback por pagina
 
 ## Siguiente foco vigente
 
 El foco siguiente ya no es `M7.x`.
 
-El foco vigente despues de P-DOCQA-STRUCTURED pasa a ser:
+El foco vigente despues de P-DOCQA-HYBRID-LITE pasa a ser:
 - rollout incremental de tenancy/workspace sobre features user-facing nuevas
 - o un slice posterior de `P-DOCQA` solo si sigue conservador y no obliga costo externo
 
 No conviene volver a rehacer arquitectura base ya cerrada en M8.
+
+## P-DOCQA-HYBRID-LITE
+
+Objetivo: mejorar el retrieval/ranking de `summary` y `ask` sobre la capa persistida de `document_segments`, combinando señales lexicales, estructurales y facts sin volver obligatorios embeddings, vector DB ni proveedores externos.
+
+Implementado en P-DOCQA-HYBRID-LITE:
+
+- ranking híbrido liviano:
+  - mezcla explícita de overlap lexical, `document_segments`, `extracted_fact` y `document_page_text`
+  - priorización razonable y explicable de capas:
+    - `document_segments`
+    - `extracted_fact`
+    - `document_page_text` como fallback
+  - bonus por `segment_type`, `section_label`, rango de pagina corto y headings/secciones relevantes
+  - penalización de evidencia genérica o ruidosa
+- payload enriquecido sin romper compatibilidad:
+  - `retrieval_score`
+  - `match_signals`
+  - `segment_source`
+  - `insufficient_evidence_reason` más preciso
+- mejora visible en `/product/`:
+  - evidencia mejor ordenada
+  - score y source visibles
+  - trazabilidad de por qué un snippet quedó arriba
+
+Validacion de P-DOCQA-HYBRID-LITE:
+
+- `pytest tests/test_product_api.py tests/test_product_web_ui.py -q`
+- resultado: `21 passed`
+- `pytest -q`
+- resultado: `106 passed`
+- validacion minima en Docker:
+  - `docker compose up -d --build api`
+  - `docker compose exec -T api alembic upgrade head`
+  - `docker compose exec -T api python -m worker.jobs.extract_document_segments --limit 20`
+  - `GET /product/` -> `200`
+  - `GET /api/v1/product/tenders?per_page=1` -> `200`
+  - `GET /api/v1/product/documents/{id}/summary` -> `200`
+  - `POST /api/v1/product/documents/{id}/ask` -> `200`
+
+Limites abiertos despues de P-DOCQA-HYBRID-LITE:
+
+- sigue sin embeddings ni vector DB
+- el ranking sigue siendo heurístico aunque ya más estable y explicable
+- si un documento no trae soporte suficiente, la degradación sigue siendo conservadora por diseño
 
 ## P-DOCQA-STRUCTURED
 

@@ -8,6 +8,7 @@ Estado de validacion tecnica:
 - validacion mas reciente post P-DOCQA-LITE: `99 passed`
 - validacion mas reciente post P-DOCQA-RICH: `101 passed`
 - validacion mas reciente post P-DOCQA-STRUCTURED: `104 passed`
+- validacion mas reciente post P-DOCQA-HYBRID-LITE: `106 passed`
 
 ## Antes De Empezar
 
@@ -373,8 +374,9 @@ Que ves:
 - boton `Abrir summary`
 - textarea para pregunta puntual
 - respuesta con snippets y paginas
-- rank, tipo de evidencia y seccion cuando el ranking puede explicarlo
+- rank, score, source, tipo de evidencia y seccion cuando el ranking puede explicarlo
 - `segment_id` y rango de pagina cuando la evidencia viene de la capa persistida
+- `match_signals` cuando el retrieval híbrido puede explicar por qué quedó arriba
 - estado de evidencia insuficiente cuando no alcanza el soporte
 
 Que datos alimentan esta pantalla:
@@ -384,6 +386,7 @@ Que datos alimentan esta pantalla:
 De que parte del core sale:
 - `document_page_text`
 - `extracted_fact`
+- `document_segments`
 - metadata documental ya persistida
 
 Limitaciones actuales:
@@ -391,6 +394,7 @@ Limitaciones actuales:
 - no hay OCR nuevo
 - no hay dependencia obligatoria de proveedor LLM pago
 - la deteccion de seccion sigue siendo heuristica
+- no hay embeddings ni vector DB; el híbrido sigue siendo liviano y determinístico
 
 ### 10. Reproceso de segmentos documentales
 

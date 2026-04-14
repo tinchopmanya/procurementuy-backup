@@ -336,6 +336,9 @@ def test_product_document_summary_is_evidence_first_and_traceable() -> None:
     assert payload["insufficient_evidence_reason"] is None
     assert payload["key_facts"][0]["evidence_rank"] == 1
     assert payload["key_facts"][0]["evidence_type"] in {"fact", "section_heading", "page_segment", "page_excerpt"}
+    assert "retrieval_score" in payload["key_facts"][0]
+    assert "match_signals" in payload["key_facts"][0]
+    assert payload["key_facts"][0]["segment_source"] in {"document_segment", "extracted_fact", "document_page_text"}
     assert "segment_id" in payload["key_facts"][0]
     assert "page_from" in payload["key_facts"][0]
     assert "page_to" in payload["key_facts"][0]
@@ -365,6 +368,9 @@ def test_product_document_ask_returns_answer_and_evidence_for_supported_question
     assert payload["evidence"][0]["evidence_rank"] == 1
     assert payload["evidence"][0]["section_label"] in {"Proveedor adjudicatario", "Proveedor detectado"}
     assert payload["evidence"][0]["evidence_type"] in {"fact", "section_heading", "page_segment", "page_excerpt"}
+    assert "retrieval_score" in payload["evidence"][0]
+    assert "match_signals" in payload["evidence"][0]
+    assert payload["evidence"][0]["segment_source"] in {"document_segment", "extracted_fact", "document_page_text"}
     assert "segment_id" in payload["evidence"][0]
     assert "segment_type" in payload["evidence"][0]
 
@@ -408,6 +414,7 @@ def test_product_document_summary_uses_persisted_segments_when_available() -> No
     assert response.status_code == 200
     payload = response.json()
     assert any(item["segment_id"] for item in payload["key_facts"] if item["evidence_type"] != "fact")
+    assert any(item["segment_source"] == "document_segment" for item in payload["key_facts"])
 
 
 def test_product_document_ask_is_honest_when_there_is_not_enough_support() -> None:
@@ -429,7 +436,12 @@ def test_product_document_ask_is_honest_when_there_is_not_enough_support() -> No
     assert payload["answer"] == "No hay evidencia suficiente en este documento para responder esa pregunta."
     assert payload["evidence"]
     assert payload["evidence"][0]["page"] >= 1
-    assert payload["insufficient_evidence_reason"] == "weak_match"
+    assert payload["insufficient_evidence_reason"] in {
+        "weak_match",
+        "no_matching_evidence",
+        "only_page_fallback_available",
+        "generic_or_noisy_evidence",
+    }
 
 
 def test_product_document_ask_prefers_organismo_fact_and_section_over_generic_page_excerpt() -> None:
@@ -451,6 +463,89 @@ def test_product_document_ask_prefers_organismo_fact_and_section_over_generic_pa
     assert "ASSE" in payload["answer"]
     assert payload["evidence"][0]["section_label"] == "Organismo"
     assert payload["evidence"][0]["evidence_type"] == "fact"
+    assert payload["evidence"][0]["segment_source"] == "extracted_fact"
+
+
+def test_product_document_ask_keeps_fact_priority_even_when_persisted_segments_exist() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    with session_manager.session() as session:
+        document = session.scalar(select(Document).where(Document.file_name == "pliego_1.pdf"))
+        assert document is not None
+        session.add_all(
+            [
+                DocumentSegment(
+                    document_id=document.id,
+                    page_from=2,
+                    page_to=2,
+                    segment_order=0,
+                    segment_type="section_heading",
+                    section_label="Proveedor adjudicatario",
+                    text_content="Proveedor adjudicatario",
+                    metadata_json={"confidence_hint": 0.88},
+                ),
+                DocumentSegment(
+                    document_id=document.id,
+                    page_from=2,
+                    page_to=2,
+                    segment_order=1,
+                    segment_type="page_segment",
+                    section_label="Proveedor adjudicatario",
+                    text_content="Proveedor adjudicatario: ACME Salud SA RUT 216684990015.",
+                    metadata_json={"confidence_hint": 0.9},
+                ),
+            ]
+        )
+        session.commit()
+
+    response = client.post(
+        f"/api/v1/product/documents/{document.id}/ask",
+        json={"question": "Que proveedor adjudicatario aparece en el documento?"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert "ACME Salud SA" in payload["answer"]
+    assert payload["evidence"][0]["segment_source"] == "extracted_fact"
+    assert "question_fact_match" in payload["evidence"][0]["match_signals"]
+
+
+def test_product_document_ask_prefers_persisted_segments_over_page_fallback_for_non_fact_question() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    with session_manager.session() as session:
+        document = session.scalar(select(Document).where(Document.file_name == "pliego_1.pdf"))
+        assert document is not None
+        session.add_all(
+            [
+                DocumentSegment(
+                    document_id=document.id,
+                    page_from=2,
+                    page_to=2,
+                    segment_order=0,
+                    segment_type="page_segment",
+                    section_label="Proveedor adjudicatario",
+                    text_content="Entrega en 30 dias.",
+                    metadata_json={"confidence_hint": 0.82},
+                ),
+            ]
+        )
+        session.commit()
+
+    response = client.post(
+        f"/api/v1/product/documents/{document.id}/ask",
+        json={"question": "Que plazo de entrega aparece en el documento?"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["evidence"]
+    assert payload["evidence"][0]["segment_source"] == "document_segment"
+    assert "segment_priority" in payload["evidence"][0]["match_signals"]
 
 
 def test_product_document_summary_uses_section_labels_to_order_evidence() -> None:

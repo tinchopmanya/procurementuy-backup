@@ -171,6 +171,9 @@ class ProductDocumentEvidenceItem(BaseModel):
     page: int
     confidence: float
     evidence_rank: int | None = None
+    retrieval_score: float | None = None
+    match_signals: list[str] = Field(default_factory=list)
+    segment_source: str | None = None
     section_label: str | None = None
     evidence_type: str | None = None
     segment_id: str | None = None
@@ -190,6 +193,9 @@ class ProductDocumentKeyFactItem(BaseModel):
     snippet: str
     confidence: float
     evidence_rank: int | None = None
+    retrieval_score: float | None = None
+    match_signals: list[str] = Field(default_factory=list)
+    segment_source: str | None = None
     section_label: str | None = None
     evidence_type: str | None = None
     segment_id: str | None = None
