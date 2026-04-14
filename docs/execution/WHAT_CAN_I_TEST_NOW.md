@@ -9,6 +9,7 @@ Estado de validacion tecnica:
 - validacion mas reciente post P-DOCQA-RICH: `101 passed`
 - validacion mas reciente post P-DOCQA-STRUCTURED: `104 passed`
 - validacion mas reciente post P-DOCQA-HYBRID-LITE: `106 passed`
+- validacion mas reciente post P-DOCQA-SECTION-GROUNDING: `108 passed`
 
 ## Antes De Empezar
 
@@ -374,9 +375,10 @@ Que ves:
 - boton `Abrir summary`
 - textarea para pregunta puntual
 - respuesta con snippets y paginas
-- rank, score, source, tipo de evidencia y seccion cuando el ranking puede explicarlo
+- rank, score, source, tipo de evidencia, seccion y ventana de grounding cuando el ranking puede explicarlo
 - `segment_id` y rango de pagina cuando la evidencia viene de la capa persistida
 - `match_signals` cuando el retrieval híbrido puede explicar por qué quedó arriba
+- `grounding_group_id` y `grounding_reason` cuando la evidencia queda anclada a una seccion/rango
 - estado de evidencia insuficiente cuando no alcanza el soporte
 
 Que datos alimentan esta pantalla:
@@ -395,6 +397,7 @@ Limitaciones actuales:
 - no hay dependencia obligatoria de proveedor LLM pago
 - la deteccion de seccion sigue siendo heuristica
 - no hay embeddings ni vector DB; el híbrido sigue siendo liviano y determinístico
+- el grounding por seccion/rango sigue siendo conservador y puede degradar a insuficiente si el soporte queda aislado
 
 ### 10. Reproceso de segmentos documentales
 

@@ -134,11 +134,16 @@ class _DocumentEvidenceCandidate:
     retrieval_score: float = 0.0
     match_signals: tuple[str, ...] = ()
     section_label: str | None = None
+    section_confidence: float = 0.0
     heading_hint: str | None = None
     evidence_type: str | None = None
     segment_type: str | None = None
     generic_penalty: float = 0.0
     structural_score: float = 0.0
+    grounding_group_id: str | None = None
+    page_window: str | None = None
+    grounding_reason: str | None = None
+    support_span: int = 1
 
 
 class ProductTenderQueryService:
@@ -290,6 +295,11 @@ class ProductTenderQueryService:
                 segment_type=candidate.segment_type,
                 page_from=candidate.page,
                 page_to=candidate.page_to or candidate.page,
+                grounding_group_id=candidate.grounding_group_id,
+                page_window=candidate.page_window,
+                section_confidence=round(candidate.section_confidence, 3) if candidate.section_confidence else None,
+                grounding_reason=candidate.grounding_reason,
+                support_span=candidate.support_span,
             )
             for index, candidate in enumerate(ranked[:4])
         ]
@@ -337,7 +347,12 @@ class ProductTenderQueryService:
                 segment_id=item.segment_id,
                 segment_type=item.segment_type,
                 page_from=item.page,
-                    page_to=item.page_to or item.page,
+                page_to=item.page_to or item.page,
+                grounding_group_id=item.grounding_group_id,
+                page_window=item.page_window,
+                section_confidence=round(item.section_confidence, 3) if item.section_confidence else None,
+                grounding_reason=item.grounding_reason,
+                support_span=item.support_span,
                 )
                 for index, item in enumerate(evidence[:3])
             ],
@@ -358,6 +373,8 @@ class ProductTenderQueryService:
             return "generic_or_noisy_evidence"
         if strongest.lexical_score <= 0:
             return "no_matching_evidence"
+        if strongest.support_span <= 1 and strongest.source_kind != "fact":
+            return "ungrounded_or_isolated_evidence"
         if strongest.segment_source == "document_page_text":
             return "only_page_fallback_available"
         return "weak_match"
@@ -560,7 +577,7 @@ class ProductTenderQueryService:
                         continue
                     seen.add(key)
                     candidates.append(candidate)
-        return candidates
+        return self._apply_grounding_groups(candidates)
 
     def _rank_summary_candidates(
         self,
@@ -628,6 +645,8 @@ class ProductTenderQueryService:
             return "No hay evidencia suficiente en este documento para responder esa pregunta."
         if strongest.retrieval_score < 0.48 and strongest.confidence < 0.85:
             return "No hay evidencia suficiente en este documento para responder esa pregunta."
+        if strongest.support_span <= 1 and strongest.source_kind != "fact" and strongest.retrieval_score < 1.15:
+            return "No hay evidencia suficiente en este documento para responder esa pregunta."
         if strongest.source_kind in {"section", "page"} and not strongest.fact_value and strongest.lexical_score < 0.75:
             return "No hay evidencia suficiente en este documento para responder esa pregunta."
         if strongest.generic_penalty >= 0.2 and strongest.source_kind != "fact":
@@ -682,12 +701,19 @@ class ProductTenderQueryService:
         signals: list[str] = [f"source:{candidate.segment_source}"]
         score = candidate.confidence + candidate.structural_score - candidate.generic_penalty
         score += self._source_priority_bonus(candidate)
+        score += self._grounding_bonus(candidate)
         if candidate.segment_source == "document_segment":
             signals.append("segment_priority")
         elif candidate.segment_source == "extracted_fact":
             signals.append("fact_priority")
         else:
             signals.append("page_fallback")
+        if candidate.grounding_group_id:
+            signals.append("grounded_group")
+        if candidate.support_span > 1:
+            signals.append("context_window")
+        if candidate.section_confidence >= 0.7:
+            signals.append("section_confident")
 
         if candidate.fact_name in SUMMARY_FACT_LABELS:
             score += 0.42
@@ -725,6 +751,7 @@ class ProductTenderQueryService:
         signals: list[str] = [f"source:{candidate.segment_source}", "lexical_overlap"]
         score = candidate.lexical_score + candidate.confidence + candidate.structural_score
         score += self._source_priority_bonus(candidate)
+        score += self._grounding_bonus(candidate)
 
         if candidate.segment_source == "document_segment":
             signals.append("segment_priority")
@@ -732,6 +759,12 @@ class ProductTenderQueryService:
             signals.append("fact_priority")
         else:
             signals.append("page_fallback")
+        if candidate.grounding_group_id:
+            signals.append("grounded_group")
+        if candidate.support_span > 1:
+            signals.append("context_window")
+        if candidate.section_confidence >= 0.7:
+            signals.append("section_confident")
 
         fact_preference = self._question_fact_preference(candidate, question_text)
         if fact_preference:
@@ -781,6 +814,133 @@ class ProductTenderQueryService:
         if candidate.segment_source == "extracted_fact":
             return 0.16
         return 0.0
+
+    def _grounding_bonus(self, candidate: _DocumentEvidenceCandidate) -> float:
+        bonus = 0.0
+        if candidate.grounding_group_id:
+            bonus += 0.12
+        if candidate.support_span > 1:
+            bonus += min(0.18, 0.06 * (candidate.support_span - 1))
+        if candidate.section_confidence:
+            bonus += min(0.18, candidate.section_confidence * 0.18)
+        if candidate.grounding_reason == "fact_with_local_support":
+            bonus += 0.08
+        elif candidate.grounding_reason == "section_window":
+            bonus += 0.05
+        return bonus
+
+    def _apply_grounding_groups(
+        self,
+        candidates: list[_DocumentEvidenceCandidate],
+    ) -> list[_DocumentEvidenceCandidate]:
+        if not candidates:
+            return candidates
+
+        section_candidates = [
+            candidate
+            for candidate in candidates
+            if candidate.section_label and candidate.segment_source in {"document_segment", "document_page_text"}
+        ]
+        section_candidates.sort(key=lambda item: (item.section_label or "", item.page, item.page_to or item.page))
+
+        group_counter = 0
+        current_group: list[_DocumentEvidenceCandidate] = []
+        current_key: str | None = None
+        previous_page_to: int | None = None
+
+        def flush_group() -> None:
+            nonlocal group_counter, current_group, current_key, previous_page_to
+            if not current_group or not current_key:
+                current_group = []
+                current_key = None
+                previous_page_to = None
+                return
+            group_counter += 1
+            page_from = min(item.page for item in current_group)
+            page_to = max(item.page_to or item.page for item in current_group)
+            page_window = f"{page_from}-{page_to}" if page_to > page_from else str(page_from)
+            section_confidence = min(
+                1.0,
+                0.52 + (0.12 * min(len(current_group), 3)) + (0.08 if any(item.source_kind == "section" for item in current_group) else 0.0),
+            )
+            group_id = f"{self._normalize_for_search(current_key).replace(' ', '-') or 'section'}:{page_window}:{group_counter}"
+            grounding_reason = "section_window" if len(current_group) > 1 else "single_section_anchor"
+            for item in current_group:
+                item.grounding_group_id = group_id
+                item.page_window = page_window
+                item.section_confidence = max(item.section_confidence, section_confidence)
+                item.grounding_reason = grounding_reason
+                item.support_span = max(item.support_span, len(current_group))
+            current_group = []
+            current_key = None
+            previous_page_to = None
+
+        for candidate in section_candidates:
+            key = candidate.section_label or ""
+            candidate_page_to = candidate.page_to or candidate.page
+            contiguous = (
+                current_group
+                and current_key == key
+                and previous_page_to is not None
+                and candidate.page <= previous_page_to + 1
+            )
+            if not current_group or contiguous:
+                current_group.append(candidate)
+                current_key = key
+                previous_page_to = max(previous_page_to or candidate_page_to, candidate_page_to)
+                continue
+            flush_group()
+            current_group = [candidate]
+            current_key = key
+            previous_page_to = candidate_page_to
+        flush_group()
+
+        for fact_candidate in [item for item in candidates if item.source_kind == "fact"]:
+            neighbors = [
+                item
+                for item in candidates
+                if item is not fact_candidate
+                and item.grounding_group_id
+                and abs(item.page - fact_candidate.page) <= 1
+                and (
+                    not fact_candidate.section_label
+                    or item.section_label == fact_candidate.section_label
+                    or self._grounding_section_match(fact_candidate.section_label, item.section_label)
+                )
+            ]
+            if not neighbors:
+                continue
+            best_neighbor = max(neighbors, key=lambda item: (item.support_span, item.section_confidence, item.retrieval_score, -item.page))
+            fact_candidate.grounding_group_id = best_neighbor.grounding_group_id
+            fact_candidate.page_window = best_neighbor.page_window
+            fact_candidate.section_confidence = max(0.62, best_neighbor.section_confidence)
+            fact_candidate.grounding_reason = "fact_with_local_support"
+            fact_candidate.support_span = max(2, best_neighbor.support_span)
+            if not fact_candidate.section_label:
+                fact_candidate.section_label = best_neighbor.section_label
+
+        for candidate in candidates:
+            if candidate.grounding_group_id:
+                continue
+            page_to = candidate.page_to or candidate.page
+            candidate.page_window = f"{candidate.page}-{page_to}" if page_to > candidate.page else str(candidate.page)
+            candidate.grounding_reason = "isolated_segment"
+            candidate.support_span = max(1, candidate.support_span)
+            if candidate.section_label:
+                candidate.section_confidence = max(candidate.section_confidence, 0.44)
+        return candidates
+
+    def _grounding_section_match(self, left: str | None, right: str | None) -> bool:
+        left_norm = self._normalize_for_search(left)
+        right_norm = self._normalize_for_search(right)
+        if not left_norm or not right_norm:
+            return False
+        if left_norm in right_norm or right_norm in left_norm:
+            return True
+        left_tokens = set(left_norm.split())
+        right_tokens = set(right_norm.split())
+        overlap = left_tokens & right_tokens
+        return len(overlap) >= 1 and any(token in overlap for token in {"proveedor", "adjudicatario", "organismo", "rut"})
 
     def _dedupe_by_snippet(
         self,

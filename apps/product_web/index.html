@@ -1052,9 +1052,12 @@
                   ${item.evidence_type ? `<span class="chip">${escapeHtml(item.evidence_type)}</span>` : ""}
                   ${item.segment_type ? `<span class="chip">${escapeHtml(item.segment_type)}</span>` : ""}
                   ${item.segment_source ? `<span class="chip">${escapeHtml(item.segment_source)}</span>` : ""}
+                  ${item.page_window ? `<span class="chip">Ventana ${escapeHtml(item.page_window)}</span>` : ""}
                   <span class="chip ${item.confidence >= 0.85 ? "success" : ""}">Confianza ${escapeHtml(item.confidence)}</span>
                 </div>
                 ${item.segment_id ? `<div class="muted" style="margin-top: 8px;">segment_id: ${escapeHtml(item.segment_id)}</div>` : ""}
+                ${item.grounding_group_id ? `<div class="muted" style="margin-top: 6px;">grounding_group_id: ${escapeHtml(item.grounding_group_id)}</div>` : ""}
+                ${item.grounding_reason ? `<div class="muted" style="margin-top: 6px;">grounding_reason: ${escapeHtml(item.grounding_reason)}</div>` : ""}
                 ${item.match_signals?.length ? `<div class="muted" style="margin-top: 6px;">match_signals: ${escapeHtml(item.match_signals.join(", "))}</div>` : ""}
                 <p class="helper" style="margin-top: 10px;">${escapeHtml(item.snippet)}</p>
               </div>
@@ -1089,7 +1092,7 @@
           <section class="panel">
             <div class="panel-body">
               <h3>Document Q&A y summary</h3>
-              <p class="helper">Summary y respuesta documental evidence-first. El ranking mezcla segmentos persistidos, facts y fallback por pagina; si no alcanza la evidencia, la UI lo dice sin inventar.</p>
+              <p class="helper">Summary y respuesta documental evidence-first. El grounding prioriza seccion y rango coherentes antes de caer a snippets aislados; si no alcanza la evidencia, la UI lo dice sin inventar.</p>
               ${productState.documentQaError ? `<div class="error">${escapeHtml(productState.documentQaError)}</div>` : ""}
               <div class="document-list">
                 ${documents.map((document) => `
@@ -1128,10 +1131,13 @@
                               ${fact.evidence_type ? `<span class="chip">${escapeHtml(fact.evidence_type)}</span>` : ""}
                               ${fact.segment_type ? `<span class="chip">${escapeHtml(fact.segment_type)}</span>` : ""}
                               ${fact.segment_source ? `<span class="chip">${escapeHtml(fact.segment_source)}</span>` : ""}
+                              ${fact.page_window ? `<span class="chip">Ventana ${escapeHtml(fact.page_window)}</span>` : ""}
                               ${fact.page_from ? `<span class="chip">Pagina ${escapeHtml(fact.page_from)}${fact.page_to > fact.page_from ? `-${escapeHtml(fact.page_to)}` : ""}</span>` : ""}
                               <span class="chip">Confianza ${escapeHtml(fact.confidence)}</span>
                             </div>
                             ${fact.segment_id ? `<div class="muted" style="margin-top: 8px;">segment_id: ${escapeHtml(fact.segment_id)}</div>` : ""}
+                            ${fact.grounding_group_id ? `<div class="muted" style="margin-top: 6px;">grounding_group_id: ${escapeHtml(fact.grounding_group_id)}</div>` : ""}
+                            ${fact.grounding_reason ? `<div class="muted" style="margin-top: 6px;">grounding_reason: ${escapeHtml(fact.grounding_reason)}</div>` : ""}
                             ${fact.match_signals?.length ? `<div class="muted" style="margin-top: 6px;">match_signals: ${escapeHtml(fact.match_signals.join(", "))}</div>` : ""}
                           </div>
                         `).join("")}

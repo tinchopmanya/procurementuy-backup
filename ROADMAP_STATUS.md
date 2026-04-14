@@ -59,18 +59,61 @@ graph adapters/contract scaffold: completado - capa `GraphV1Adapters` + demo cen
 graph v1 live endpoint mínimo: completado - `GET /api/v1/graph/procurement` read-only desde Postgres con filtros simples y `meta.source=postgres`
 graph live service-level tests: completado - cobertura directa de `GraphQueryService` sin `httpx/TestClient` para contrato, filtros, vacío, deduplicación y defaults
 graph v1 deep-linking and navigation controls: completado - integración de links contextuales desde `/app-v2/` y `/product-v2/`, foco por query params y controles UX de exploración en `/graph-v1/`
+P-DOCQA-SECTION-GROUNDING: completado - grounding más estable por seccion/rango sobre documentos segmentados
 
 ## Siguiente foco vigente
 
 El foco siguiente ya no es `M7.x`.
 
-El foco vigente despues de P-DOCQA-HYBRID-LITE pasa a ser:
+El foco vigente despues de P-DOCQA-SECTION-GROUNDING pasa a ser:
 - rollout incremental de tenancy/workspace sobre features user-facing nuevas
 - o un slice posterior de `P-DOCQA` solo si sigue conservador y no obliga costo externo
 
 No conviene volver a rehacer arquitectura base ya cerrada en M8.
 
 Estado adicional vigente: existe una via paralela v2 para dashboard y product surface, pensada para iteracion UX/UI sin afectar `/app/` ni `/product/`.
+## P-DOCQA-SECTION-GROUNDING
+
+Objetivo: mejorar el grounding de `summary` y `ask` por seccion/rango sobre la base ya segmentada, para bajar fragilidad heuristica y preferir evidencia mejor anclada.
+
+Implementado en P-DOCQA-SECTION-GROUNDING:
+
+- grounding por seccion/rango:
+  - agrupacion de segmentos vecinos por `section_label` y rango corto de paginas
+  - priorizacion de ventanas coherentes cuando la respuesta necesita contexto cercano
+  - facts concretos con herencia de grounding cuando tienen soporte local
+  - penalizacion de evidencia aislada o desanclada
+- payload enriquecido sin romper compatibilidad:
+  - `grounding_group_id`
+  - `page_window`
+  - `section_confidence`
+  - `grounding_reason`
+  - `support_span`
+- mejora visible en `/product/`:
+  - evidencias con ventana de grounding
+  - grupo y razon de grounding visibles
+  - mejor explicacion de insuficiencia cuando el soporte queda aislado
+
+Validacion de P-DOCQA-SECTION-GROUNDING:
+
+- `pytest tests/test_product_api.py tests/test_product_web_ui.py -q`
+- resultado: `23 passed`
+- `pytest -q`
+- resultado: `108 passed`
+- validacion minima en Docker:
+  - `docker compose up -d --build api`
+  - `docker compose exec -T api alembic upgrade head`
+  - `docker compose exec -T api python -m worker.jobs.extract_document_segments --limit 20`
+  - `GET /product/` -> `200`
+  - `GET /api/v1/product/tenders?per_page=1` -> `200`
+  - `GET /api/v1/product/documents/{id}/summary` -> `200`
+  - `POST /api/v1/product/documents/{id}/ask` -> `200`
+
+Limites abiertos despues de P-DOCQA-SECTION-GROUNDING:
+
+- el grounding sigue siendo heuristico, aunque ahora es mas estable y explicable
+- sigue sin embeddings, vector DB ni providers externos obligatorios
+- en documentos con estructura pobre o secciones ambiguas, la respuesta puede degradar a insuficiente por diseno
 
 ## P-DOCQA-HYBRID-LITE
 

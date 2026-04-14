@@ -180,6 +180,11 @@ class ProductDocumentEvidenceItem(BaseModel):
     segment_type: str | None = None
     page_from: int | None = None
     page_to: int | None = None
+    grounding_group_id: str | None = None
+    page_window: str | None = None
+    section_confidence: float | None = None
+    grounding_reason: str | None = None
+    support_span: int | None = None
 
 
 class ProductDocumentAskResponse(BaseModel):
@@ -202,6 +207,11 @@ class ProductDocumentKeyFactItem(BaseModel):
     segment_type: str | None = None
     page_from: int | None = None
     page_to: int | None = None
+    grounding_group_id: str | None = None
+    page_window: str | None = None
+    section_confidence: float | None = None
+    grounding_reason: str | None = None
+    support_span: int | None = None
 
 
 class ProductDocumentSummaryResponse(BaseModel):

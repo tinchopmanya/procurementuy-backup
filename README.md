@@ -64,6 +64,9 @@ La base actual ya cubre un flujo operativo minimo:
 - P-DOCQA-HYBRID-LITE con retrieval híbrido liviano sobre la capa persistida:
   - `GET /api/v1/product/documents/{id}/summary`
   - `POST /api/v1/product/documents/{id}/ask`
+- P-DOCQA-SECTION-GROUNDING con grounding más estable por sección/rango sobre documentos segmentados:
+  - `GET /api/v1/product/documents/{id}/summary`
+  - `POST /api/v1/product/documents/{id}/ask`
 
 Fuera de alcance por ahora:
 
@@ -360,9 +363,10 @@ Q&A documental disponible:
 - abrir summary documental desde el detalle de tender
 - hacer una pregunta simple por documento
 - ver respuesta con snippets y paginas trazables
-- ver ranking, score, source y seccion cuando el backend lo puede detectar
+- ver ranking, score, source, seccion y ventana de grounding cuando el backend lo puede detectar
 - reutilizar segmentos/secciones persistidos cuando el reproceso documental ya corrio
 - priorizar segmentos persistidos y facts antes de caer a fallback por pagina
+- agrupar evidencia por seccion/rango cuando existe soporte cercano
 - degradacion honesta cuando no hay evidencia suficiente
 
 Regla de boundary:

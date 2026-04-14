@@ -45,6 +45,9 @@ def test_product_ui_is_served_from_api_separately_from_operational_shell() -> No
     assert "retrieval_score" in response.text
     assert "match_signals" in response.text
     assert "segment_source" in response.text
+    assert "grounding_group_id" in response.text
+    assert "grounding_reason" in response.text
+    assert "page_window" in response.text
     assert response.headers["cache-control"] == "no-store, no-cache, must-revalidate"
     assert response.headers["pragma"] == "no-cache"
     assert response.headers["expires"] == "0"
@@ -123,4 +126,4 @@ def test_product_ui_declares_loading_empty_and_error_states() -> None:
     assert "Buscando evidencia en el documento..." in html
     assert "No hay evidencia suficiente en este documento para responder esa pregunta." in html
     assert "Motivo de evidencia insuficiente" in html
-    assert "segmentos persistidos, facts y fallback por pagina" in html
+    assert "seccion y rango coherentes antes de caer a snippets aislados" in html

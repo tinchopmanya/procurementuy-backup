@@ -339,6 +339,9 @@ def test_product_document_summary_is_evidence_first_and_traceable() -> None:
     assert "retrieval_score" in payload["key_facts"][0]
     assert "match_signals" in payload["key_facts"][0]
     assert payload["key_facts"][0]["segment_source"] in {"document_segment", "extracted_fact", "document_page_text"}
+    assert "grounding_group_id" in payload["key_facts"][0]
+    assert "page_window" in payload["key_facts"][0]
+    assert "grounding_reason" in payload["key_facts"][0]
     assert "segment_id" in payload["key_facts"][0]
     assert "page_from" in payload["key_facts"][0]
     assert "page_to" in payload["key_facts"][0]
@@ -371,6 +374,9 @@ def test_product_document_ask_returns_answer_and_evidence_for_supported_question
     assert "retrieval_score" in payload["evidence"][0]
     assert "match_signals" in payload["evidence"][0]
     assert payload["evidence"][0]["segment_source"] in {"document_segment", "extracted_fact", "document_page_text"}
+    assert "grounding_group_id" in payload["evidence"][0]
+    assert "page_window" in payload["evidence"][0]
+    assert "grounding_reason" in payload["evidence"][0]
     assert "segment_id" in payload["evidence"][0]
     assert "segment_type" in payload["evidence"][0]
 
@@ -417,6 +423,69 @@ def test_product_document_summary_uses_persisted_segments_when_available() -> No
     assert any(item["segment_source"] == "document_segment" for item in payload["key_facts"])
 
 
+def test_product_document_summary_exposes_grouped_grounding_for_adjacent_section_segments() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    with session_manager.session() as session:
+        document = session.scalar(select(Document).where(Document.file_name == "pliego_1.pdf"))
+        assert document is not None
+        session.add(
+            DocumentPageText(
+                document_id=document.id,
+                page_number=3,
+                text_content="SECCION II\nProveedor adjudicatario\nEntrega en 30 dias y coordinacion de recepcion.",
+                extraction_method="pdf_native_pypdf",
+                metadata_json={"section_label": "Proveedor adjudicatario"},
+            )
+        )
+        session.add_all(
+            [
+                DocumentSegment(
+                    document_id=document.id,
+                    page_from=2,
+                    page_to=2,
+                    segment_order=0,
+                    segment_type="section_heading",
+                    section_label="Proveedor adjudicatario",
+                    text_content="Proveedor adjudicatario",
+                    metadata_json={"confidence_hint": 0.86},
+                ),
+                DocumentSegment(
+                    document_id=document.id,
+                    page_from=2,
+                    page_to=2,
+                    segment_order=1,
+                    segment_type="page_segment",
+                    section_label="Proveedor adjudicatario",
+                    text_content="Proveedor adjudicatario: ACME Salud SA RUT 216684990015.",
+                    metadata_json={"confidence_hint": 0.9},
+                ),
+                DocumentSegment(
+                    document_id=document.id,
+                    page_from=3,
+                    page_to=3,
+                    segment_order=2,
+                    segment_type="page_segment",
+                    section_label="Proveedor adjudicatario",
+                    text_content="Entrega en 30 dias y coordinacion de recepcion.",
+                    metadata_json={"confidence_hint": 0.82},
+                ),
+            ]
+        )
+        session.commit()
+
+    response = client.get(f"/api/v1/product/documents/{document.id}/summary")
+
+    assert response.status_code == 200
+    payload = response.json()
+    grouped = [item for item in payload["key_facts"] if item["grounding_group_id"]]
+    assert grouped
+    assert any(item["page_window"] == "2-3" for item in grouped)
+    assert any(item["support_span"] and item["support_span"] >= 2 for item in grouped)
+
+
 def test_product_document_ask_is_honest_when_there_is_not_enough_support() -> None:
     session_manager = build_session_manager()
     seed_product_fixture(session_manager)
@@ -441,6 +510,7 @@ def test_product_document_ask_is_honest_when_there_is_not_enough_support() -> No
         "no_matching_evidence",
         "only_page_fallback_available",
         "generic_or_noisy_evidence",
+        "ungrounded_or_isolated_evidence",
     }
 
 
@@ -546,6 +616,53 @@ def test_product_document_ask_prefers_persisted_segments_over_page_fallback_for_
     assert payload["evidence"]
     assert payload["evidence"][0]["segment_source"] == "document_segment"
     assert "segment_priority" in payload["evidence"][0]["match_signals"]
+
+
+def test_product_document_ask_grounds_fact_with_nearby_section_support() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    with session_manager.session() as session:
+        document = session.scalar(select(Document).where(Document.file_name == "pliego_1.pdf"))
+        assert document is not None
+        session.add_all(
+            [
+                DocumentSegment(
+                    document_id=document.id,
+                    page_from=2,
+                    page_to=2,
+                    segment_order=0,
+                    segment_type="section_heading",
+                    section_label="Proveedor adjudicatario",
+                    text_content="Proveedor adjudicatario",
+                    metadata_json={"confidence_hint": 0.88},
+                ),
+                DocumentSegment(
+                    document_id=document.id,
+                    page_from=2,
+                    page_to=2,
+                    segment_order=1,
+                    segment_type="page_segment",
+                    section_label="Proveedor adjudicatario",
+                    text_content="Proveedor adjudicatario: ACME Salud SA RUT 216684990015.",
+                    metadata_json={"confidence_hint": 0.9},
+                ),
+            ]
+        )
+        session.commit()
+
+    response = client.post(
+        f"/api/v1/product/documents/{document.id}/ask",
+        json={"question": "Que proveedor adjudicatario aparece en el documento?"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["evidence"][0]["segment_source"] == "extracted_fact"
+    assert payload["evidence"][0]["grounding_group_id"]
+    assert payload["evidence"][0]["grounding_reason"] == "fact_with_local_support"
+    assert payload["evidence"][0]["support_span"] >= 2
 
 
 def test_product_document_summary_uses_section_labels_to_order_evidence() -> None:
