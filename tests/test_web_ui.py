@@ -161,3 +161,15 @@ def test_web_ui_version_health_endpoint_exposes_active_ui_version() -> None:
         "service": "ui",
         "version": "2026-04-14-baseline-consolidate-1",
     }
+
+
+def test_graph_ui_v1_is_served_from_api() -> None:
+    client = build_client()
+
+    response = client.get("/graph-v1/")
+
+    assert response.status_code == 200
+    assert "Procurement Graph v1" in response.text
+    assert "vis-network" in response.text
+    assert "ENABLE_DEMO_DATA = false" in response.text
+    assert '/api/v1/graph/procurement' in response.text

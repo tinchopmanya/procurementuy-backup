@@ -48,6 +48,17 @@ P-DOCQA-HYBRID-LITE: completado - retrieval híbrido liviano sobre segmentos per
 Dashboard/Product v2 parallel surface: completado - copias paralelas en `/app-v2/` y `/product-v2/` para experimentar UX/UI sin tocar dashboards originales ni contratos reales
 Dashboard/Product v2 validation: parcial en cloud actual - checks estaticos y de rutas declaradas cerrados; validacion runtime con `fastapi.testclient` depende de entorno Python 3.12 + extras dev (`httpx`)
 Dashboard/Product v2 UX/UI: mejorado sobre superficies paralelas - lectura B2B premium, jerarquía de score/riesgo/evidencia reforzada y originales `/app/` + `/product/` intactos
+Dashboard/Product v2 UX funcional: completado en superficies paralelas - estados explícitos (loading/empty/error/no-documents/no-evidence/partial-extraction), contexto listado->detalle persistido por hash y sorting operativo en explorer
+Dashboard/Product v2 evidence-first: mejorado - agrupación operativa de evidencia, metadata más legible y quick-jumps por sección en tender detail de producto
+Dashboard/Product v2 QA harness: completado - escenarios demo explícitos por query/hash (`complete`, `incomplete`, `partial-extraction`, `no-documents`, `no-evidence`, `empty`, `error`) con banner visible y fetch real como default
+Dashboard/Product v2 smoke tests: completado (base mínima) - smoke browser/runtime sobre escenarios demo clave de `/app-v2/` y `/product-v2/`, reproducibles localmente y desacoplados del backend cambiante
+Dashboard/Product v2 adapters/view-models: completado (lite) - normalización reusable para live+demo en list/detail/document/evidence/filtros, reduciendo acoplamiento de UI a payloads crudos
+v2 visual upgrade: completado - refresh visual dark premium en `/app-v2/` y `/product-v2/` con mejor jerarquia ejecutiva sin alterar superficies originales
+graph v1 visual procurement view: completado - nueva superficie `/graph-v1/` con force-directed graph interactivo estilo Obsidian (physics, drag, zoom/pan, focus por vecindad y panel de detalle)
+graph adapters/contract scaffold: completado - capa `GraphV1Adapters` + demo centralizado con contrato endpoint-ready `{nodes, edges}`
+graph v1 live endpoint mínimo: completado - `GET /api/v1/graph/procurement` read-only desde Postgres con filtros simples y `meta.source=postgres`
+graph live service-level tests: completado - cobertura directa de `GraphQueryService` sin `httpx/TestClient` para contrato, filtros, vacío, deduplicación y defaults
+graph v1 deep-linking and navigation controls: completado - integración de links contextuales desde `/app-v2/` y `/product-v2/`, foco por query params y controles UX de exploración en `/graph-v1/`
 
 ## Siguiente foco vigente
 

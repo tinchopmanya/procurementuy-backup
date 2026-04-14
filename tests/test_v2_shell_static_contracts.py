@@ -21,6 +21,9 @@ def test_main_registers_original_and_v2_shell_routes() -> None:
         '"/product-v2"',
         '"/product-v2/"',
         '"/product-v2/index.html"',
+        '"/graph-v1"',
+        '"/graph-v1/"',
+        '"/graph-v1/index.html"',
     ):
         assert route in main_py
 
@@ -28,6 +31,7 @@ def test_main_registers_original_and_v2_shell_routes() -> None:
     assert 'application.mount("/product", StaticFiles(directory=PRODUCT_WEB_DIR, html=True), name="product-web")' in main_py
     assert 'application.mount("/app-v2", StaticFiles(directory=WEB_V2_DIR, html=True), name="web-v2")' in main_py
     assert 'application.mount("/product-v2", StaticFiles(directory=PRODUCT_WEB_V2_DIR, html=True), name="product-web-v2")' in main_py
+    assert 'application.mount("/graph-v1", StaticFiles(directory=GRAPH_WEB_V1_DIR, html=True), name="graph-web-v1")' in main_py
 
 
 def test_v2_shells_keep_real_fetch_flow_and_opt_in_demo_toggle() -> None:
@@ -54,3 +58,153 @@ def test_v2_shells_keep_real_fetch_flow_and_opt_in_demo_toggle() -> None:
     assert "/api/v1/tenders" in web_v1
     assert "/api/v1/tenders" in web_v2
 
+
+def test_v2_shells_expose_explicit_ux_states_and_hash_persistence_helpers() -> None:
+    web_v2 = _read("apps/web_v2/index.html")
+    product_v2 = _read("apps/product_web_v2/index.html")
+    product_adapters = _read("apps/product_web_v2/adapters.js")
+
+    # Explicit UX state markers
+    assert 'data-state="loading"' in web_v2
+    assert 'data-state="error"' in web_v2
+    assert 'data-state="empty"' in web_v2
+    assert 'data-state="no-documents"' in web_v2
+    assert 'data-state="no-evidence"' in web_v2
+    assert 'data-state="partial-extraction"' in web_v2
+    assert 'data-state="loading"' in product_v2
+    assert 'data-state="error"' in product_v2
+    assert 'data-state="no-documents"' in product_v2
+    assert 'data-state="no-evidence"' in product_v2
+    assert 'data-state="partial-extraction"' in product_v2
+
+    # Hash/query persistence and selected-row behavior
+    assert "function syncInboxHash()" in web_v2
+    assert "function applyInboxStateFromRoute" in web_v2
+    assert "selected-row" in web_v2
+    assert "function applyFiltersFromRoute" in product_v2
+    assert "function syncListHash()" in product_v2
+    assert "function applyDetailSectionFocus" in product_v2
+    assert "selected_tender_id" in product_v2
+    assert 'sort_by: "score_bucket"' in product_adapters
+    assert 'id="filter-sort-by"' in product_v2
+    assert "data-open-tender" in product_v2
+    assert "evidence-group-title" in product_v2
+    assert "?section=evidence" in product_v2
+    assert 'id="detail-evidence"' in product_v2
+
+
+def test_v2_shells_define_demo_harness_scenarios_and_banner() -> None:
+    web_v2 = _read("apps/web_v2/index.html")
+    product_v2 = _read("apps/product_web_v2/index.html")
+
+    for token in (
+        "complete",
+        "incomplete",
+        "partial-extraction",
+        "no-documents",
+        "no-evidence",
+        "empty",
+        "error",
+    ):
+        assert token in web_v2
+        assert token in product_v2
+
+    assert "const DEMO_MODE_ACTIVE = Boolean(DEMO_SCENARIO);" in web_v2
+    assert "const DEMO_MODE_ACTIVE = Boolean(DEMO_SCENARIO);" in product_v2
+    assert "renderDemoScenarioBanner" in web_v2
+    assert "renderDemoScenarioBanner" in product_v2
+    assert "Demo scenario activo" in web_v2
+    assert "Demo scenario activo" in product_v2
+
+
+def test_v2_adapters_layer_exists_and_is_used_by_live_and_demo_paths() -> None:
+    web_adapters = _read("apps/web_v2/adapters.js")
+    product_adapters = _read("apps/product_web_v2/adapters.js")
+    web_v2 = _read("apps/web_v2/index.html")
+    product_v2 = _read("apps/product_web_v2/index.html")
+
+    assert "window.WebV2Adapters" in web_adapters
+    assert "adaptTenderListItem" in web_adapters
+    assert "adaptTenderDetail" in web_adapters
+    assert "window.ProductV2Adapters" in product_adapters
+    assert "adaptTenderListResponse" in product_adapters
+    assert "adaptTenderDetail" in product_adapters
+    assert "adaptDocumentItem" in product_adapters
+    assert "adaptEvidenceItem" in product_adapters
+    assert "adaptFilters" in product_adapters
+
+    assert '<script src="./adapters.js"></script>' in web_v2
+    assert '<script src="./adapters.js"></script>' in product_v2
+    assert "const ADAPTERS = window.WebV2Adapters;" in web_v2
+    assert "const ADAPTERS = window.ProductV2Adapters;" in product_v2
+    assert ".map(ADAPTERS.adaptTenderListItem)" in web_v2
+    assert "ADAPTERS.adaptTenderListResponse" in product_v2
+    assert "ADAPTERS.adaptTenderDetail" in product_v2
+    assert "ADAPTERS.adaptSummaryPayload" in product_v2
+    assert "ADAPTERS.adaptAnswerPayload" in product_v2
+
+
+def test_graph_v1_surface_contract_and_demo_scaffold_exist() -> None:
+    graph_index = _read("apps/graph_web_v1/index.html")
+    graph_adapters = _read("apps/graph_web_v1/adapters.js")
+    graph_demo = _read("apps/graph_web_v1/demo_data.js")
+
+    assert "vis-network" in graph_index
+    assert 'id="graph-canvas"' in graph_index
+    assert "const ENABLE_DEMO_DATA = false;" in graph_index
+    assert 'fetch(buildApiUrl(path),' in graph_index
+    assert "ocid" in graph_index
+    assert "tender_id" in graph_index
+    assert "supplier_rut" in graph_index
+    assert "org_id" in graph_index
+    assert 'id="node-search"' in graph_index
+    assert 'id="fit-graph"' in graph_index
+    assert 'id="toggle-physics"' in graph_index
+    assert 'id="graph-counts"' in graph_index
+    assert 'id="node-type-filters"' in graph_index
+    assert 'id="edge-type-filters"' in graph_index
+    assert "window.GraphV1Adapters" in graph_adapters
+    assert "adaptGraphPayload" in graph_adapters
+    assert "normalizeNode" in graph_adapters
+    assert "normalizeEdge" in graph_adapters
+    assert "window.GraphV1DemoData" in graph_demo
+    assert "procurementScenario" in graph_demo
+    for node_type in ("Org", "Tender", "Document", "Rule", "Supplier", "Award", "Item", "Evidence"):
+        assert node_type in graph_demo
+    for edge_type in ("PUBLISHED", "HAS_DOCUMENT", "YIELDS_RULE", "HAS_ITEM", "BID_BY", "AWARDED_TO", "EVIDENCE_FROM", "SIMILAR_TO"):
+        assert edge_type in graph_demo
+
+
+def test_v2_shells_link_to_graph_v1_without_touching_original_shell_contracts() -> None:
+    web_v1 = _read("apps/web/index.html")
+    product_v1 = _read("apps/product_web/index.html")
+    web_v2 = _read("apps/web_v2/index.html")
+    product_v2 = _read("apps/product_web_v2/index.html")
+
+    assert "/graph-v1/" not in web_v1
+    assert "/graph-v1/" not in product_v1
+    assert "/graph-v1/" in web_v2
+    assert "/graph-v1/?tender_id=${encodeURIComponent(tender.id)}" in web_v2
+    assert "/graph-v1/?supplier_rut=${encodeURIComponent(supplier.tax_id)}" in web_v2
+    assert "/graph-v1/" in product_v2
+    assert "/graph-v1/?tender_id=${encodeURIComponent(detail.id)}" in product_v2
+    assert "/graph-v1/?supplier_rut=${encodeURIComponent(detail.supplier_summary.rut)}" in product_v2
+
+
+def test_graph_api_contract_files_and_router_wiring_exist() -> None:
+    router_v1 = _read("apps/api/app/api/v1/router.py")
+    graph_endpoint = _read("apps/api/app/api/v1/endpoints/graph.py")
+    graph_schema = _read("apps/api/app/schemas/graph.py")
+    graph_service = _read("apps/api/app/services/graph.py")
+
+    assert "include_router(graph_router" in router_v1
+    assert '@router.get("/procurement"' in graph_endpoint
+    assert "ocid" in graph_endpoint
+    assert "tender_id" in graph_endpoint
+    assert "supplier_rut" in graph_endpoint
+    assert "class ProcurementGraphResponse" in graph_schema
+    assert "class GraphNode" in graph_schema
+    assert "class GraphEdge" in graph_schema
+    assert 'source="postgres"' in graph_service
+    assert 'type="PUBLISHED"' in graph_service
+    assert 'type="HAS_DOCUMENT"' in graph_service

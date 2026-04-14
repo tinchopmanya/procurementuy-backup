@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Procurement Graph v1</title>
+    <style>
+      :root {
+        --line: #2b3f60;
+        --text: #e7f0ff;
+        --muted: #9cb1d5;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        color: var(--text);
+        font-family: Inter, "Segoe UI", system-ui, sans-serif;
+        background: radial-gradient(circle at 12% -10%, rgba(95,130,255,.24), transparent 30%), linear-gradient(180deg, #050913 0%, #0a1524 100%);
+      }
+      .page { min-height: 100vh; display: grid; grid-template-rows: auto auto 1fr; }
+      .topbar {
+        border-bottom: 1px solid var(--line);
+        background: rgba(10, 18, 32, 0.92);
+        padding: 14px 18px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .title h1 { margin: 0; font-size: 1.2rem; }
+      .title p { margin: 4px 0 0; color: var(--muted); font-size: 0.9rem; }
+      .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      .btn, input, select {
+        border: 1px solid var(--line);
+        background: #13243d;
+        color: var(--text);
+        border-radius: 10px;
+        padding: 8px 12px;
+      }
+      .btn { cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
+      .toolbar {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 10px;
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--line);
+        background: rgba(9, 16, 30, 0.88);
+      }
+      .toolbar-card { border: 1px solid var(--line); border-radius: 12px; padding: 8px; background: #102037; display: grid; gap: 8px; }
+      .layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; min-height: 0; }
+      #graph-canvas { height: calc(100vh - 178px); border-right: 1px solid var(--line); }
+      .side { padding: 16px; background: rgba(12, 20, 34, 0.94); overflow: auto; }
+      .kicker { color: var(--muted); text-transform: uppercase; letter-spacing: .08em; font-size: .74rem; }
+      .card { border: 1px solid var(--line); border-radius: 14px; padding: 12px; background: #122038; margin-top: 8px; }
+      .legend, .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+      .chip { border: 1px solid #375783; border-radius: 999px; padding: 4px 9px; font-size: .8rem; color: #d6e8ff; background: #143053; }
+      .legend-item { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: .85rem; }
+      .dot { width: 10px; height: 10px; border-radius: 999px; }
+      .muted { color: var(--muted); }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .82rem; color: #9fd7ff; }
+      .list { display: grid; gap: 6px; }
+      .detail-row { display: grid; grid-template-columns: 130px 1fr; gap: 8px; font-size: .86rem; }
+      .detail-links { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+      .toggle-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; }
+      .tiny { font-size: .78rem; color: var(--muted); }
+      @media (max-width: 1180px) {
+        .layout { grid-template-columns: 1fr; }
+        .toolbar { grid-template-columns: 1fr 1fr; }
+        #graph-canvas { height: 62vh; border-right: none; border-bottom: 1px solid var(--line); }
+      }
+    </style>
+    <script src="https://unpkg.com/vis-network@9.1.9/dist/vis-network.min.js"></script>
+  </head>
+  <body>
+    <div class="page">
+      <header class="topbar">
+        <div class="title">
+          <h1>Graph v1 · Procurement relationships</h1>
+          <p>Explorá subgrafos por `ocid`, `tender_id`, `supplier_rut` u `org_id` con fetch live por defecto.</p>
+        </div>
+        <div class="actions">
+          <a class="btn" href="/app-v2/">Volver a app-v2</a>
+          <a class="btn" href="/product-v2/">Volver a product-v2</a>
+          <button class="btn" id="reload-live">Recargar live</button>
+          <button class="btn" id="reload-demo">Cargar demo</button>
+        </div>
+      </header>
+
+      <section class="toolbar">
+        <div class="toolbar-card">
+          <div class="tiny">Foco activo</div>
+          <div class="chips" id="active-filters"></div>
+          <a class="btn" id="reset-query" href="/graph-v1/">Reset query</a>
+        </div>
+        <div class="toolbar-card">
+          <div class="tiny">Buscar nodo (id/label)</div>
+          <div class="actions">
+            <input id="node-search" type="search" placeholder="ej: ocds-uy-graph" />
+            <button class="btn" id="search-node">Buscar</button>
+          </div>
+        </div>
+        <div class="toolbar-card">
+          <div class="tiny">Vista</div>
+          <div class="actions">
+            <button class="btn" id="fit-graph">Fit graph</button>
+            <button class="btn" id="reset-selection">Reset selection</button>
+            <button class="btn" id="toggle-physics">Physics: ON</button>
+          </div>
+        </div>
+        <div class="toolbar-card">
+          <div class="tiny">Filtrar tipos de nodo</div>
+          <div id="node-type-filters" class="toggle-grid"></div>
+        </div>
+        <div class="toolbar-card">
+          <div class="tiny">Filtrar tipos de edge</div>
+          <div id="edge-type-filters" class="toggle-grid"></div>
+          <div class="tiny" id="graph-counts">Nodos: 0 · Edges: 0</div>
+        </div>
+      </section>
+
+      <div class="layout">
+        <div id="graph-canvas"></div>
+        <aside class="side">
+          <div class="kicker">Nodo seleccionado</div>
+          <div class="card" id="node-detail">
+            <strong>Sin selección</strong>
+            <p class="muted">Hacé click en un nodo para ver detalle, metadata y accesos rápidos.</p>
+          </div>
+
+          <div class="kicker" style="margin-top:14px">Tipos visibles</div>
+          <div class="legend" id="legend"></div>
+
+          <div class="kicker" style="margin-top:14px">Contrato graph</div>
+          <div class="card">
+            <div class="mono">{ nodes: [], edges: [], meta: {} }</div>
+            <p class="muted">`nodes`: id/type/label/status/score/source_ref/meta</p>
+            <p class="muted">`edges`: id/source/target/type/label/weight</p>
+            <p class="muted">`meta`: generated_at/source/filters</p>
+          </div>
+        </aside>
+      </div>
+    </div>
+    <script src="./adapters.js"></script>
+    <script src="./demo_data.js"></script>
+    <script>
+      const ENABLE_DEMO_DATA = false;
+      const ADAPTERS = window.GraphV1Adapters;
+      const DEMO_DATA = window.GraphV1DemoData;
+      const TYPE_COLORS = {
+        Org: "#7cc0ff", Tender: "#76e5ff", Document: "#ffcf86", Rule: "#c59dff", Supplier: "#7ef2b4", Award: "#ff93bd", Item: "#a8c7ff", Evidence: "#f8e88e"
+      };
+
+      let network = null;
+      let fullGraph = { nodes: [], edges: [] };
+      let currentGraph = { nodes: [], edges: [] };
+      let physicsEnabled = true;
+
+      function buildApiUrl(path) {
+        const base = window.location.origin;
+        return new URL(path, base).toString();
+      }
+
+      function readGraphQueryFromUrl() {
+        const query = new URLSearchParams(window.location.search);
+        const filters = {};
+        ["ocid", "tender_id", "supplier_rut", "org_id", "limit", "depth"].forEach((key) => {
+          const value = (query.get(key) || "").trim();
+          if (value) filters[key] = value;
+        });
+        return filters;
+      }
+
+      function renderActiveFilters(filters) {
+        const root = document.getElementById("active-filters");
+        const entries = Object.entries(filters);
+        if (!entries.length) {
+          root.innerHTML = '<span class="chip">Sin filtros · grafo amplio</span>';
+          return;
+        }
+        root.innerHTML = entries.map(([key, value]) => `<span class="chip">${key}: ${value}</span>`).join("");
+      }
+
+      async function loadGraphLive() {
+        const params = new URLSearchParams(readGraphQueryFromUrl());
+        const path = params.toString() ? `/api/v1/graph/procurement?${params.toString()}` : "/api/v1/graph/procurement";
+        const response = await fetch(buildApiUrl(path), { headers: { Accept: "application/json" } });
+        if (!response.ok) throw new Error(`Graph live request failed (${response.status})`);
+        const payload = await response.json();
+        renderActiveFilters(payload?.meta?.filters || readGraphQueryFromUrl());
+        return ADAPTERS.adaptGraphPayload(payload);
+      }
+
+      function loadGraphDemo() {
+        renderActiveFilters({ demo: "procurement" });
+        return ADAPTERS.adaptGraphPayload(DEMO_DATA.procurementScenario);
+      }
+
+      function buildLegend(nodes) {
+        const container = document.getElementById("legend");
+        const uniqueTypes = [...new Set(nodes.map((node) => node.type))];
+        container.innerHTML = uniqueTypes.map((type) => `<div class="legend-item"><span class="dot" style="background:${TYPE_COLORS[type] || "#94a3b8"}"></span>${type}</div>`).join("");
+      }
+
+      function nodeQuickLinks(node) {
+        const links = [];
+        const identifier = String(node.id || "");
+        if (identifier.startsWith("tender:")) {
+          const tenderId = encodeURIComponent(identifier.slice(7));
+          links.push(`<a class="btn" href="/product-v2/#/tender/${tenderId}" target="_blank" rel="noreferrer">Abrir en product-v2</a>`);
+          links.push(`<a class="btn" href="/app-v2/#/tender/${tenderId}" target="_blank" rel="noreferrer">Abrir en app-v2</a>`);
+        }
+        if (identifier.startsWith("supplier:")) {
+          const rut = encodeURIComponent(identifier.slice(9));
+          links.push(`<a class="btn" href="/product-v2/#/supplier/${rut}" target="_blank" rel="noreferrer">Abrir supplier</a>`);
+          links.push(`<a class="btn" href="/graph-v1/?supplier_rut=${rut}">Foco proveedor</a>`);
+        }
+        if (identifier.startsWith("org:")) {
+          const orgId = encodeURIComponent(identifier.slice(4));
+          links.push(`<a class="btn" href="/graph-v1/?org_id=${orgId}">Foco organismo</a>`);
+        }
+        if (node.source_ref) {
+          links.push(`<a class="btn" href="/graph-v1/?ocid=${encodeURIComponent(node.source_ref)}">Foco source_ref</a>`);
+        }
+        return links.join("");
+      }
+
+      function renderNodeDetail(nodeId) {
+        const node = currentGraph.nodes.find((item) => item.id === nodeId);
+        const container = document.getElementById("node-detail");
+        if (!node) {
+          container.innerHTML = "<strong>Sin selección</strong><p class='muted'>Seleccioná un nodo para inspeccionarlo.</p>";
+          return;
+        }
+        const rows = [
+          ["Tipo", node.type],
+          ["Label", node.label],
+          ["Status", node.status],
+          ["Score", node.score ?? "n/a"],
+          ["Source", node.source_ref || "sin source_ref"],
+          ["ID", node.id],
+        ];
+        const metaRows = Object.entries(node.meta || {}).slice(0, 12).map(([key, value]) => `<div class="detail-row"><span class="muted">meta.${key}</span><span>${String(value)}</span></div>`).join("");
+        container.innerHTML = `
+          <strong>${node.label}</strong>
+          <div class="list">${rows.map(([k,v]) => `<div class="detail-row"><span class="muted">${k}</span><span>${String(v)}</span></div>`).join("")}</div>
+          ${metaRows ? `<div style="margin-top:8px" class="list">${metaRows}</div>` : `<div class="muted" style="margin-top:8px">Sin metadata adicional.</div>`}
+          <div class="detail-links">${nodeQuickLinks(node)}</div>
+        `;
+      }
+
+      function applySelectionFocus(nodeId) {
+        const connected = new Set(network.getConnectedNodes(nodeId));
+        connected.add(nodeId);
+        network.body.data.nodes.update(currentGraph.nodes.map((node) => {
+          const selected = connected.has(node.id);
+          return { id: node.id, color: { background: TYPE_COLORS[node.type] || "#93a7c4", border: selected ? "#ffffff" : "#415a7e" }, font: { color: selected ? "#ffffff" : "#6f89ad" }, opacity: selected ? 1 : 0.2 };
+        }));
+        network.body.data.edges.update(currentGraph.edges.map((edge) => ({ id: edge.id, color: connected.has(edge.source) && connected.has(edge.target) ? "#9fe8ff" : "rgba(95,120,160,0.16)" })));
+      }
+
+      function clearSelectionFocus() {
+        if (!network) return;
+        network.body.data.nodes.update(currentGraph.nodes.map((node) => ({ id: node.id, color: { background: TYPE_COLORS[node.type] || "#93a7c4", border: "#2f4667" }, font: { color: "#e8f1ff" }, opacity: 1 })));
+        network.body.data.edges.update(currentGraph.edges.map((edge) => ({ id: edge.id, color: "rgba(166, 205, 255, 0.42)" })));
+        renderNodeDetail("");
+      }
+
+      function renderTypeFilters() {
+        const nodeTypes = [...new Set(fullGraph.nodes.map((node) => node.type))].sort();
+        const edgeTypes = [...new Set(fullGraph.edges.map((edge) => edge.type))].sort();
+        const nodeRoot = document.getElementById("node-type-filters");
+        const edgeRoot = document.getElementById("edge-type-filters");
+        nodeRoot.innerHTML = nodeTypes.map((type) => `<label class="tiny"><input type="checkbox" data-node-type="${type}" checked /> ${type}</label>`).join("");
+        edgeRoot.innerHTML = edgeTypes.map((type) => `<label class="tiny"><input type="checkbox" data-edge-type="${type}" checked /> ${type}</label>`).join("");
+        nodeRoot.querySelectorAll("input").forEach((input) => input.addEventListener("change", applyGraphFilters));
+        edgeRoot.querySelectorAll("input").forEach((input) => input.addEventListener("change", applyGraphFilters));
+      }
+
+      function applyGraphFilters() {
+        const nodeTypes = new Set([...document.querySelectorAll("[data-node-type]:checked")].map((node) => node.getAttribute("data-node-type")));
+        const edgeTypes = new Set([...document.querySelectorAll("[data-edge-type]:checked")].map((node) => node.getAttribute("data-edge-type")));
+        const nodes = fullGraph.nodes.filter((node) => nodeTypes.has(node.type));
+        const nodeSet = new Set(nodes.map((node) => node.id));
+        const edges = fullGraph.edges.filter((edge) => edgeTypes.has(edge.type) && nodeSet.has(edge.source) && nodeSet.has(edge.target));
+        drawGraph({ nodes, edges });
+      }
+
+      function drawGraph(graph) {
+        currentGraph = graph;
+        buildLegend(graph.nodes);
+        document.getElementById("graph-counts").textContent = `Nodos: ${graph.nodes.length} · Edges: ${graph.edges.length}`;
+        const nodes = new vis.DataSet(graph.nodes.map((node) => ({
+          id: node.id,
+          label: node.label,
+          title: `${node.type} · ${node.status}`,
+          shape: "dot",
+          size: 14 + (node.score ? Math.round(node.score / 11) : 0),
+          color: { background: TYPE_COLORS[node.type] || "#93a7c4", border: "#2f4667" },
+          font: { color: "#e8f1ff", face: "Inter", size: 14 },
+          mass: 1.4,
+        })));
+        const edges = new vis.DataSet(graph.edges.map((edge) => ({
+          id: edge.id,
+          from: edge.source,
+          to: edge.target,
+          label: edge.type,
+          width: 1 + Math.min(edge.weight || 1, 4),
+          color: "rgba(166, 205, 255, 0.42)",
+          font: { align: "middle", color: "#9fb6d8", size: 10 },
+          smooth: { type: "dynamic" },
+        })));
+
+        const container = document.getElementById("graph-canvas");
+        network = new vis.Network(container, { nodes, edges }, {
+          interaction: { hover: true, dragNodes: true, dragView: true, zoomView: true },
+          physics: {
+            enabled: physicsEnabled,
+            barnesHut: { gravitationalConstant: -4200, springLength: 165, springConstant: 0.028, damping: 0.19 },
+            stabilization: { iterations: 180 },
+          },
+          edges: { arrows: { to: { enabled: false } } },
+        });
+
+        network.on("selectNode", ({ nodes: selected }) => {
+          const nodeId = selected[0];
+          renderNodeDetail(nodeId);
+          applySelectionFocus(nodeId);
+        });
+        network.on("deselectNode", clearSelectionFocus);
+        network.once("stabilized", () => network.fit({ animation: true }));
+      }
+
+      function findAndFocusNode() {
+        const query = (document.getElementById("node-search").value || "").trim().toLowerCase();
+        if (!query || !network) return;
+        const match = currentGraph.nodes.find((node) => String(node.id).toLowerCase().includes(query) || String(node.label).toLowerCase().includes(query));
+        if (!match) return;
+        network.selectNodes([match.id]);
+        network.focus(match.id, { scale: 1.25, animation: true });
+        renderNodeDetail(match.id);
+        applySelectionFocus(match.id);
+      }
+
+      async function boot(mode = "live") {
+        try {
+          fullGraph = mode === "demo" ? loadGraphDemo() : await loadGraphLive();
+          renderTypeFilters();
+          applyGraphFilters();
+        } catch (error) {
+          if (mode === "live" && ENABLE_DEMO_DATA) {
+            fullGraph = loadGraphDemo();
+            renderTypeFilters();
+            applyGraphFilters();
+            return;
+          }
+          document.getElementById("node-detail").innerHTML = `<strong>Error al cargar grafo</strong><p class='muted'>${error.message}</p><p class='muted'>Probá con demo para QA visual.</p>`;
+        }
+      }
+
+      document.getElementById("reload-live").addEventListener("click", () => boot("live"));
+      document.getElementById("reload-demo").addEventListener("click", () => boot("demo"));
+      document.getElementById("fit-graph").addEventListener("click", () => network && network.fit({ animation: true }));
+      document.getElementById("reset-selection").addEventListener("click", () => {
+        if (!network) return;
+        network.unselectAll();
+        clearSelectionFocus();
+      });
+      document.getElementById("search-node").addEventListener("click", findAndFocusNode);
+      document.getElementById("node-search").addEventListener("keydown", (event) => {
+        if (event.key === "Enter") findAndFocusNode();
+      });
+      document.getElementById("toggle-physics").addEventListener("click", () => {
+        physicsEnabled = !physicsEnabled;
+        document.getElementById("toggle-physics").textContent = `Physics: ${physicsEnabled ? "ON" : "OFF"}`;
+        if (network) network.setOptions({ physics: { enabled: physicsEnabled } });
+      });
+
+      const fromQuery = new URLSearchParams(window.location.search).get("demo");
+      boot(fromQuery ? "demo" : "live");
+    </script>
+  </body>
+</html>
