@@ -41,16 +41,65 @@ Milestone 9: completado - primera product surface procurement separada de `/app/
 P-SUP: completado - supplier profile usable en `/product/`, consumiendo solo contratos `api/v1/product/*`
 P-TAX: completado - taxonomias y faceting inicial en `/product/`, consumiendo solo contratos `api/v1/product/*`
 P-ALERT: completado - saved searches, watches y alert profiles iniciales en `/product/`, usando foundation de workspace
+P-DOCQA-LITE: completado - summary y Q&A documental evidence-first en `/product/`, sin dependencia obligatoria de APIs pagas ni endpoints legacy
 
 ## Siguiente foco vigente
 
 El foco siguiente ya no es `M7.x`.
 
-El foco vigente despues de M9 pasa a ser:
-- o rollout incremental de tenancy/workspace sobre features user-facing nuevas
-- o slices siguientes de producto como `P-DOCQA`
+El foco vigente despues de P-DOCQA-LITE pasa a ser:
+- rollout incremental de tenancy/workspace sobre features user-facing nuevas
+- o un siguiente slice como `P-DOCQA-RICH` solo si mantiene evidencia-first y costo opcional
 
 No conviene volver a rehacer arquitectura base ya cerrada en M8.
+
+## P-DOCQA-LITE
+
+Objetivo: abrir summary y Q&A documental usable en `/product/`, apoyado en evidencia ya existente y sin depender de OCR nuevo, endpoints legacy ni gasto obligatorio en APIs externas.
+
+Implementado en P-DOCQA-LITE:
+
+- endpoints nuevos:
+  - `GET /api/v1/product/documents/{id}/summary`
+  - `POST /api/v1/product/documents/{id}/ask`
+- payload estable de producto:
+  - summary con `key_facts`
+  - answer con `evidence`
+  - snippets y paginas trazables en la respuesta documental
+- backend deterministic-first:
+  - retrieval sobre `document_page_text`
+  - priorizacion de `extracted_fact`
+  - respuestas honestas cuando no hay soporte suficiente
+- scope UI en `/product/`:
+  - abrir summary por documento desde tender detail
+  - preguntar sobre un documento puntual
+  - ver snippets, paginas, loading, empty, error e insufficient evidence states honestos
+- boundary preservado:
+  - la UI sigue consumiendo solo `api/v1/product/*`
+  - no se reutilizan payloads legacy del dashboard operacional
+
+Validacion de P-DOCQA-LITE:
+
+- `pytest tests/test_product_api.py tests/test_product_web_ui.py -q`
+- resultado: `16 passed`
+- `pytest -q`
+- resultado: `99 passed`
+- validacion minima en Docker:
+  - `docker compose up -d --build api`
+  - `docker compose exec -T api alembic upgrade head`
+  - `GET /product/` -> `200`
+  - `GET /api/v1/product/tenders?per_page=1` -> `200`
+  - `GET /api/v1/product/documents/aa974166-39aa-4af0-9470-69e9da9c8cce/summary` -> `200`
+  - `POST /api/v1/product/documents/aa974166-39aa-4af0-9470-69e9da9c8cce/ask` -> `200`
+  - verificacion adicional sobre documento parseado:
+    - `GET /api/v1/product/documents/8379c3a1-fc71-4456-9024-d50c860d44f4/summary` -> `200` con `4 key_facts`
+    - `POST /api/v1/product/documents/8379c3a1-fc71-4456-9024-d50c860d44f4/ask` -> `200`
+
+Limites abiertos despues de P-DOCQA-LITE:
+
+- el retrieval sigue siendo lexical/simple; no hay hybrid search ni embeddings
+- el summary sigue siendo deterministic-first y conservador; no intenta synthesis libre
+- cuando la pregunta no matchea evidencia suficiente, la respuesta se degrada a insuficiente con snippets visibles
 
 ## P-ALERT
 

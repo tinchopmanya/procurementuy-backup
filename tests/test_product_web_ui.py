@@ -24,11 +24,14 @@ def test_product_ui_is_served_from_api_separately_from_operational_shell() -> No
     assert "/api/v1/product/alerts/profiles" in response.text
     assert "/api/v1/product/watches" in response.text
     assert "/api/v1/product/alerts/preview" in response.text
+    assert "/api/v1/product/documents/${encodeURIComponent(id)}/summary" in response.text
+    assert "/api/v1/product/documents/${encodeURIComponent(id)}/ask" in response.text
     assert "Volver al explorer" in response.text
     assert "Evidence-first" in response.text
     assert "Supplier profile de producto" in response.text
     assert "Faceta de contratacion" in response.text
     assert "Saved search y alert profile" in response.text
+    assert "Document Q&A y summary" in response.text
     assert response.headers["cache-control"] == "no-store, no-cache, must-revalidate"
     assert response.headers["pragma"] == "no-cache"
     assert response.headers["expires"] == "0"
@@ -52,9 +55,14 @@ def test_product_ui_uses_only_product_contracts_and_not_legacy_operational_endpo
     assert "previewCurrentFilters" in html
     assert "createAlertProfile" in html
     assert "createWatch" in html
+    assert "loadDocumentSummary" in html
+    assert "askDocumentQuestion" in html
+    assert "renderDocumentQaPanel" in html
     assert "/api/v1/product/tenders/${encodeURIComponent(id)}" in html
     assert "/api/v1/product/suppliers/${encodeURIComponent(rut)}/profile" in html
     assert "/api/v1/product/taxonomies/${type}/tree" in html
+    assert "/api/v1/product/documents/${encodeURIComponent(id)}/summary" in html
+    assert "/api/v1/product/documents/${encodeURIComponent(id)}/ask" in html
     assert "/api/v1/tenders" not in html
     assert "/api/v1/alerts" not in html
     assert "/api/v1/tasks" not in html
@@ -80,3 +88,8 @@ def test_product_ui_declares_loading_empty_and_error_states() -> None:
     assert "No hay alert profiles guardados para este workspace todavia." in html
     assert "No hay watches guardados para este workspace todavia." in html
     assert "Todavia no hay preview ejecutado." in html
+    assert "Todavia no abriste el summary de este documento." in html
+    assert "Todavia no hiciste una pregunta sobre este documento." in html
+    assert "Cargando summary del documento..." in html
+    assert "Buscando evidencia en el documento..." in html
+    assert "No hay evidencia suficiente en este documento para responder esa pregunta." in html

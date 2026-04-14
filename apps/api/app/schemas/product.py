@@ -28,6 +28,8 @@ class ProductTenderDocumentItem(BaseModel):
     filename: str
     pages: int = 0
     parsed: bool = False
+    title: str | None = None
+    document_type: str | None = None
 
 
 class ProductTenderScore(BaseModel):
@@ -158,6 +160,32 @@ class ProductTaxonomyNode(BaseModel):
 
 class ProductTaxonomyTreeResponse(BaseModel):
     nodes: list[ProductTaxonomyNode] = Field(default_factory=list)
+
+
+class ProductDocumentQuestionRequest(BaseModel):
+    question: str = Field(min_length=3)
+
+
+class ProductDocumentEvidenceItem(BaseModel):
+    snippet: str
+    page: int
+    confidence: float
+
+
+class ProductDocumentAskResponse(BaseModel):
+    answer: str
+    evidence: list[ProductDocumentEvidenceItem] = Field(default_factory=list)
+
+
+class ProductDocumentKeyFactItem(BaseModel):
+    fact: str
+    snippet: str
+    confidence: float
+
+
+class ProductDocumentSummaryResponse(BaseModel):
+    summary: str
+    key_facts: list[ProductDocumentKeyFactItem] = Field(default_factory=list)
 
 
 class ProductSavedSearchFilter(BaseModel):

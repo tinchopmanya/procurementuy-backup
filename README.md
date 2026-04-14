@@ -51,6 +51,9 @@ La base actual ya cubre un flujo operativo minimo:
   - `POST /api/v1/product/watches`
   - `DELETE /api/v1/product/watches/{id}`
   - `POST /api/v1/product/alerts/preview`
+- P-DOCQA-LITE con summary y Q&A documental evidence-first en `/product/`, consumiendo solo:
+  - `GET /api/v1/product/documents/{id}/summary`
+  - `POST /api/v1/product/documents/{id}/ask`
 
 Fuera de alcance por ahora:
 
@@ -134,6 +137,8 @@ Servicios principales:
 - `GET /api/v1/product/taxonomies/{type}/tree`
 - `GET /api/v1/product/alerts/profiles`
 - `GET /api/v1/product/watches`
+- `GET /api/v1/product/documents/{id}/summary`
+- `POST /api/v1/product/documents/{id}/ask`
 - `GET /api/v1/alerts`
 - `GET /api/v1/tasks`
 - `GET /api/v1/tenders/{id}/score`
@@ -202,6 +207,8 @@ Flujos hoy visibles:
 - `#/tenders`
 - `#/tender/<external_id>`
 - `#/supplier/<rut>`
+- summary documental por documento dentro de `#/tender/<external_id>`
+- pregunta simple evidence-first por documento dentro de `#/tender/<external_id>`
 
 Faceting inicial disponible:
 
@@ -215,6 +222,13 @@ Persistencia minima disponible:
 - previsualizar match count actual
 - crear y quitar `watch` por tender
 - listar perfiles y watches del workspace actual
+
+Q&A documental disponible:
+
+- abrir summary documental desde el detalle de tender
+- hacer una pregunta simple por documento
+- ver respuesta con snippets y paginas trazables
+- degradacion honesta cuando no hay evidencia suficiente
 
 Regla de boundary:
 

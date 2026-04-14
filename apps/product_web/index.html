@@ -340,6 +340,43 @@
         background: rgba(255, 253, 250, 0.9);
       }
 
+      .document-actions {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-top: 12px;
+      }
+
+      .qa-form {
+        display: grid;
+        gap: 10px;
+        margin-top: 14px;
+      }
+
+      .qa-form textarea {
+        font: inherit;
+        min-height: 110px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 12px 14px;
+        resize: vertical;
+        background: var(--panel);
+        color: var(--text);
+      }
+
+      .evidence-list {
+        display: grid;
+        gap: 10px;
+        margin-top: 14px;
+      }
+
+      .evidence-item {
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 14px;
+        background: rgba(216, 236, 232, 0.38);
+      }
+
       .empty,
       .loading,
       .error {
@@ -488,6 +525,13 @@
         watches: null,
         preview: null,
         persistenceError: "",
+        documentSummaryCache: new Map(),
+        documentAnswerCache: new Map(),
+        selectedDocumentId: "",
+        documentQuestionDrafts: {},
+        documentLoadingSummaryId: "",
+        documentAskingId: "",
+        documentQaError: "",
       };
 
       const appEl = document.getElementById("product-app");
@@ -582,6 +626,35 @@
         const data = await apiFetch(`/api/v1/product/suppliers/${encodeURIComponent(rut)}/profile`);
         productState.supplierCache.set(rut, data);
         return data;
+      }
+
+      async function loadDocumentSummary(id) {
+        productState.documentLoadingSummaryId = id;
+        productState.documentQaError = "";
+        try {
+          const data = await apiFetch(`/api/v1/product/documents/${encodeURIComponent(id)}/summary`);
+          productState.documentSummaryCache.set(id, data);
+          productState.selectedDocumentId = id;
+          return data;
+        } finally {
+          productState.documentLoadingSummaryId = "";
+        }
+      }
+
+      async function askDocumentQuestion(id, question) {
+        productState.documentAskingId = id;
+        productState.documentQaError = "";
+        try {
+          const data = await apiFetch(`/api/v1/product/documents/${encodeURIComponent(id)}/ask`, {
+            method: "POST",
+            body: JSON.stringify({ question }),
+          });
+          productState.documentAnswerCache.set(id, data);
+          productState.selectedDocumentId = id;
+          return data;
+        } finally {
+          productState.documentAskingId = "";
+        }
       }
 
       async function loadAlertProfiles() {
@@ -963,7 +1036,118 @@
         });
       }
 
+      function renderEvidenceList(evidence) {
+        if (!evidence?.length) {
+          return '<div class="empty">No hay snippets trazables disponibles para este estado.</div>';
+        }
+        return `
+          <div class="evidence-list">
+            ${evidence.map((item) => `
+              <div class="evidence-item">
+                <div class="meta">
+                  <span class="chip">Pagina ${escapeHtml(item.page)}</span>
+                  <span class="chip ${item.confidence >= 0.85 ? "success" : ""}">Confianza ${escapeHtml(item.confidence)}</span>
+                </div>
+                <p class="helper" style="margin-top: 10px;">${escapeHtml(item.snippet)}</p>
+              </div>
+            `).join("")}
+          </div>
+        `;
+      }
+
+      function renderDocumentQaPanel(detail) {
+        const documents = detail.documents || [];
+        if (!documents.length) {
+          return `
+            <section class="panel">
+              <div class="panel-body">
+                <h3>Document Q&A y summary</h3>
+                <div class="empty">No hay documentos visibles en este contrato.</div>
+              </div>
+            </section>
+          `;
+        }
+
+        const selectedDocumentId = productState.selectedDocumentId || documents[0].id;
+        const selectedDocument = documents.find((item) => item.id === selectedDocumentId) || documents[0];
+        const summary = productState.documentSummaryCache.get(selectedDocument.id);
+        const answer = productState.documentAnswerCache.get(selectedDocument.id);
+        const isLoadingSummary = productState.documentLoadingSummaryId === selectedDocument.id;
+        const isAsking = productState.documentAskingId === selectedDocument.id;
+        const draft = productState.documentQuestionDrafts[selectedDocument.id] || "";
+        const insufficientAnswer = answer?.answer === "No hay evidencia suficiente en este documento para responder esa pregunta.";
+
+        return `
+          <section class="panel">
+            <div class="panel-body">
+              <h3>Document Q&A y summary</h3>
+              <p class="helper">Summary y respuesta documental evidence-first. Si no alcanza la evidencia, la UI lo dice sin inventar.</p>
+              ${productState.documentQaError ? `<div class="error">${escapeHtml(productState.documentQaError)}</div>` : ""}
+              <div class="document-list">
+                ${documents.map((document) => `
+                  <div class="document-item">
+                    <strong>${escapeHtml(document.title || document.filename)}</strong>
+                    <div class="meta" style="margin-top: 8px;">
+                      <span class="chip">${escapeHtml(document.document_type || "attachment")}</span>
+                      <span class="chip">${escapeHtml(`${document.pages} paginas`)}</span>
+                      <span class="chip ${document.parsed ? "success" : ""}">${escapeHtml(document.parsed ? "Parseado" : "Pendiente de parseo")}</span>
+                    </div>
+                    <div class="document-actions">
+                      <button type="button" data-doc-select="${escapeHtml(document.id)}">${selectedDocument.id === document.id ? "Documento activo" : "Trabajar este documento"}</button>
+                      <button type="button" data-doc-summary="${escapeHtml(document.id)}">${productState.documentLoadingSummaryId === document.id ? "Cargando summary..." : "Abrir summary"}</button>
+                    </div>
+                  </div>
+                `).join("")}
+              </div>
+
+              <div class="document-item" style="margin-top: 16px;">
+                <strong>${escapeHtml(selectedDocument.title || selectedDocument.filename)}</strong>
+                <p class="helper" style="margin-top: 8px;">Pregunta simple sobre un documento. Siempre devuelve snippets y paginas trazables.</p>
+                <div id="doc-summary-state">
+                  ${isLoadingSummary ? '<div class="loading">Cargando summary del documento...</div>' : summary ? `
+                    <p class="helper"><strong>Summary:</strong> ${escapeHtml(summary.summary)}</p>
+                    ${summary.key_facts.length ? `
+                      <div class="evidence-list">
+                        ${summary.key_facts.map((fact) => `
+                          <div class="evidence-item">
+                            <strong>${escapeHtml(fact.fact)}</strong>
+                            <p class="helper" style="margin-top: 8px;">${escapeHtml(fact.snippet)}</p>
+                            <div class="meta" style="margin-top: 8px;">
+                              <span class="chip">Confianza ${escapeHtml(fact.confidence)}</span>
+                            </div>
+                          </div>
+                        `).join("")}
+                      </div>
+                    ` : '<div class="empty">No hay evidencia suficiente en este documento para construir un resumen confiable.</div>'}
+                  ` : '<div class="empty">Todavia no abriste el summary de este documento.</div>'}
+                </div>
+
+                <div class="qa-form">
+                  <label>
+                    Pregunta sobre el documento
+                    <textarea id="doc-question-input" placeholder="Ej: Que proveedor aparece en este documento?">${escapeHtml(draft)}</textarea>
+                  </label>
+                  <div class="actions">
+                    <button class="primary" type="button" id="ask-document-question">${isAsking ? "Consultando..." : "Preguntar sobre el documento"}</button>
+                  </div>
+                </div>
+
+                <div id="doc-answer-state" style="margin-top: 14px;">
+                  ${isAsking ? '<div class="loading">Buscando evidencia en el documento...</div>' : answer ? `
+                    <div class="${insufficientAnswer ? "empty" : "helper"}">${escapeHtml(answer.answer)}</div>
+                    ${renderEvidenceList(answer.evidence)}
+                  ` : '<div class="empty">Todavia no hiciste una pregunta sobre este documento.</div>'}
+                </div>
+              </div>
+            </div>
+          </section>
+        `;
+      }
+
       function renderDetailView(detail) {
+        if (!productState.selectedDocumentId && detail.documents.length) {
+          productState.selectedDocumentId = detail.documents[0].id;
+        }
         const supplierLink = detail.supplier_summary
           ? `
               <a class="text-link" href="#/supplier/${encodeURIComponent(detail.supplier_summary.rut)}">
@@ -1024,8 +1208,9 @@
                 <div class="document-list">
                   ${detail.documents.length ? detail.documents.map((document) => `
                     <div class="document-item">
-                      <strong>${escapeHtml(document.filename)}</strong>
+                      <strong>${escapeHtml(document.title || document.filename)}</strong>
                       <div class="meta" style="margin-top: 8px;">
+                        <span class="chip">${escapeHtml(document.document_type || "attachment")}</span>
                         <span class="chip">${escapeHtml(`${document.pages} páginas`)}</span>
                         <span class="chip ${document.parsed ? "success" : ""}">${escapeHtml(document.parsed ? "Parseado" : "Pendiente de parseo")}</span>
                       </div>
@@ -1034,6 +1219,8 @@
                 </div>
               </div>
             </section>
+
+            ${renderDocumentQaPanel(detail)}
 
             <section class="panel">
               <div class="panel-body">
@@ -1075,6 +1262,51 @@
           } catch (error) {
             productState.persistenceError = error.message || String(error);
             renderPersistenceSidebar();
+            renderDetailView(detail);
+          }
+        });
+        appEl.querySelectorAll("[data-doc-select]").forEach((button) => {
+          button.addEventListener("click", () => {
+            productState.selectedDocumentId = button.dataset.docSelect || "";
+            productState.documentQaError = "";
+            renderDetailView(detail);
+          });
+        });
+        appEl.querySelectorAll("[data-doc-summary]").forEach((button) => {
+          button.addEventListener("click", async () => {
+            try {
+              productState.selectedDocumentId = button.dataset.docSummary || "";
+              productState.documentQaError = "";
+              renderDetailView(detail);
+              await loadDocumentSummary(productState.selectedDocumentId);
+              renderDetailView(detail);
+            } catch (error) {
+              productState.documentQaError = error.message || String(error);
+              renderDetailView(detail);
+            }
+          });
+        });
+        document.getElementById("doc-question-input")?.addEventListener("input", (event) => {
+          const selectedDocumentId = productState.selectedDocumentId;
+          if (!selectedDocumentId) return;
+          productState.documentQuestionDrafts[selectedDocumentId] = event.target.value;
+        });
+        document.getElementById("ask-document-question")?.addEventListener("click", async () => {
+          const selectedDocumentId = productState.selectedDocumentId;
+          if (!selectedDocumentId) return;
+          const question = (document.getElementById("doc-question-input")?.value || "").trim();
+          if (!question) {
+            productState.documentQaError = "Escribi una pregunta simple antes de consultar el documento.";
+            renderDetailView(detail);
+            return;
+          }
+          try {
+            productState.documentQaError = "";
+            renderDetailView(detail);
+            await askDocumentQuestion(selectedDocumentId, question);
+            renderDetailView(detail);
+          } catch (error) {
+            productState.documentQaError = error.message || String(error);
             renderDetailView(detail);
           }
         });

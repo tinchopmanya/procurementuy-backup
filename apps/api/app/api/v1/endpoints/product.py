@@ -10,6 +10,9 @@ from app.schemas.product import (
     ProductAlertProfileCreateRequest,
     ProductAlertProfileItem,
     ProductAlertProfileListResponse,
+    ProductDocumentAskResponse,
+    ProductDocumentQuestionRequest,
+    ProductDocumentSummaryResponse,
     ProductFilterOptionsResponse,
     ProductSupplierProfileResponse,
     ProductTaxonomyTreeResponse,
@@ -61,6 +64,37 @@ def get_product_tender(
 ) -> ProductTenderDetailResponse:
     try:
         return service.get_tender(tender_id, workspace_context=workspace_context)
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"status": "error", "service": "postgres", "detail": str(exc)},
+        ) from exc
+
+
+@router.get("/documents/{document_id}/summary", response_model=ProductDocumentSummaryResponse)
+def get_product_document_summary(
+    document_id: str,
+    workspace_context: WorkspaceContext = Depends(get_product_workspace_context),
+    service: ProductTenderQueryService = Depends(get_product_tender_query_service),
+) -> ProductDocumentSummaryResponse:
+    try:
+        return service.get_document_summary(document_id, workspace_context=workspace_context)
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"status": "error", "service": "postgres", "detail": str(exc)},
+        ) from exc
+
+
+@router.post("/documents/{document_id}/ask", response_model=ProductDocumentAskResponse)
+def ask_product_document(
+    document_id: str,
+    request: ProductDocumentQuestionRequest,
+    workspace_context: WorkspaceContext = Depends(get_product_workspace_context),
+    service: ProductTenderQueryService = Depends(get_product_tender_query_service),
+) -> ProductDocumentAskResponse:
+    try:
+        return service.ask_document(document_id, request.question, workspace_context=workspace_context)
     except LookupError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

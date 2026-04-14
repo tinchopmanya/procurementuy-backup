@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, time
+import re
 import uuid
 
 from sqlalchemy import and_, func, or_, select
 
 from app.schemas.product import (
     ProductCodeLabelOption,
+    ProductDocumentAskResponse,
+    ProductDocumentEvidenceItem,
+    ProductDocumentKeyFactItem,
+    ProductDocumentSummaryResponse,
     ProductFilterOption,
     ProductFilterOptionsResponse,
     ProductSupplierEvidenceSummary,
@@ -29,6 +35,65 @@ from app.schemas.product import (
 from app.services.supplier import SupplierQueryService, collect_tender_enrichment_map
 from app.services.workspace import WorkspaceContext
 from procurement_db.models import Document, DocumentPageText, ExtractedFact, Tender, TenderScore
+
+
+SUMMARY_FACT_LABELS = {
+    "organismo": "Organismo",
+    "award_supplier_name": "Proveedor detectado",
+    "award_supplier_tax_id": "RUT detectado",
+    "supplier_name": "Proveedor mencionado",
+    "supplier_tax_id": "RUT mencionado",
+    "amount_reference": "Monto referenciado",
+    "opening_date": "Fecha relevante",
+    "deadline": "Fecha relevante",
+}
+
+QUESTION_STOP_WORDS = {
+    "a",
+    "al",
+    "ante",
+    "con",
+    "cual",
+    "cuales",
+    "cuando",
+    "cuanto",
+    "cuantos",
+    "de",
+    "del",
+    "el",
+    "en",
+    "es",
+    "esta",
+    "este",
+    "hay",
+    "la",
+    "las",
+    "los",
+    "me",
+    "para",
+    "por",
+    "que",
+    "se",
+    "sin",
+    "sobre",
+    "su",
+    "sus",
+    "un",
+    "una",
+    "y",
+}
+
+
+@dataclass(slots=True)
+class _DocumentEvidenceCandidate:
+    snippet: str
+    page: int
+    confidence: float
+    search_text: str
+    source_kind: str
+    fact_name: str | None = None
+    fact_value: str | None = None
+    lexical_score: float = 0.0
 
 
 class ProductTenderQueryService:
@@ -137,12 +202,76 @@ class ProductTenderQueryService:
                     filename=document.file_name,
                     pages=page_counts.get(document.id, 0),
                     parsed=document.text_extraction_status in {"completed", "completed_partial"},
+                    title=document.title,
+                    document_type=document.document_type,
                 )
                 for document in documents
             ],
             source_url=None,
             evidence_snapshot_id=str(tender.source_snapshot_id) if tender.source_snapshot_id else None,
             supplier_summary=self._build_tender_supplier_summary(enrichment),
+        )
+
+    def get_document_summary(
+        self,
+        document_id: str,
+        workspace_context: WorkspaceContext,
+    ) -> ProductDocumentSummaryResponse:
+        del workspace_context
+        with self._session_manager.session() as session:
+            document = self._get_document(session, document_id)
+            evidence_candidates = self._load_document_evidence_candidates(session, document.id)
+
+        ranked = self._rank_summary_candidates(evidence_candidates)
+        if not ranked:
+            return ProductDocumentSummaryResponse(
+                summary="No hay evidencia suficiente en este documento para construir un resumen confiable.",
+                key_facts=[],
+            )
+
+        key_facts = [
+            ProductDocumentKeyFactItem(
+                fact=self._key_fact_label(candidate),
+                snippet=candidate.snippet,
+                confidence=round(candidate.confidence, 3),
+            )
+            for candidate in ranked[:4]
+        ]
+        summary_bits = [self._summary_sentence(candidate) for candidate in ranked[:3]]
+        return ProductDocumentSummaryResponse(
+            summary=" ".join(bit for bit in summary_bits if bit),
+            key_facts=key_facts,
+        )
+
+    def ask_document(
+        self,
+        document_id: str,
+        question: str,
+        workspace_context: WorkspaceContext,
+    ) -> ProductDocumentAskResponse:
+        del workspace_context
+        with self._session_manager.session() as session:
+            document = self._get_document(session, document_id)
+            evidence_candidates = self._load_document_evidence_candidates(session, document.id)
+
+        evidence = self._rank_question_candidates(question, evidence_candidates)
+        if not evidence:
+            return ProductDocumentAskResponse(
+                answer="No hay evidencia suficiente en este documento para responder esa pregunta.",
+                evidence=[],
+            )
+
+        answer = self._build_answer(question, evidence)
+        return ProductDocumentAskResponse(
+            answer=answer,
+            evidence=[
+                ProductDocumentEvidenceItem(
+                    snippet=item.snippet,
+                    page=item.page,
+                    confidence=round(item.confidence, 3),
+                )
+                for item in evidence[:3]
+            ],
         )
 
     def get_filter_options(self, workspace_context: WorkspaceContext) -> ProductFilterOptionsResponse:
@@ -252,6 +381,206 @@ class ProductTenderQueryService:
         if taxonomy_type == "sice":
             return ProductTaxonomyTreeResponse(nodes=[])
         raise LookupError("taxonomy type not supported")
+
+    def _get_document(self, session, document_id: str) -> Document:
+        try:
+            document_uuid = uuid.UUID(document_id)
+        except ValueError as exc:
+            raise LookupError("document not found") from exc
+        document = session.scalar(select(Document).where(Document.id == document_uuid))
+        if document is None:
+            raise LookupError("document not found")
+        return document
+
+    def _load_document_evidence_candidates(
+        self,
+        session,
+        document_id: uuid.UUID,
+    ) -> list[_DocumentEvidenceCandidate]:
+        fact_rows = session.scalars(
+            select(ExtractedFact)
+            .where(ExtractedFact.document_id == document_id)
+            .order_by(ExtractedFact.confidence.desc(), ExtractedFact.created_at.asc())
+        ).all()
+        page_rows = session.scalars(
+            select(DocumentPageText)
+            .where(DocumentPageText.document_id == document_id)
+            .order_by(DocumentPageText.page_number.asc())
+        ).all()
+
+        candidates: list[_DocumentEvidenceCandidate] = []
+        seen: set[tuple[str, int, str]] = set()
+        for fact in fact_rows:
+            snippet = self._normalize_snippet(fact.source_snippet)
+            if not snippet:
+                continue
+            key = (snippet, fact.page_from, fact.fact_name)
+            if key in seen:
+                continue
+            seen.add(key)
+            search_text = " ".join(
+                part
+                for part in [
+                    fact.fact_name,
+                    fact.fact_value_text,
+                    fact.fact_value,
+                    snippet,
+                ]
+                if part
+            )
+            candidates.append(
+                _DocumentEvidenceCandidate(
+                    snippet=snippet,
+                    page=fact.page_from,
+                    confidence=max(0.2, min(float(fact.confidence or 0), 1.0)),
+                    search_text=search_text,
+                    source_kind="fact",
+                    fact_name=fact.fact_name,
+                    fact_value=fact.fact_value_text or fact.fact_value,
+                )
+            )
+
+        for page in page_rows:
+            snippet = self._compact_page_snippet(page.text_content)
+            if not snippet:
+                continue
+            key = (snippet, int(page.page_number), "page")
+            if key in seen:
+                continue
+            seen.add(key)
+            candidates.append(
+                _DocumentEvidenceCandidate(
+                    snippet=snippet,
+                    page=int(page.page_number),
+                    confidence=0.55,
+                    search_text=snippet,
+                    source_kind="page",
+                )
+            )
+        return candidates
+
+    def _rank_summary_candidates(
+        self,
+        evidence_candidates: list[_DocumentEvidenceCandidate],
+    ) -> list[_DocumentEvidenceCandidate]:
+        def sort_key(candidate: _DocumentEvidenceCandidate) -> tuple[float, float, int]:
+            fact_bonus = 1.0 if candidate.source_kind == "fact" else 0.0
+            preferred_fact = 0.3 if candidate.fact_name in SUMMARY_FACT_LABELS else 0.0
+            return (candidate.confidence + fact_bonus + preferred_fact, candidate.confidence, -candidate.page)
+
+        ranked = sorted(evidence_candidates, key=sort_key, reverse=True)
+        return self._dedupe_by_snippet(ranked)
+
+    def _rank_question_candidates(
+        self,
+        question: str,
+        evidence_candidates: list[_DocumentEvidenceCandidate],
+    ) -> list[_DocumentEvidenceCandidate]:
+        terms = self._tokenize_question(question)
+        question_text = self._normalize_for_search(question)
+        if not terms:
+            return self._rank_summary_candidates(evidence_candidates)[:1]
+
+        ranked: list[_DocumentEvidenceCandidate] = []
+        for candidate in evidence_candidates:
+            haystack = self._normalize_for_search(candidate.search_text)
+            overlap = sum(1 for term in terms if term in haystack)
+            if not overlap:
+                continue
+            candidate.lexical_score = overlap / max(len(terms), 1)
+            ranked.append(candidate)
+
+        ranked.sort(
+            key=lambda item: (
+                item.lexical_score,
+                self._question_fact_preference(item, question_text),
+                1.0 if item.source_kind == "fact" else 0.0,
+                item.confidence,
+            ),
+            reverse=True,
+        )
+        ranked = self._dedupe_by_snippet(ranked)
+        if not ranked:
+            return self._rank_summary_candidates(evidence_candidates)[:1]
+        if ranked[0].lexical_score < 0.34 and ranked[0].confidence < 0.85:
+            return ranked[:1]
+        return ranked[:3]
+
+    def _build_answer(
+        self,
+        question: str,
+        evidence: list[_DocumentEvidenceCandidate],
+    ) -> str:
+        strongest = evidence[0]
+        if strongest.lexical_score <= 0:
+            return "No hay evidencia suficiente en este documento para responder esa pregunta."
+        if strongest.lexical_score < 0.34 and strongest.confidence < 0.85:
+            return "No hay evidencia suficiente en este documento para responder esa pregunta."
+        if strongest.source_kind == "fact" and strongest.fact_value:
+            label = self._key_fact_label(strongest)
+            return f"La mejor evidencia disponible indica {label.lower()}: {strongest.fact_value}."
+        return f"La mejor evidencia disponible en este documento dice: {strongest.snippet}"
+
+    def _key_fact_label(self, candidate: _DocumentEvidenceCandidate) -> str:
+        if candidate.fact_name in SUMMARY_FACT_LABELS:
+            return SUMMARY_FACT_LABELS[candidate.fact_name]
+        if candidate.source_kind == "fact" and candidate.fact_name:
+            return candidate.fact_name.replace("_", " ").strip().capitalize()
+        return f"Pagina {candidate.page}"
+
+    def _summary_sentence(self, candidate: _DocumentEvidenceCandidate) -> str:
+        if candidate.source_kind == "fact" and candidate.fact_value:
+            label = self._key_fact_label(candidate)
+            return f"{label}: {candidate.fact_value}."
+        return f"Pagina {candidate.page}: {candidate.snippet}"
+
+    def _question_fact_preference(self, candidate: _DocumentEvidenceCandidate, question_text: str) -> float:
+        if candidate.source_kind != "fact":
+            return 0.0
+        if ("rut" in question_text or "tax id" in question_text) and candidate.fact_name in {"award_supplier_tax_id", "supplier_tax_id"}:
+            return 0.9
+        if any(term in question_text for term in ("proveedor", "adjudicatario", "empresa", "nombre")) and candidate.fact_name in {"award_supplier_name", "supplier_name"}:
+            return 0.8
+        return 0.0
+
+    def _dedupe_by_snippet(
+        self,
+        candidates: list[_DocumentEvidenceCandidate],
+    ) -> list[_DocumentEvidenceCandidate]:
+        deduped: list[_DocumentEvidenceCandidate] = []
+        seen: set[tuple[str, int]] = set()
+        for candidate in candidates:
+            key = (candidate.snippet, candidate.page)
+            if key in seen:
+                continue
+            seen.add(key)
+            deduped.append(candidate)
+        return deduped
+
+    def _compact_page_snippet(self, text: str | None, limit: int = 240) -> str:
+        compact = self._normalize_snippet(text)
+        if not compact:
+            return ""
+        if len(compact) <= limit:
+            return compact
+        return compact[: limit - 3].rstrip() + "..."
+
+    def _normalize_snippet(self, text: str | None) -> str:
+        if not text:
+            return ""
+        compact = " ".join(str(text).split())
+        return compact.strip()
+
+    def _normalize_for_search(self, text: str | None) -> str:
+        compact = self._normalize_snippet(text).lower()
+        return re.sub(r"[^a-z0-9áéíóúñü]+", " ", compact)
+
+    def _tokenize_question(self, question: str) -> list[str]:
+        tokens = re.findall(r"[a-z0-9áéíóúñü]{2,}", self._normalize_for_search(question))
+        filtered = [token for token in tokens if token not in QUESTION_STOP_WORDS]
+        if filtered:
+            return filtered
+        return tokens
 
     def _apply_list_filters(self, stmt, query: ProductTenderListQuery, org_name_expr):
         if query.org_id:

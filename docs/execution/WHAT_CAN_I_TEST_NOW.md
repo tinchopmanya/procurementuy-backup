@@ -5,6 +5,7 @@ Estado de validacion tecnica:
 - `pytest -q` real ejecutado: `92 passed`
 - validacion mas reciente post P-TAX: `94 passed`
 - validacion mas reciente post P-ALERT: `96 passed`
+- validacion mas reciente post P-DOCQA-LITE: `99 passed`
 
 ## Antes De Empezar
 
@@ -330,11 +331,14 @@ Que ves:
 - score
 - documentos asociados
 - bloque evidence-first
+- panel `Document Q&A y summary`
 - items si el contrato los expone
 - link a supplier profile cuando el contrato trae `supplier_summary`
 
 Que datos alimentan esta pantalla:
 - `/api/v1/product/tenders/{id}`
+- `/api/v1/product/documents/{id}/summary`
+- `/api/v1/product/documents/{id}/ask`
 
 De que parte del core sale:
 - contract de producto desacoplado del dashboard operacional
@@ -343,15 +347,55 @@ Limitaciones actuales:
 - `source_url` puede venir vacío y se muestra honestamente como no disponible
 - items pueden venir vacíos si el backend aún no los expone para ese tender
 - si el tender no tiene supplier resuelto con evidencia suficiente, no aparece navegación a supplier profile
+- el Q&A documental es single-turn y lexical/simple
 
 Prueba manual:
 1. abrir un tender desde el explorer
 2. verificar score, fechas y metadata base
 3. revisar documentos y estado de parseo
-4. si aparece supplier vinculado, abrir el supplier profile
-5. volver al explorer
+4. abrir summary de un documento
+5. hacer una pregunta simple sobre ese documento
+6. confirmar que aparecen snippets y paginas trazables
+7. probar una pregunta sin soporte suficiente y validar el estado honesto
+8. si aparece supplier vinculado, abrir el supplier profile
+9. volver al explorer
 
-### 9. Suppliers
+### 9. Document Q&A y summary evidence-first
+
+URL:
+- `http://localhost:8000/product/#/tender/<external_id>`
+
+Que ves:
+- selector simple por documento
+- boton `Abrir summary`
+- textarea para pregunta puntual
+- respuesta con snippets y paginas
+- estado de evidencia insuficiente cuando no alcanza el soporte
+
+Que datos alimentan esta pantalla:
+- `GET /api/v1/product/documents/{id}/summary`
+- `POST /api/v1/product/documents/{id}/ask`
+
+De que parte del core sale:
+- `document_page_text`
+- `extracted_fact`
+- metadata documental ya persistida
+
+Limitaciones actuales:
+- no hay chat multi-turn
+- no hay OCR nuevo
+- no hay dependencia obligatoria de proveedor LLM pago
+
+Prueba manual:
+1. abrir un tender con documentos parseados
+2. hacer click en `Abrir summary`
+3. verificar que el summary usa hechos/snippets del documento
+4. preguntar por un dato visible en el documento
+5. verificar paginas, snippets y confianza
+6. preguntar algo no soportado por el documento
+7. confirmar el mensaje `No hay evidencia suficiente en este documento para responder esa pregunta.`
+
+### 10. Suppliers
 
 URL:
 - `http://localhost:8000/product/#/supplier/<rut>`
@@ -384,7 +428,7 @@ Prueba manual:
 4. revisar awards y organismos frecuentes
 5. confirmar que la pantalla sigue dentro de `/product/` y no usa endpoints legacy
 
-### 10. Watches y alert profiles de producto
+### 11. Watches y alert profiles de producto
 
 URL:
 - `http://localhost:8000/product/#/tenders`
@@ -486,4 +530,4 @@ pytest -q
 ```
 
 Resultado validado en esta auditoria:
-- `80 passed`
+- `99 passed`

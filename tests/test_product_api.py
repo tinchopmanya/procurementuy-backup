@@ -179,7 +179,7 @@ def seed_product_fixture(session_manager: StubSessionManager) -> None:
                 DocumentPageText(
                     document_id=document.id,
                     page_number=2,
-                    text_content="Mas texto",
+                    text_content="Proveedor adjudicatario: ACME Salud SA RUT 216684990015. Entrega en 30 dias.",
                     extraction_method="pdf_native_pypdf",
                     metadata_json={},
                 ),
@@ -311,6 +311,70 @@ def test_product_tender_detail_contract_is_stable_and_document_focused() -> None
         "link_confidence": 0.99,
         "evidence_status": "award_supplier_tax_id",
     }
+    first_document = payload["documents"][0]
+    assert {"id", "filename", "pages", "parsed", "title", "document_type"} <= set(first_document.keys())
+
+
+def test_product_document_summary_is_evidence_first_and_traceable() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    with session_manager.session() as session:
+        document = session.scalar(select(Document).where(Document.file_name == "pliego_1.pdf"))
+        assert document is not None
+
+    response = client.get(f"/api/v1/product/documents/{document.id}/summary")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert "summary" in payload
+    assert payload["key_facts"]
+    assert all(item["snippet"] for item in payload["key_facts"])
+    assert all(0 <= item["confidence"] <= 1 for item in payload["key_facts"])
+
+
+def test_product_document_ask_returns_answer_and_evidence_for_supported_question() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    with session_manager.session() as session:
+        document = session.scalar(select(Document).where(Document.file_name == "pliego_1.pdf"))
+        assert document is not None
+
+    response = client.post(
+        f"/api/v1/product/documents/{document.id}/ask",
+        json={"question": "Que proveedor adjudicatario aparece en el documento?"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert "ACME Salud SA" in payload["answer"]
+    assert payload["evidence"]
+    assert all(item["snippet"] for item in payload["evidence"])
+    assert all(item["page"] >= 1 for item in payload["evidence"])
+
+
+def test_product_document_ask_is_honest_when_there_is_not_enough_support() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    with session_manager.session() as session:
+        document = session.scalar(select(Document).where(Document.file_name == "pliego_1.pdf"))
+        assert document is not None
+
+    response = client.post(
+        f"/api/v1/product/documents/{document.id}/ask",
+        json={"question": "Cual es la garantia economica exigida?"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["answer"] == "No hay evidencia suficiente en este documento para responder esa pregunta."
+    assert payload["evidence"]
+    assert payload["evidence"][0]["page"] >= 1
 
 
 def test_product_filters_options_returns_distinct_orgs_procurement_types_and_statuses() -> None:
