@@ -1,5 +1,9 @@
 import re
 
+import pytest
+
+pytest.importorskip("httpx")
+
 from fastapi.testclient import TestClient
 
 from app.main import create_app
@@ -32,6 +36,21 @@ def test_web_ui_is_served_from_api() -> None:
     assert response.headers["expires"] == "0"
     assert "etag" not in response.headers
     assert "last-modified" not in response.headers
+
+
+def test_web_ui_v2_is_served_from_api_without_changing_original_shell() -> None:
+    client = build_client()
+
+    response = client.get("/app-v2/")
+
+    assert response.status_code == 200
+    assert "Dashboard v2" in response.text
+    assert "API status v2: pendiente" in response.text
+    assert "ENABLE_DEMO_DATA = false" in response.text
+    assert "/api/v1/tenders" in response.text
+    assert response.headers["cache-control"] == "no-store, no-cache, must-revalidate"
+    assert response.headers["pragma"] == "no-cache"
+    assert response.headers["expires"] == "0"
 
 
 def test_web_ui_bootstrap_requests_keep_limits_within_backend_bounds() -> None:
@@ -142,3 +161,15 @@ def test_web_ui_version_health_endpoint_exposes_active_ui_version() -> None:
         "service": "ui",
         "version": "2026-04-14-baseline-consolidate-1",
     }
+
+
+def test_graph_ui_v1_is_served_from_api() -> None:
+    client = build_client()
+
+    response = client.get("/graph-v1/")
+
+    assert response.status_code == 200
+    assert "Procurement Graph v1" in response.text
+    assert "vis-network" in response.text
+    assert "ENABLE_DEMO_DATA = false" in response.text
+    assert '/api/v1/graph/procurement' in response.text

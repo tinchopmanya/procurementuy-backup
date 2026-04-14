@@ -129,7 +129,10 @@ Servicios principales:
 
 - API: `http://localhost:8000`
 - Web operativa: `http://localhost:8000/app/`
+- Web operativa paralela UX/UI v2: `http://localhost:8000/app-v2/`
 - Web de producto: `http://localhost:8000/product/`
+- Web de producto paralela UX/UI v2: `http://localhost:8000/product-v2/`
+- Graph visual procurement v1: `http://localhost:8000/graph-v1/`
 - Swagger: `http://localhost:8000/docs`
 - PostgreSQL: `localhost:5432`
 - Neo4j Browser: `http://localhost:7474`
@@ -153,6 +156,9 @@ Servicios principales:
 - `GET /api/v1/tasks`
 - `GET /api/v1/tenders/{id}/score`
 - `GET /app/`
+- `GET /app-v2/`
+- `GET /product-v2/`
+- `GET /graph-v1/`
 
 Ejemplos:
 
@@ -202,15 +208,131 @@ Local:
 pytest
 ```
 
+Si ejecutas pruebas de UI que usan `fastapi.testclient` (por ejemplo `tests/test_web_ui.py` y `tests/test_product_web_ui.py`), instala extras de desarrollo:
+
+```powershell
+pip install -e ".[dev]"
+```
+
+Nota: el proyecto requiere Python 3.12+; en entornos cloud con Python menor o sin salida a internet, esas pruebas pueden quedar en `skip` o no instalar dependencias de dev.
+
 Con Docker:
 
 ```powershell
 docker compose run --rm api pytest
 ```
 
+
+Tests directos de servicio para graph live (sin `httpx`, sin `TestClient`):
+
+```powershell
+pytest tests/test_graph_api.py -q
+```
+
+Cobertura de estos tests:
+
+- contrato `nodes[]`, `edges[]`, `meta`
+- caso base con relaciones reales de fixture
+- caso sin datos (respuesta vacía consistente)
+- filtros (`ocid`) y reflejo en `meta.filters`
+- deduplicación de nodos/aristas
+- defaults robustos ante campos faltantes (`label/status`)
+
+Smoke tests browser/runtime para harness demo v2 (local):
+
+Prerequisitos mínimos:
+
+- Python 3.12+
+- `pip install -e ".[dev]"`
+- `pip install playwright`
+- `python -m playwright install chromium`
+
+Comando:
+
+```powershell
+pytest tests/test_v2_demo_smoke.py -q
+```
+
+Cobertura actual de smoke (sin depender del backend real):
+
+- `/app-v2/?demo=complete`
+- `/app-v2/?demo=empty`
+- `/app-v2/?demo=error`
+- `/app-v2/?demo=no-documents#/tender/demo-tender-001`
+- `/app-v2/?demo=no-evidence#/tender/demo-tender-001`
+- `/product-v2/?demo=complete`
+- `/product-v2/?demo=incomplete`
+- `/product-v2/?demo=partial-extraction#/tender/demo-product-001`
+- `/product-v2/?demo=no-evidence#/tender/demo-product-001`
+- `/product-v2/?demo=error`
+
+Limitación cloud: en entornos sin `playwright`/browser o sin runtime Python 3.12 compatible, estos smoke tests quedan en `skip`; en local sí son reproducibles.
+
 ## Surface de producto
 
 La surface de `/product/` sigue separada de `/app/` y consume solo contratos de producto.
+
+Version paralela para experimentacion UX/UI sin tocar originales:
+
+- `/app-v2/` (copia paralela del dashboard operativo)
+- `/product-v2/` (copia paralela de la surface de producto)
+- ambas mantienen cableado real a endpoints y dejan `ENABLE_DEMO_DATA = false` por defecto
+
+Validacion recomendada de shells v2:
+
+```powershell
+pytest tests/test_v2_shell_static_contracts.py -q
+pytest tests/test_web_ui.py tests/test_product_web_ui.py -q
+```
+
+Activar demo data manualmente (solo v2, opcional):
+
+1. Abrir `apps/web_v2/index.html` o `apps/product_web_v2/index.html`
+2. Cambiar `const ENABLE_DEMO_DATA = false;` a `true`
+3. Completar `DEMO_API_RESPONSES` con payloads de prueba
+4. Volver a `false` para regresar al fetch real contra endpoints productivos/locales
+
+Notas de UX/UI v2 (iteración paralela):
+
+- Capa de adapters/view-models v2 (reduce acoplamiento a payload crudo):
+  - `apps/web_v2/adapters.js` (`window.WebV2Adapters`)
+  - `apps/product_web_v2/adapters.js` (`window.ProductV2Adapters`)
+  - normaliza tender list item, tender detail, documentos, evidencia, summary/answer y filtros antes de renderizar
+  - misma capa se usa para datos live y para escenarios demo/harness
+  - fallbacks consistentes para null/empty/missing fields y flags derivados para estados de UI
+
+- `apps/web_v2/index.html`: priorización visual en inbox con badges de decisión (`Seguir`, `Revisar`, `Descartar`) y resumen ejecutivo más visible en detalle.
+- `apps/web_v2/index.html`: persistencia de contexto por hash en inbox (`search`, `order`, `selected`) para volver al listado sin perder foco.
+- `apps/web_v2/index.html`: estados UX explícitos (`loading`, `empty`, `error`, `no-documents`, `no-evidence`, `partial-extraction`) en el flujo de inbox/detalle.
+- `apps/product_web_v2/index.html`: layout más sobrio/premium, mejor jerarquía visual y métricas ejecutivas en explorer y detalle.
+- `apps/product_web_v2/index.html`: mejoras funcionales reales en v2:
+  - sorting client-side (`score_bucket` default, `published_desc`, `deadline_asc`)
+  - resaltado del tender seleccionado
+  - persistencia de filtros/contexto en hash (`#/tenders?...`)
+  - estados UX explícitos (`loading`, `error`, `no-documents`, `no-evidence`, `partial-extraction`)
+  - evidence panel agrupado por tipo de evidencia y quick-jumps a secciones clave (`evidence`, `documents`, `items`)
+- estas mejoras viven solo en v2; `/app/` y `/product/` permanecen intactos.
+
+Harness demo/QA reproducible (opt-in, solo v2):
+
+- default sin `demo`: fetch real activo (camino normal)
+- escenarios disponibles por URL/hash:
+  - `http://localhost:8000/app-v2/?demo=complete`
+  - `http://localhost:8000/app-v2/?demo=incomplete`
+  - `http://localhost:8000/app-v2/?demo=partial-extraction`
+  - `http://localhost:8000/app-v2/?demo=no-documents`
+  - `http://localhost:8000/app-v2/?demo=no-evidence`
+  - `http://localhost:8000/app-v2/?demo=empty`
+  - `http://localhost:8000/app-v2/?demo=error`
+  - `http://localhost:8000/product-v2/?demo=complete`
+  - `http://localhost:8000/product-v2/?demo=incomplete`
+  - `http://localhost:8000/product-v2/?demo=partial-extraction`
+  - `http://localhost:8000/product-v2/?demo=no-documents`
+  - `http://localhost:8000/product-v2/?demo=no-evidence`
+  - `http://localhost:8000/product-v2/?demo=empty`
+  - `http://localhost:8000/product-v2/?demo=error`
+
+Para volver al camino real, quitar `demo` del URL/hash.
 
 Flujos hoy visibles:
 
@@ -969,3 +1091,71 @@ Validacion manual real cerrada el 2026-04-08 sobre Docker local:
 - `GET /api/v1/alerts` respondiendo `200`
 - `GET /api/v1/tasks` respondiendo `200`
 - `/app/#/inbox` cargando en navegador headless con API conectada y tenders visibles
+
+
+## UX/UI v2 visual upgrade + Graph v1
+
+En esta iteracion se reforzo la calidad visual de las superficies paralelas `\/app-v2\/` y `\/product-v2\/` con enfoque B2B premium dark (mejor jerarquia visual, tarjetas con mayor contraste, pills/badges mas escaneables y topbars mas pulidas), sin alterar las superficies originales `\/app\/` y `\/product\/`.
+
+Tambien se agrega una vista separada `\/graph-v1\/` para exploracion visual de relaciones procurement estilo graph view:
+
+- libreria elegida: `vis-network` (liviana, sin build system adicional y con force-directed physics listas para uso)
+- contrato base endpoint-ready en capa adapter: `{ nodes: [], edges: [] }`
+  - node: `id`, `type`, `label`, `status`, `score`, `source_ref`, `meta`
+  - edge: `id`, `source`, `target`, `type`, `label`, `weight`
+- demo centralizado en `apps/graph_web_v1/demo_data.js` para escenario procurement (Org, Tender, Document, Rule, Supplier, Award, Item, Evidence y relaciones `PUBLISHED`, `HAS_DOCUMENT`, `YIELDS_RULE`, `HAS_ITEM`, `BID_BY`, `AWARDED_TO`, `EVIDENCE_FROM`, `SIMILAR_TO`)
+
+Comportamiento del grafo v1:
+
+- physics activas y drag de nodos
+- zoom/pan interactivo
+- highlight de vecinos al seleccionar nodo
+- de-emphasis del resto
+- panel lateral de detalle de nodo
+
+Evolucion a live endpoints:
+
+- default actual: `fetch(buildApiUrl("/api/v1/graph/procurement"))`
+- demo es opt-in (boton/query), manteniendo camino real por defecto
+- para enchufar backend real, devolver payload compatible `nodes/edges` o extender `GraphV1Adapters.adaptGraphPayload`.
+
+Live actual implementado:
+
+- `GET /api/v1/graph/procurement` (read-only mínimo, fuente `postgres`)
+- filtros opcionales: `ocid`, `tender_id`, `supplier_rut`, `org_id`, `limit`, `depth`
+- contrato estable: `nodes[]`, `edges[]`, `meta { generated_at, source, filters }`
+
+
+Graph v1 navegación y foco por query params:
+
+- filtros soportados en URL: `ocid`, `tender_id`, `supplier_rut`, `org_id` (además de `limit` y `depth`)
+- ejemplos:
+  - `http://localhost:8000/graph-v1/?tender_id=<uuid>`
+  - `http://localhost:8000/graph-v1/?supplier_rut=216684990015`
+  - `http://localhost:8000/graph-v1/?ocid=ocds-uy-graph-1`
+- controles UX del grafo:
+  - búsqueda por `id/label`
+  - `Fit graph`, reset de selección y toggle de physics
+  - contador de nodos/aristas
+  - filtros visuales por tipo de nodo/arista
+- deep-linking desde v2:
+  - `/app-v2/` agrega acceso contextual "Ver en grafo"/"Explorar relaciones"
+  - `/product-v2/` agrega "Ver en grafo" y subgrafo por proveedor
+
+Limitaciones actuales:
+
+- el foco depende de los identificadores disponibles en cada surface (en algunos casos solo `tender_id`)
+- la apertura de detalle desde nodo usa rutas v2 cuando existe un identificador util
+
+Demo local del grafo:
+
+```powershell
+# Levantar stack
+docker compose up --build
+
+# Abrir grafo v1
+http://localhost:8000/graph-v1/
+
+# Forzar modo demo visual
+http://localhost:8000/graph-v1/?demo=procurement
+```
