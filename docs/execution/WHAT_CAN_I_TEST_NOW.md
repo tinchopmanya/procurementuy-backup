@@ -7,6 +7,7 @@ Estado de validacion tecnica:
 - validacion mas reciente post P-ALERT: `96 passed`
 - validacion mas reciente post P-DOCQA-LITE: `99 passed`
 - validacion mas reciente post P-DOCQA-RICH: `101 passed`
+- validacion mas reciente post P-DOCQA-STRUCTURED: `104 passed`
 
 ## Antes De Empezar
 
@@ -373,6 +374,7 @@ Que ves:
 - textarea para pregunta puntual
 - respuesta con snippets y paginas
 - rank, tipo de evidencia y seccion cuando el ranking puede explicarlo
+- `segment_id` y rango de pagina cuando la evidencia viene de la capa persistida
 - estado de evidencia insuficiente cuando no alcanza el soporte
 
 Que datos alimentan esta pantalla:
@@ -389,6 +391,20 @@ Limitaciones actuales:
 - no hay OCR nuevo
 - no hay dependencia obligatoria de proveedor LLM pago
 - la deteccion de seccion sigue siendo heuristica
+
+### 10. Reproceso de segmentos documentales
+
+Comando:
+
+```powershell
+docker compose exec -T api python -m worker.jobs.extract_document_segments --limit 20
+```
+
+Que hace:
+- toma `document_page_text`
+- detecta headings/secciones heuristicas
+- persiste `document_segments`
+- deja base reusable para `summary` y `ask`
 
 Prueba manual:
 1. abrir un tender con documentos parseados

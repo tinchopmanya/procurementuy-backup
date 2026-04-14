@@ -34,7 +34,7 @@ from app.schemas.product import (
 )
 from app.services.supplier import SupplierQueryService, collect_tender_enrichment_map
 from app.services.workspace import WorkspaceContext
-from procurement_db.models import Document, DocumentPageText, ExtractedFact, Tender, TenderScore
+from procurement_db.models import Document, DocumentPageText, DocumentSegment, ExtractedFact, Tender, TenderScore
 
 
 SUMMARY_FACT_LABELS = {
@@ -125,12 +125,15 @@ class _DocumentEvidenceCandidate:
     confidence: float
     search_text: str
     source_kind: str
+    segment_id: str | None = None
+    page_to: int | None = None
     fact_name: str | None = None
     fact_value: str | None = None
     lexical_score: float = 0.0
     section_label: str | None = None
     heading_hint: str | None = None
     evidence_type: str | None = None
+    segment_type: str | None = None
     generic_penalty: float = 0.0
     structural_score: float = 0.0
 
@@ -277,6 +280,10 @@ class ProductTenderQueryService:
                 evidence_rank=index + 1,
                 section_label=candidate.section_label,
                 evidence_type=candidate.evidence_type,
+                segment_id=candidate.segment_id,
+                segment_type=candidate.segment_type,
+                page_from=candidate.page,
+                page_to=candidate.page_to or candidate.page,
             )
             for index, candidate in enumerate(ranked[:4])
         ]
@@ -322,6 +329,10 @@ class ProductTenderQueryService:
                     evidence_rank=index + 1,
                     section_label=item.section_label,
                     evidence_type=item.evidence_type,
+                    segment_id=item.segment_id,
+                    segment_type=item.segment_type,
+                    page_from=item.page,
+                    page_to=item.page_to or item.page,
                 )
                 for index, item in enumerate(evidence[:3])
             ],
@@ -458,6 +469,11 @@ class ProductTenderQueryService:
             .where(ExtractedFact.document_id == document_id)
             .order_by(ExtractedFact.confidence.desc(), ExtractedFact.created_at.asc())
         ).all()
+        segment_rows = session.scalars(
+            select(DocumentSegment)
+            .where(DocumentSegment.document_id == document_id)
+            .order_by(DocumentSegment.page_from.asc(), DocumentSegment.segment_order.asc())
+        ).all()
         page_rows = session.scalars(
             select(DocumentPageText)
             .where(DocumentPageText.document_id == document_id)
@@ -486,8 +502,10 @@ class ProductTenderQueryService:
             )
             candidates.append(
                 _DocumentEvidenceCandidate(
+                    segment_id=None,
                     snippet=snippet,
                     page=fact.page_from,
+                    page_to=fact.page_to,
                     confidence=max(0.2, min(float(fact.confidence or 0), 1.0)),
                     search_text=search_text,
                     source_kind="fact",
@@ -495,19 +513,29 @@ class ProductTenderQueryService:
                     fact_value=fact.fact_value_text or fact.fact_value,
                     section_label=self._guess_fact_section_label(fact.fact_name, snippet),
                     evidence_type="fact",
+                    segment_type="fact",
                     generic_penalty=self._generic_penalty(snippet),
                     structural_score=0.55 if fact.fact_name in SUMMARY_FACT_LABELS else 0.3,
                 )
             )
 
-        for page in page_rows:
-            page_candidates = self._build_page_candidates(page, document_metadata)
-            for candidate in page_candidates:
+        if segment_rows:
+            for segment in segment_rows:
+                candidate = self._candidate_from_segment(segment)
                 key = (candidate.snippet, candidate.page, candidate.source_kind)
                 if key in seen:
                     continue
                 seen.add(key)
                 candidates.append(candidate)
+        else:
+            for page in page_rows:
+                page_candidates = self._build_page_candidates(page, document_metadata)
+                for candidate in page_candidates:
+                    key = (candidate.snippet, candidate.page, candidate.source_kind)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    candidates.append(candidate)
         return candidates
 
     def _rank_summary_candidates(
@@ -646,14 +674,17 @@ class ProductTenderQueryService:
         if section_label:
             candidates.append(
                 _DocumentEvidenceCandidate(
+                    segment_id=None,
                     snippet=section_label,
                     page=page_number,
+                    page_to=page_number,
                     confidence=0.66,
                     search_text=f"{section_label} {page_text}",
                     source_kind="section",
                     section_label=section_label,
                     heading_hint=section_label,
                     evidence_type="section_heading",
+                    segment_type="section_heading",
                     generic_penalty=self._generic_penalty(section_label),
                     structural_score=0.72,
                 )
@@ -662,13 +693,16 @@ class ProductTenderQueryService:
         for index, segment in enumerate(segments[:6]):
             candidates.append(
                 _DocumentEvidenceCandidate(
+                    segment_id=None,
                     snippet=segment,
                     page=page_number,
+                    page_to=page_number,
                     confidence=0.6 if index == 0 else 0.56,
                     search_text=f"{section_label or ''} {segment}",
                     source_kind="segment",
                     section_label=section_label,
                     evidence_type="page_segment",
+                    segment_type="page_segment",
                     generic_penalty=self._generic_penalty(segment),
                     structural_score=0.38 if section_label else 0.24,
                 )
@@ -678,18 +712,39 @@ class ProductTenderQueryService:
         if page_snippet:
             candidates.append(
                 _DocumentEvidenceCandidate(
+                    segment_id=None,
                     snippet=page_snippet,
                     page=page_number,
+                    page_to=page_number,
                     confidence=0.52,
                     search_text=f"{section_label or ''} {page_snippet}",
                     source_kind="page",
                     section_label=section_label,
                     evidence_type="page_excerpt",
+                    segment_type="page_excerpt",
                     generic_penalty=self._generic_penalty(page_snippet),
                     structural_score=0.14,
                 )
             )
         return candidates
+
+    def _candidate_from_segment(self, segment: DocumentSegment) -> _DocumentEvidenceCandidate:
+        source_kind = "section" if segment.segment_type == "section_heading" else "segment" if segment.segment_type == "page_segment" else "page"
+        structural_score = 0.72 if segment.segment_type == "section_heading" else 0.38 if segment.segment_type == "page_segment" else 0.14
+        return _DocumentEvidenceCandidate(
+            segment_id=str(segment.id),
+            snippet=self._normalize_snippet(segment.text_content),
+            page=segment.page_from,
+            page_to=segment.page_to,
+            confidence=float((segment.metadata_json or {}).get("confidence_hint", 0.66 if segment.segment_type == "section_heading" else 0.58)),
+            search_text=" ".join(part for part in [segment.section_label, segment.text_content] if part),
+            source_kind=source_kind,
+            section_label=segment.section_label,
+            evidence_type=segment.segment_type,
+            segment_type=segment.segment_type,
+            generic_penalty=self._generic_penalty(segment.text_content),
+            structural_score=structural_score,
+        )
 
     def _extract_section_label(self, page_text: str, page_metadata: dict, document_metadata: dict) -> str | None:
         for source in (page_metadata or {}, document_metadata or {}):

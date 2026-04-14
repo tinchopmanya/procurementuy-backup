@@ -43,16 +43,70 @@ P-TAX: completado - taxonomias y faceting inicial en `/product/`, consumiendo so
 P-ALERT: completado - saved searches, watches y alert profiles iniciales en `/product/`, usando foundation de workspace
 P-DOCQA-LITE: completado - summary y Q&A documental evidence-first en `/product/`, sin dependencia obligatoria de APIs pagas ni endpoints legacy
 P-DOCQA-RICH: completado - retrieval/ranking documental mejorado en `/product/`, manteniendo evidencia-first y compatibilidad de contrato
+P-DOCQA-STRUCTURED: completado - segmentos y secciones documentales persistidos y reutilizados por producto
 
 ## Siguiente foco vigente
 
 El foco siguiente ya no es `M7.x`.
 
-El foco vigente despues de P-DOCQA-RICH pasa a ser:
+El foco vigente despues de P-DOCQA-STRUCTURED pasa a ser:
 - rollout incremental de tenancy/workspace sobre features user-facing nuevas
 - o un slice posterior de `P-DOCQA` solo si sigue conservador y no obliga costo externo
 
 No conviene volver a rehacer arquitectura base ya cerrada en M8.
+
+## P-DOCQA-STRUCTURED
+
+Objetivo: materializar una capa reusable de segmentos/secciones documentales persistidos, para que `summary` y `ask` no dependan solo de heuristicas runtime.
+
+Implementado en P-DOCQA-STRUCTURED:
+
+- persistencia nueva:
+  - tabla `document_segments`
+  - asociada a `document_id`
+  - `page_from` / `page_to`
+  - `segment_order`
+  - `segment_type`
+  - `section_label`
+  - `text_content`
+  - `metadata_json`
+- reproceso/job nuevo:
+  - `extract_document_segments`
+  - consume `document_page_text`
+  - detecta headings/secciones heuristicas
+  - materializa segmentos `section_heading`, `page_segment` y `page_excerpt`
+  - es reproducible e idempotente
+- integracion con producto:
+  - `GET /api/v1/product/documents/{id}/summary`
+  - `POST /api/v1/product/documents/{id}/ask`
+  - usan primero segmentos persistidos cuando existen
+  - conservan fallback honesto
+- payload enriquecido sin romper compatibilidad:
+  - `segment_id`
+  - `segment_type`
+  - `page_from`
+  - `page_to`
+
+Validacion de P-DOCQA-STRUCTURED:
+
+- `pytest tests/test_document_text.py tests/test_product_api.py tests/test_product_web_ui.py tests/test_migrations.py -q`
+- resultado: `31 passed`
+- `pytest -q`
+- resultado: `104 passed`
+- validacion minima en Docker:
+  - `docker compose up -d --build api`
+  - `docker compose exec -T api alembic upgrade head`
+  - `docker compose exec -T api python -m worker.jobs.extract_document_segments --limit 20`
+  - `GET /product/` -> `200`
+  - `GET /api/v1/product/tenders?per_page=1` -> `200`
+  - `GET /api/v1/product/documents/{id}/summary` -> `200`
+  - `POST /api/v1/product/documents/{id}/ask` -> `200`
+
+Limites abiertos despues de P-DOCQA-STRUCTURED:
+
+- la seccion detectada sigue siendo heuristica
+- la tabla persistida no reemplaza todavia un parser documental semanticamente rico
+- sigue sin embeddings ni vector DB
 
 ## P-DOCQA-RICH
 

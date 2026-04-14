@@ -24,6 +24,7 @@ dependencies = [
 ingest_arce_current_calls = "worker.jobs.ingest_arce_current_calls:main"
 fetch_tender_documents = "worker.jobs.fetch_tender_documents:main"
 extract_document_text = "worker.jobs.extract_document_text:main"
+extract_document_segments = "worker.jobs.extract_document_segments:main"
 extract_structured_facts = "worker.jobs.extract_structured_facts:main"
 score_tenders = "worker.jobs.score_tenders:main"
 refresh_alerts = "worker.jobs.refresh_alerts:main"

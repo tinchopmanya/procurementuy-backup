@@ -1046,11 +1046,13 @@
               <div class="evidence-item">
                 <div class="meta">
                   ${item.evidence_rank ? `<span class="chip brand">Rank ${escapeHtml(item.evidence_rank)}</span>` : ""}
-                  <span class="chip">Pagina ${escapeHtml(item.page)}</span>
+                  <span class="chip">Pagina ${escapeHtml(item.page_from || item.page)}${(item.page_to || item.page) > (item.page_from || item.page) ? `-${escapeHtml(item.page_to)}` : ""}</span>
                   ${item.section_label ? `<span class="chip">${escapeHtml(item.section_label)}</span>` : ""}
                   ${item.evidence_type ? `<span class="chip">${escapeHtml(item.evidence_type)}</span>` : ""}
+                  ${item.segment_type ? `<span class="chip">${escapeHtml(item.segment_type)}</span>` : ""}
                   <span class="chip ${item.confidence >= 0.85 ? "success" : ""}">Confianza ${escapeHtml(item.confidence)}</span>
                 </div>
+                ${item.segment_id ? `<div class="muted" style="margin-top: 8px;">segment_id: ${escapeHtml(item.segment_id)}</div>` : ""}
                 <p class="helper" style="margin-top: 10px;">${escapeHtml(item.snippet)}</p>
               </div>
             `).join("")}
@@ -1120,8 +1122,11 @@
                               ${fact.evidence_rank ? `<span class="chip brand">Rank ${escapeHtml(fact.evidence_rank)}</span>` : ""}
                               ${fact.section_label ? `<span class="chip">${escapeHtml(fact.section_label)}</span>` : ""}
                               ${fact.evidence_type ? `<span class="chip">${escapeHtml(fact.evidence_type)}</span>` : ""}
+                              ${fact.segment_type ? `<span class="chip">${escapeHtml(fact.segment_type)}</span>` : ""}
+                              ${fact.page_from ? `<span class="chip">Pagina ${escapeHtml(fact.page_from)}${fact.page_to > fact.page_from ? `-${escapeHtml(fact.page_to)}` : ""}</span>` : ""}
                               <span class="chip">Confianza ${escapeHtml(fact.confidence)}</span>
                             </div>
+                            ${fact.segment_id ? `<div class="muted" style="margin-top: 8px;">segment_id: ${escapeHtml(fact.segment_id)}</div>` : ""}
                           </div>
                         `).join("")}
                       </div>

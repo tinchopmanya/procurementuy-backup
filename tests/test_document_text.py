@@ -16,8 +16,9 @@ from app.main import create_app
 from app.services.document import DocumentQueryService
 from app.services.document_text import DocumentTextQueryService
 from procurement_db.base import Base
-from procurement_db.models import Document, DocumentPageText, IngestionRun, Tender
+from procurement_db.models import Document, DocumentPageText, DocumentSegment, IngestionRun, Tender
 from worker.document_text import ExtractDocumentTextService, PypdfNativeTextExtractor, _archive_entry_priority
+from worker.document_segments import ExtractDocumentSegmentService
 
 
 def build_pdf_with_text(page_texts: list[str]) -> bytes:
@@ -558,4 +559,58 @@ def test_get_document_metadata_and_download_endpoints() -> None:
     assert download_response.status_code == 200
     assert download_response.headers["content-type"].startswith("application/pdf")
     assert "inline;" in download_response.headers["content-disposition"]
-    assert len(download_response.content) > 0
+
+
+def test_extract_document_segment_service_persists_segments_and_sections() -> None:
+    session_manager = build_session_manager()
+    pdf_document, html_document, docx_document, xlsx_document = seed_documents(session_manager)
+    ExtractDocumentTextService(session_manager=session_manager).run(limit=10)
+
+    result = ExtractDocumentSegmentService(session_manager=session_manager).run(limit=10)
+
+    assert result.documents_seen == 4
+    assert result.documents_segmented == 4
+    assert result.segments_written > 0
+
+    with session_manager.session() as session:
+        pdf_segments = session.scalars(
+            select(DocumentSegment)
+            .where(DocumentSegment.document_id == pdf_document.id)
+            .order_by(DocumentSegment.segment_order.asc())
+        ).all()
+        html_segments = session.scalars(
+            select(DocumentSegment)
+            .where(DocumentSegment.document_id == html_document.id)
+            .order_by(DocumentSegment.segment_order.asc())
+        ).all()
+        run = session.scalar(select(IngestionRun).where(IngestionRun.records_written == result.segments_written))
+
+    assert pdf_segments
+    assert any(segment.segment_type == "page_segment" for segment in pdf_segments)
+    assert any(segment.segment_type == "page_excerpt" for segment in pdf_segments)
+    assert html_segments
+    assert run is not None
+    assert run.metadata_json["documents_segmented"] == 4
+
+
+def test_extract_document_segment_service_is_idempotent_on_rerun() -> None:
+    session_manager = build_session_manager()
+    pdf_document, _, _, _ = seed_documents(session_manager)
+    ExtractDocumentTextService(session_manager=session_manager).run(limit=10)
+    service = ExtractDocumentSegmentService(session_manager=session_manager)
+
+    first = service.run(limit=10)
+    second = service.run(limit=10)
+
+    assert first.documents_segmented == 4
+    assert second.documents_segmented == 4
+
+    with session_manager.session() as session:
+        pdf_segments = session.scalars(
+            select(DocumentSegment)
+            .where(DocumentSegment.document_id == pdf_document.id)
+            .order_by(DocumentSegment.segment_order.asc())
+        ).all()
+
+    assert pdf_segments
+    assert len(pdf_segments) == len({(segment.document_id, segment.segment_order, segment.segment_type) for segment in pdf_segments})

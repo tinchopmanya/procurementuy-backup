@@ -57,6 +57,10 @@ La base actual ya cubre un flujo operativo minimo:
 - P-DOCQA-RICH con retrieval y ranking documental mejorados en `/product/`, manteniendo el mismo boundary:
   - `GET /api/v1/product/documents/{id}/summary`
   - `POST /api/v1/product/documents/{id}/ask`
+- P-DOCQA-STRUCTURED con segmentos y secciones documentales persistidas como base reusable:
+  - `extract_document_segments`
+  - `GET /api/v1/product/documents/{id}/summary`
+  - `POST /api/v1/product/documents/{id}/ask`
 
 Fuera de alcance por ahora:
 
@@ -232,6 +236,7 @@ Q&A documental disponible:
 - hacer una pregunta simple por documento
 - ver respuesta con snippets y paginas trazables
 - ver ranking, tipo de evidencia y seccion cuando el backend lo puede detectar
+- reutilizar segmentos/secciones persistidos cuando el reproceso documental ya corrio
 - degradacion honesta cuando no hay evidencia suficiente
 
 Regla de boundary:

@@ -1,6 +1,7 @@
 from procurement_db.models.alert import Alert
 from procurement_db.models.discovery import DatasetCatalog, DatasetResource, DownloadDecision, DownloadRun, ResourcePriorityScore
 from procurement_db.models.document import Document
+from procurement_db.models.document_segment import DocumentSegment
 from procurement_db.models.document_page_text import DocumentPageText
 from procurement_db.models.enrichment import DgiCertificateCheck, FxRate, Supplier, SupplierAwardHistory, TcrResolution
 from procurement_db.models.extraction import ExtractedFact, ExtractionRun
@@ -22,6 +23,7 @@ registry = [
     Tender,
     Alert,
     Document,
+    DocumentSegment,
     DatasetCatalog,
     DatasetResource,
     DocumentPageText,

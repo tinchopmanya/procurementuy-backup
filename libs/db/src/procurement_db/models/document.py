@@ -35,4 +35,5 @@ class Document(Base):
 
     tender: Mapped["Tender"] = relationship(back_populates="documents")
     page_texts: Mapped[list["DocumentPageText"]] = relationship(back_populates="document", cascade="all, delete-orphan")
+    segments: Mapped[list["DocumentSegment"]] = relationship(back_populates="document", cascade="all, delete-orphan")
     facts: Mapped[list["ExtractedFact"]] = relationship(back_populates="document", cascade="all, delete-orphan")

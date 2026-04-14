@@ -36,6 +36,8 @@ def test_product_ui_is_served_from_api_separately_from_operational_shell() -> No
     assert "section_label" in response.text
     assert "evidence_type" in response.text
     assert "insufficient_evidence_reason" in response.text
+    assert "segment_id" in response.text
+    assert "segment_type" in response.text
     assert response.headers["cache-control"] == "no-store, no-cache, must-revalidate"
     assert response.headers["pragma"] == "no-cache"
     assert response.headers["expires"] == "0"

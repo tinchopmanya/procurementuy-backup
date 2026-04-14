@@ -173,6 +173,10 @@ class ProductDocumentEvidenceItem(BaseModel):
     evidence_rank: int | None = None
     section_label: str | None = None
     evidence_type: str | None = None
+    segment_id: str | None = None
+    segment_type: str | None = None
+    page_from: int | None = None
+    page_to: int | None = None
 
 
 class ProductDocumentAskResponse(BaseModel):
@@ -188,6 +192,10 @@ class ProductDocumentKeyFactItem(BaseModel):
     evidence_rank: int | None = None
     section_label: str | None = None
     evidence_type: str | None = None
+    segment_id: str | None = None
+    segment_type: str | None = None
+    page_from: int | None = None
+    page_to: int | None = None
 
 
 class ProductDocumentSummaryResponse(BaseModel):

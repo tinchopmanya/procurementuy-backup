@@ -18,6 +18,7 @@ from procurement_db.base import Base
 from procurement_db.models import (
     DgiCertificateCheck,
     Document,
+    DocumentSegment,
     DocumentPageText,
     ExtractedFact,
     ExtractionRun,
@@ -335,6 +336,9 @@ def test_product_document_summary_is_evidence_first_and_traceable() -> None:
     assert payload["insufficient_evidence_reason"] is None
     assert payload["key_facts"][0]["evidence_rank"] == 1
     assert payload["key_facts"][0]["evidence_type"] in {"fact", "section_heading", "page_segment", "page_excerpt"}
+    assert "segment_id" in payload["key_facts"][0]
+    assert "page_from" in payload["key_facts"][0]
+    assert "page_to" in payload["key_facts"][0]
 
 
 def test_product_document_ask_returns_answer_and_evidence_for_supported_question() -> None:
@@ -361,6 +365,49 @@ def test_product_document_ask_returns_answer_and_evidence_for_supported_question
     assert payload["evidence"][0]["evidence_rank"] == 1
     assert payload["evidence"][0]["section_label"] in {"Proveedor adjudicatario", "Proveedor detectado"}
     assert payload["evidence"][0]["evidence_type"] in {"fact", "section_heading", "page_segment", "page_excerpt"}
+    assert "segment_id" in payload["evidence"][0]
+    assert "segment_type" in payload["evidence"][0]
+
+
+def test_product_document_summary_uses_persisted_segments_when_available() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    with session_manager.session() as session:
+        document = session.scalar(select(Document).where(Document.file_name == "pliego_1.pdf"))
+        assert document is not None
+        session.add_all(
+            [
+                DocumentSegment(
+                    document_id=document.id,
+                    page_from=2,
+                    page_to=2,
+                    segment_order=0,
+                    segment_type="section_heading",
+                    section_label="Proveedor adjudicatario",
+                    text_content="Proveedor adjudicatario",
+                    metadata_json={"confidence_hint": 0.88},
+                ),
+                DocumentSegment(
+                    document_id=document.id,
+                    page_from=2,
+                    page_to=2,
+                    segment_order=1,
+                    segment_type="page_segment",
+                    section_label="Proveedor adjudicatario",
+                    text_content="Proveedor adjudicatario: ACME Salud SA RUT 216684990015.",
+                    metadata_json={"confidence_hint": 0.9},
+                ),
+            ]
+        )
+        session.commit()
+
+    response = client.get(f"/api/v1/product/documents/{document.id}/summary")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert any(item["segment_id"] for item in payload["key_facts"] if item["evidence_type"] != "fact")
 
 
 def test_product_document_ask_is_honest_when_there_is_not_enough_support() -> None:
