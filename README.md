@@ -129,7 +129,9 @@ Servicios principales:
 
 - API: `http://localhost:8000`
 - Web operativa: `http://localhost:8000/app/`
+- Web operativa paralela UX/UI v2: `http://localhost:8000/app-v2/`
 - Web de producto: `http://localhost:8000/product/`
+- Web de producto paralela UX/UI v2: `http://localhost:8000/product-v2/`
 - Swagger: `http://localhost:8000/docs`
 - PostgreSQL: `localhost:5432`
 - Neo4j Browser: `http://localhost:7474`
@@ -153,6 +155,8 @@ Servicios principales:
 - `GET /api/v1/tasks`
 - `GET /api/v1/tenders/{id}/score`
 - `GET /app/`
+- `GET /app-v2/`
+- `GET /product-v2/`
 
 Ejemplos:
 
@@ -202,6 +206,14 @@ Local:
 pytest
 ```
 
+Si ejecutas pruebas de UI que usan `fastapi.testclient` (por ejemplo `tests/test_web_ui.py` y `tests/test_product_web_ui.py`), instala extras de desarrollo:
+
+```powershell
+pip install -e ".[dev]"
+```
+
+Nota: el proyecto requiere Python 3.12+; en entornos cloud con Python menor o sin salida a internet, esas pruebas pueden quedar en `skip` o no instalar dependencias de dev.
+
 Con Docker:
 
 ```powershell
@@ -211,6 +223,32 @@ docker compose run --rm api pytest
 ## Surface de producto
 
 La surface de `/product/` sigue separada de `/app/` y consume solo contratos de producto.
+
+Version paralela para experimentacion UX/UI sin tocar originales:
+
+- `/app-v2/` (copia paralela del dashboard operativo)
+- `/product-v2/` (copia paralela de la surface de producto)
+- ambas mantienen cableado real a endpoints y dejan `ENABLE_DEMO_DATA = false` por defecto
+
+Validacion recomendada de shells v2:
+
+```powershell
+pytest tests/test_v2_shell_static_contracts.py -q
+pytest tests/test_web_ui.py tests/test_product_web_ui.py -q
+```
+
+Activar demo data manualmente (solo v2, opcional):
+
+1. Abrir `apps/web_v2/index.html` o `apps/product_web_v2/index.html`
+2. Cambiar `const ENABLE_DEMO_DATA = false;` a `true`
+3. Completar `DEMO_API_RESPONSES` con payloads de prueba
+4. Volver a `false` para regresar al fetch real contra endpoints productivos/locales
+
+Notas de UX/UI v2 (iteración paralela):
+
+- `apps/web_v2/index.html`: priorización visual en inbox con badges de decisión (`Seguir`, `Revisar`, `Descartar`) y resumen ejecutivo más visible en detalle.
+- `apps/product_web_v2/index.html`: layout más sobrio/premium, mejor jerarquía visual y métricas ejecutivas en explorer y detalle.
+- estas mejoras viven solo en v2; `/app/` y `/product/` permanecen intactos.
 
 Flujos hoy visibles:
 

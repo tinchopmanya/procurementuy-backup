@@ -12,6 +12,8 @@ from procurement_utils.settings import get_settings
 
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 PRODUCT_WEB_DIR = Path(__file__).resolve().parents[2] / "product_web"
+WEB_V2_DIR = Path(__file__).resolve().parents[2] / "web_v2"
+PRODUCT_WEB_V2_DIR = Path(__file__).resolve().parents[2] / "product_web_v2"
 
 
 def _render_shell(index_path: Path) -> HTMLResponse:
@@ -40,6 +42,14 @@ def create_app() -> FastAPI:
             return _render_shell(WEB_DIR / "index.html")
 
         application.mount("/app", StaticFiles(directory=WEB_DIR, html=True), name="web")
+    if WEB_V2_DIR.exists():
+        @application.get("/app-v2", include_in_schema=False)
+        @application.get("/app-v2/", include_in_schema=False)
+        @application.get("/app-v2/index.html", include_in_schema=False)
+        def app_shell_v2() -> HTMLResponse:
+            return _render_shell(WEB_V2_DIR / "index.html")
+
+        application.mount("/app-v2", StaticFiles(directory=WEB_V2_DIR, html=True), name="web-v2")
     if PRODUCT_WEB_DIR.exists():
         @application.get("/product", include_in_schema=False)
         @application.get("/product/", include_in_schema=False)
@@ -48,6 +58,14 @@ def create_app() -> FastAPI:
             return _render_shell(PRODUCT_WEB_DIR / "index.html")
 
         application.mount("/product", StaticFiles(directory=PRODUCT_WEB_DIR, html=True), name="product-web")
+    if PRODUCT_WEB_V2_DIR.exists():
+        @application.get("/product-v2", include_in_schema=False)
+        @application.get("/product-v2/", include_in_schema=False)
+        @application.get("/product-v2/index.html", include_in_schema=False)
+        def product_shell_v2() -> HTMLResponse:
+            return _render_shell(PRODUCT_WEB_V2_DIR / "index.html")
+
+        application.mount("/product-v2", StaticFiles(directory=PRODUCT_WEB_V2_DIR, html=True), name="product-web-v2")
     return application
 
 

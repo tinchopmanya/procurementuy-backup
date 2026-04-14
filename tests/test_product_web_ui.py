@@ -1,5 +1,9 @@
 import re
 
+import pytest
+
+pytest.importorskip("httpx")
+
 from fastapi.testclient import TestClient
 
 from app.main import create_app
@@ -41,6 +45,22 @@ def test_product_ui_is_served_from_api_separately_from_operational_shell() -> No
     assert "retrieval_score" in response.text
     assert "match_signals" in response.text
     assert "segment_source" in response.text
+    assert response.headers["cache-control"] == "no-store, no-cache, must-revalidate"
+    assert response.headers["pragma"] == "no-cache"
+    assert response.headers["expires"] == "0"
+
+
+def test_product_ui_v2_is_served_from_api_with_demo_toggle_off_by_default() -> None:
+    client = build_client()
+
+    response = client.get("/product-v2/")
+
+    assert response.status_code == 200
+    assert "Product v2" in response.text
+    assert "Product API v2: pendiente" in response.text
+    assert "ENABLE_DEMO_DATA = false" in response.text
+    assert "/api/v1/product/tenders" in response.text
+    assert "/api/v1/product/filters/options" in response.text
     assert response.headers["cache-control"] == "no-store, no-cache, must-revalidate"
     assert response.headers["pragma"] == "no-cache"
     assert response.headers["expires"] == "0"
