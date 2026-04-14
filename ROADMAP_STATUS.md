@@ -45,6 +45,9 @@ P-DOCQA-LITE: completado - summary y Q&A documental evidence-first en `/product/
 P-DOCQA-RICH: completado - retrieval/ranking documental mejorado en `/product/`, manteniendo evidencia-first y compatibilidad de contrato
 P-DOCQA-STRUCTURED: completado - segmentos y secciones documentales persistidos y reutilizados por producto
 P-DOCQA-HYBRID-LITE: completado - retrieval híbrido liviano sobre segmentos persistidos, facts y fallback por pagina
+Dashboard/Product v2 parallel surface: completado - copias paralelas en `/app-v2/` y `/product-v2/` para experimentar UX/UI sin tocar dashboards originales ni contratos reales
+Dashboard/Product v2 validation: parcial en cloud actual - checks estaticos y de rutas declaradas cerrados; validacion runtime con `fastapi.testclient` depende de entorno Python 3.12 + extras dev (`httpx`)
+Dashboard/Product v2 UX/UI: mejorado sobre superficies paralelas - lectura B2B premium, jerarquía de score/riesgo/evidencia reforzada y originales `/app/` + `/product/` intactos
 
 ## Siguiente foco vigente
 
@@ -55,6 +58,8 @@ El foco vigente despues de P-DOCQA-HYBRID-LITE pasa a ser:
 - o un slice posterior de `P-DOCQA` solo si sigue conservador y no obliga costo externo
 
 No conviene volver a rehacer arquitectura base ya cerrada en M8.
+
+Estado adicional vigente: existe una via paralela v2 para dashboard y product surface, pensada para iteracion UX/UI sin afectar `/app/` ni `/product/`.
 
 ## P-DOCQA-HYBRID-LITE
 
