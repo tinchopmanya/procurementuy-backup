@@ -32,6 +32,10 @@ def test_product_ui_is_served_from_api_separately_from_operational_shell() -> No
     assert "Faceta de contratacion" in response.text
     assert "Saved search y alert profile" in response.text
     assert "Document Q&A y summary" in response.text
+    assert "Rank" in response.text
+    assert "section_label" in response.text
+    assert "evidence_type" in response.text
+    assert "insufficient_evidence_reason" in response.text
     assert response.headers["cache-control"] == "no-store, no-cache, must-revalidate"
     assert response.headers["pragma"] == "no-cache"
     assert response.headers["expires"] == "0"
@@ -93,3 +97,4 @@ def test_product_ui_declares_loading_empty_and_error_states() -> None:
     assert "Cargando summary del documento..." in html
     assert "Buscando evidencia en el documento..." in html
     assert "No hay evidencia suficiente en este documento para responder esa pregunta." in html
+    assert "Motivo de evidencia insuficiente" in html

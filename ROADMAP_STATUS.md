@@ -42,16 +42,62 @@ P-SUP: completado - supplier profile usable en `/product/`, consumiendo solo con
 P-TAX: completado - taxonomias y faceting inicial en `/product/`, consumiendo solo contratos `api/v1/product/*`
 P-ALERT: completado - saved searches, watches y alert profiles iniciales en `/product/`, usando foundation de workspace
 P-DOCQA-LITE: completado - summary y Q&A documental evidence-first en `/product/`, sin dependencia obligatoria de APIs pagas ni endpoints legacy
+P-DOCQA-RICH: completado - retrieval/ranking documental mejorado en `/product/`, manteniendo evidencia-first y compatibilidad de contrato
 
 ## Siguiente foco vigente
 
 El foco siguiente ya no es `M7.x`.
 
-El foco vigente despues de P-DOCQA-LITE pasa a ser:
+El foco vigente despues de P-DOCQA-RICH pasa a ser:
 - rollout incremental de tenancy/workspace sobre features user-facing nuevas
-- o un siguiente slice como `P-DOCQA-RICH` solo si mantiene evidencia-first y costo opcional
+- o un slice posterior de `P-DOCQA` solo si sigue conservador y no obliga costo externo
 
 No conviene volver a rehacer arquitectura base ya cerrada en M8.
+
+## P-DOCQA-RICH
+
+Objetivo: mejorar retrieval y ranking documental dentro del mismo boundary de P-DOCQA-LITE, sin convertirlo en chat pesado ni depender obligatoriamente de APIs pagas.
+
+Implementado en P-DOCQA-RICH:
+
+- retrieval mejorado:
+  - segmentacion liviana por pagina
+  - heuristicas de seccion/heading
+  - mezcla ponderada de `extracted_fact`, seccion detectada, segmentos y excerpt de pagina
+  - penalizacion de snippets demasiado genericos
+- reranking deterministico:
+  - overlap lexical mas rico
+  - preferencia explicita por facts cuando la pregunta apunta a entidad concreta
+  - bonus por seccion relevante y evidencia estructural
+- payload enriquecido sin romper compatibilidad:
+  - `evidence_rank`
+  - `section_label`
+  - `evidence_type`
+  - `insufficient_evidence_reason`
+- mejora visible en `/product/`:
+  - summary mas ordenado
+  - evidencia con rank, seccion y tipo
+  - ask con mejor explicabilidad del ranking
+
+Validacion de P-DOCQA-RICH:
+
+- `pytest tests/test_product_api.py tests/test_product_web_ui.py -q`
+- resultado: `18 passed`
+- `pytest -q`
+- resultado: `101 passed`
+- validacion minima en Docker:
+  - `docker compose up -d --build api`
+  - `docker compose exec -T api alembic upgrade head`
+  - `GET /product/` -> `200`
+  - `GET /api/v1/product/tenders?per_page=1` -> `200`
+  - `GET /api/v1/product/documents/{id}/summary` -> `200`
+  - `POST /api/v1/product/documents/{id}/ask` -> `200`
+
+Limites abiertos despues de P-DOCQA-RICH:
+
+- sigue sin embeddings ni hybrid search
+- la deteccion de secciones es heuristica y no reemplaza una estructura documental formal
+- la respuesta sigue siendo single-turn y conservadora
 
 ## P-DOCQA-LITE
 

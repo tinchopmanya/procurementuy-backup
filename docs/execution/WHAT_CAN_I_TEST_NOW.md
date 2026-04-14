@@ -6,6 +6,7 @@ Estado de validacion tecnica:
 - validacion mas reciente post P-TAX: `94 passed`
 - validacion mas reciente post P-ALERT: `96 passed`
 - validacion mas reciente post P-DOCQA-LITE: `99 passed`
+- validacion mas reciente post P-DOCQA-RICH: `101 passed`
 
 ## Antes De Empezar
 
@@ -332,6 +333,7 @@ Que ves:
 - documentos asociados
 - bloque evidence-first
 - panel `Document Q&A y summary`
+- rank, seccion y tipo de evidencia cuando aplica
 - items si el contrato los expone
 - link a supplier profile cuando el contrato trae `supplier_summary`
 
@@ -370,6 +372,7 @@ Que ves:
 - boton `Abrir summary`
 - textarea para pregunta puntual
 - respuesta con snippets y paginas
+- rank, tipo de evidencia y seccion cuando el ranking puede explicarlo
 - estado de evidencia insuficiente cuando no alcanza el soporte
 
 Que datos alimentan esta pantalla:
@@ -385,6 +388,7 @@ Limitaciones actuales:
 - no hay chat multi-turn
 - no hay OCR nuevo
 - no hay dependencia obligatoria de proveedor LLM pago
+- la deteccion de seccion sigue siendo heuristica
 
 Prueba manual:
 1. abrir un tender con documentos parseados

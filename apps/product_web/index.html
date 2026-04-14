@@ -1045,7 +1045,10 @@
             ${evidence.map((item) => `
               <div class="evidence-item">
                 <div class="meta">
+                  ${item.evidence_rank ? `<span class="chip brand">Rank ${escapeHtml(item.evidence_rank)}</span>` : ""}
                   <span class="chip">Pagina ${escapeHtml(item.page)}</span>
+                  ${item.section_label ? `<span class="chip">${escapeHtml(item.section_label)}</span>` : ""}
+                  ${item.evidence_type ? `<span class="chip">${escapeHtml(item.evidence_type)}</span>` : ""}
                   <span class="chip ${item.confidence >= 0.85 ? "success" : ""}">Confianza ${escapeHtml(item.confidence)}</span>
                 </div>
                 <p class="helper" style="margin-top: 10px;">${escapeHtml(item.snippet)}</p>
@@ -1106,6 +1109,7 @@
                 <div id="doc-summary-state">
                   ${isLoadingSummary ? '<div class="loading">Cargando summary del documento...</div>' : summary ? `
                     <p class="helper"><strong>Summary:</strong> ${escapeHtml(summary.summary)}</p>
+                    ${summary.insufficient_evidence_reason ? `<div class="empty">Motivo de evidencia insuficiente: ${escapeHtml(summary.insufficient_evidence_reason)}</div>` : ""}
                     ${summary.key_facts.length ? `
                       <div class="evidence-list">
                         ${summary.key_facts.map((fact) => `
@@ -1113,6 +1117,9 @@
                             <strong>${escapeHtml(fact.fact)}</strong>
                             <p class="helper" style="margin-top: 8px;">${escapeHtml(fact.snippet)}</p>
                             <div class="meta" style="margin-top: 8px;">
+                              ${fact.evidence_rank ? `<span class="chip brand">Rank ${escapeHtml(fact.evidence_rank)}</span>` : ""}
+                              ${fact.section_label ? `<span class="chip">${escapeHtml(fact.section_label)}</span>` : ""}
+                              ${fact.evidence_type ? `<span class="chip">${escapeHtml(fact.evidence_type)}</span>` : ""}
                               <span class="chip">Confianza ${escapeHtml(fact.confidence)}</span>
                             </div>
                           </div>
@@ -1135,6 +1142,7 @@
                 <div id="doc-answer-state" style="margin-top: 14px;">
                   ${isAsking ? '<div class="loading">Buscando evidencia en el documento...</div>' : answer ? `
                     <div class="${insufficientAnswer ? "empty" : "helper"}">${escapeHtml(answer.answer)}</div>
+                    ${answer.insufficient_evidence_reason ? `<div class="muted" style="margin-top: 8px;">Motivo: ${escapeHtml(answer.insufficient_evidence_reason)}</div>` : ""}
                     ${renderEvidenceList(answer.evidence)}
                   ` : '<div class="empty">Todavia no hiciste una pregunta sobre este documento.</div>'}
                 </div>

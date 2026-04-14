@@ -83,6 +83,40 @@ QUESTION_STOP_WORDS = {
     "y",
 }
 
+HEADING_PREFIXES = (
+    "seccion",
+    "section",
+    "capitulo",
+    "capítulo",
+    "clausula",
+    "cláusula",
+    "anexo",
+    "objeto",
+    "definiciones",
+    "condiciones",
+    "especificaciones",
+    "plazo",
+    "garantia",
+    "garantía",
+    "precio",
+    "forma de pago",
+    "adjudicacion",
+    "adjudicación",
+    "proveedor",
+    "organismo",
+)
+
+GENERIC_SNIPPET_TERMS = (
+    "pagina",
+    "página",
+    "licitacion",
+    "licitación",
+    "departamento",
+    "seccion i",
+    "sección i",
+    "condiciones particulares",
+)
+
 
 @dataclass(slots=True)
 class _DocumentEvidenceCandidate:
@@ -94,6 +128,11 @@ class _DocumentEvidenceCandidate:
     fact_name: str | None = None
     fact_value: str | None = None
     lexical_score: float = 0.0
+    section_label: str | None = None
+    heading_hint: str | None = None
+    evidence_type: str | None = None
+    generic_penalty: float = 0.0
+    structural_score: float = 0.0
 
 
 class ProductTenderQueryService:
@@ -227,6 +266,7 @@ class ProductTenderQueryService:
             return ProductDocumentSummaryResponse(
                 summary="No hay evidencia suficiente en este documento para construir un resumen confiable.",
                 key_facts=[],
+                insufficient_evidence_reason="no_ranked_evidence",
             )
 
         key_facts = [
@@ -234,13 +274,17 @@ class ProductTenderQueryService:
                 fact=self._key_fact_label(candidate),
                 snippet=candidate.snippet,
                 confidence=round(candidate.confidence, 3),
+                evidence_rank=index + 1,
+                section_label=candidate.section_label,
+                evidence_type=candidate.evidence_type,
             )
-            for candidate in ranked[:4]
+            for index, candidate in enumerate(ranked[:4])
         ]
         summary_bits = [self._summary_sentence(candidate) for candidate in ranked[:3]]
         return ProductDocumentSummaryResponse(
             summary=" ".join(bit for bit in summary_bits if bit),
             key_facts=key_facts,
+            insufficient_evidence_reason=None,
         )
 
     def ask_document(
@@ -259,9 +303,15 @@ class ProductTenderQueryService:
             return ProductDocumentAskResponse(
                 answer="No hay evidencia suficiente en este documento para responder esa pregunta.",
                 evidence=[],
+                insufficient_evidence_reason="no_matching_evidence",
             )
 
         answer = self._build_answer(question, evidence)
+        insufficient_reason = (
+            "weak_match"
+            if answer == "No hay evidencia suficiente en este documento para responder esa pregunta."
+            else None
+        )
         return ProductDocumentAskResponse(
             answer=answer,
             evidence=[
@@ -269,9 +319,13 @@ class ProductTenderQueryService:
                     snippet=item.snippet,
                     page=item.page,
                     confidence=round(item.confidence, 3),
+                    evidence_rank=index + 1,
+                    section_label=item.section_label,
+                    evidence_type=item.evidence_type,
                 )
-                for item in evidence[:3]
+                for index, item in enumerate(evidence[:3])
             ],
+            insufficient_evidence_reason=insufficient_reason,
         )
 
     def get_filter_options(self, workspace_context: WorkspaceContext) -> ProductFilterOptionsResponse:
@@ -397,6 +451,8 @@ class ProductTenderQueryService:
         session,
         document_id: uuid.UUID,
     ) -> list[_DocumentEvidenceCandidate]:
+        document = session.scalar(select(Document).where(Document.id == document_id))
+        document_metadata = document.metadata_json if document is not None else {}
         fact_rows = session.scalars(
             select(ExtractedFact)
             .where(ExtractedFact.document_id == document_id)
@@ -437,26 +493,21 @@ class ProductTenderQueryService:
                     source_kind="fact",
                     fact_name=fact.fact_name,
                     fact_value=fact.fact_value_text or fact.fact_value,
+                    section_label=self._guess_fact_section_label(fact.fact_name, snippet),
+                    evidence_type="fact",
+                    generic_penalty=self._generic_penalty(snippet),
+                    structural_score=0.55 if fact.fact_name in SUMMARY_FACT_LABELS else 0.3,
                 )
             )
 
         for page in page_rows:
-            snippet = self._compact_page_snippet(page.text_content)
-            if not snippet:
-                continue
-            key = (snippet, int(page.page_number), "page")
-            if key in seen:
-                continue
-            seen.add(key)
-            candidates.append(
-                _DocumentEvidenceCandidate(
-                    snippet=snippet,
-                    page=int(page.page_number),
-                    confidence=0.55,
-                    search_text=snippet,
-                    source_kind="page",
-                )
-            )
+            page_candidates = self._build_page_candidates(page, document_metadata)
+            for candidate in page_candidates:
+                key = (candidate.snippet, candidate.page, candidate.source_kind)
+                if key in seen:
+                    continue
+                seen.add(key)
+                candidates.append(candidate)
         return candidates
 
     def _rank_summary_candidates(
@@ -466,7 +517,9 @@ class ProductTenderQueryService:
         def sort_key(candidate: _DocumentEvidenceCandidate) -> tuple[float, float, int]:
             fact_bonus = 1.0 if candidate.source_kind == "fact" else 0.0
             preferred_fact = 0.3 if candidate.fact_name in SUMMARY_FACT_LABELS else 0.0
-            return (candidate.confidence + fact_bonus + preferred_fact, candidate.confidence, -candidate.page)
+            section_bonus = 0.18 if candidate.section_label else 0.0
+            score = candidate.confidence + fact_bonus + preferred_fact + section_bonus + candidate.structural_score - candidate.generic_penalty
+            return (score, candidate.confidence, -candidate.page)
 
         ranked = sorted(evidence_candidates, key=sort_key, reverse=True)
         return self._dedupe_by_snippet(ranked)
@@ -484,18 +537,21 @@ class ProductTenderQueryService:
         ranked: list[_DocumentEvidenceCandidate] = []
         for candidate in evidence_candidates:
             haystack = self._normalize_for_search(candidate.search_text)
-            overlap = sum(1 for term in terms if term in haystack)
+            overlap_terms = [term for term in terms if term in haystack]
+            overlap = len(overlap_terms)
             if not overlap:
                 continue
-            candidate.lexical_score = overlap / max(len(terms), 1)
+            candidate.lexical_score = self._question_overlap_score(question_text, candidate, overlap_terms, terms)
             ranked.append(candidate)
 
         ranked.sort(
             key=lambda item: (
-                item.lexical_score,
                 self._question_fact_preference(item, question_text),
+                item.lexical_score,
+                item.structural_score,
+                0.2 if item.section_label and self._normalize_for_search(item.section_label) in question_text else 0.0,
                 1.0 if item.source_kind == "fact" else 0.0,
-                item.confidence,
+                item.confidence - item.generic_penalty,
             ),
             reverse=True,
         )
@@ -516,6 +572,10 @@ class ProductTenderQueryService:
             return "No hay evidencia suficiente en este documento para responder esa pregunta."
         if strongest.lexical_score < 0.34 and strongest.confidence < 0.85:
             return "No hay evidencia suficiente en este documento para responder esa pregunta."
+        if strongest.source_kind in {"section", "page"} and not strongest.fact_value and strongest.lexical_score < 0.75:
+            return "No hay evidencia suficiente en este documento para responder esa pregunta."
+        if strongest.generic_penalty >= 0.2 and strongest.source_kind != "fact":
+            return "No hay evidencia suficiente en este documento para responder esa pregunta."
         if strongest.source_kind == "fact" and strongest.fact_value:
             label = self._key_fact_label(strongest)
             return f"La mejor evidencia disponible indica {label.lower()}: {strongest.fact_value}."
@@ -529,10 +589,11 @@ class ProductTenderQueryService:
         return f"Pagina {candidate.page}"
 
     def _summary_sentence(self, candidate: _DocumentEvidenceCandidate) -> str:
+        prefix = f"{candidate.section_label}: " if candidate.section_label else ""
         if candidate.source_kind == "fact" and candidate.fact_value:
             label = self._key_fact_label(candidate)
-            return f"{label}: {candidate.fact_value}."
-        return f"Pagina {candidate.page}: {candidate.snippet}"
+            return f"{prefix}{label}: {candidate.fact_value}."
+        return f"{prefix}Pagina {candidate.page}: {candidate.snippet}"
 
     def _question_fact_preference(self, candidate: _DocumentEvidenceCandidate, question_text: str) -> float:
         if candidate.source_kind != "fact":
@@ -541,7 +602,22 @@ class ProductTenderQueryService:
             return 0.9
         if any(term in question_text for term in ("proveedor", "adjudicatario", "empresa", "nombre")) and candidate.fact_name in {"award_supplier_name", "supplier_name"}:
             return 0.8
+        if "organismo" in question_text and candidate.fact_name == "organismo":
+            return 0.8
         return 0.0
+
+    def _question_overlap_score(
+        self,
+        question_text: str,
+        candidate: _DocumentEvidenceCandidate,
+        overlap_terms: list[str],
+        all_terms: list[str],
+    ) -> float:
+        overlap_ratio = len(overlap_terms) / max(len(all_terms), 1)
+        exact_phrase_bonus = 0.3 if any(len(term) > 4 and term in self._normalize_for_search(candidate.snippet) for term in overlap_terms) else 0.0
+        section_bonus = 0.15 if candidate.section_label and self._normalize_for_search(candidate.section_label) in question_text else 0.0
+        heading_bonus = 0.12 if candidate.source_kind == "section" else 0.0
+        return max(0.0, overlap_ratio + exact_phrase_bonus + section_bonus + heading_bonus - candidate.generic_penalty)
 
     def _dedupe_by_snippet(
         self,
@@ -556,6 +632,126 @@ class ProductTenderQueryService:
             seen.add(key)
             deduped.append(candidate)
         return deduped
+
+    def _build_page_candidates(self, page: DocumentPageText, document_metadata: dict | None) -> list[_DocumentEvidenceCandidate]:
+        page_text = self._normalize_snippet(page.text_content)
+        if not page_text:
+            return []
+
+        page_number = int(page.page_number)
+        section_label = self._extract_section_label(page_text, page.metadata_json or {}, document_metadata or {})
+        segments = self._split_page_into_segments(page_text)
+        candidates: list[_DocumentEvidenceCandidate] = []
+
+        if section_label:
+            candidates.append(
+                _DocumentEvidenceCandidate(
+                    snippet=section_label,
+                    page=page_number,
+                    confidence=0.66,
+                    search_text=f"{section_label} {page_text}",
+                    source_kind="section",
+                    section_label=section_label,
+                    heading_hint=section_label,
+                    evidence_type="section_heading",
+                    generic_penalty=self._generic_penalty(section_label),
+                    structural_score=0.72,
+                )
+            )
+
+        for index, segment in enumerate(segments[:6]):
+            candidates.append(
+                _DocumentEvidenceCandidate(
+                    snippet=segment,
+                    page=page_number,
+                    confidence=0.6 if index == 0 else 0.56,
+                    search_text=f"{section_label or ''} {segment}",
+                    source_kind="segment",
+                    section_label=section_label,
+                    evidence_type="page_segment",
+                    generic_penalty=self._generic_penalty(segment),
+                    structural_score=0.38 if section_label else 0.24,
+                )
+            )
+
+        page_snippet = self._compact_page_snippet(page_text)
+        if page_snippet:
+            candidates.append(
+                _DocumentEvidenceCandidate(
+                    snippet=page_snippet,
+                    page=page_number,
+                    confidence=0.52,
+                    search_text=f"{section_label or ''} {page_snippet}",
+                    source_kind="page",
+                    section_label=section_label,
+                    evidence_type="page_excerpt",
+                    generic_penalty=self._generic_penalty(page_snippet),
+                    structural_score=0.14,
+                )
+            )
+        return candidates
+
+    def _extract_section_label(self, page_text: str, page_metadata: dict, document_metadata: dict) -> str | None:
+        for source in (page_metadata or {}, document_metadata or {}):
+            for key in ("section_label", "source_label", "source_title", "archive_prioritized_entry_name"):
+                value = self._normalize_snippet(source.get(key))
+                if value:
+                    return value[:120]
+
+        lines = [self._normalize_snippet(part) for part in re.split(r"[\r\n]+", page_text) if self._normalize_snippet(part)]
+        for line in lines[:8]:
+            if self._looks_like_heading(line):
+                return line[:120]
+        return None
+
+    def _looks_like_heading(self, line: str) -> bool:
+        normalized = self._normalize_for_search(line)
+        if not normalized:
+            return False
+        if any(normalized.startswith(prefix) for prefix in HEADING_PREFIXES):
+            return True
+        compact_words = line.split()
+        if len(compact_words) <= 10 and line.isupper():
+            return True
+        if re.match(r"^(seccion|section|capitulo|capítulo|clausula|cláusula|anexo)\b", normalized):
+            return True
+        return False
+
+    def _split_page_into_segments(self, page_text: str) -> list[str]:
+        normalized_text = page_text.replace("\r", "\n")
+        paragraph_candidates = [
+            self._normalize_snippet(chunk)
+            for chunk in re.split(r"\n\s*\n|(?<=[\.\:\;])\s{2,}", normalized_text)
+            if self._normalize_snippet(chunk)
+        ]
+        if paragraph_candidates:
+            return [self._compact_page_snippet(chunk, limit=220) for chunk in paragraph_candidates[:8]]
+        sentence_candidates = [
+            self._normalize_snippet(chunk)
+            for chunk in re.split(r"(?<=[\.\!\?])\s+", normalized_text)
+            if self._normalize_snippet(chunk)
+        ]
+        if sentence_candidates:
+            return [self._compact_page_snippet(chunk, limit=220) for chunk in sentence_candidates[:8]]
+        return [self._compact_page_snippet(normalized_text, limit=220)]
+
+    def _guess_fact_section_label(self, fact_name: str | None, snippet: str) -> str | None:
+        if fact_name in SUMMARY_FACT_LABELS:
+            return SUMMARY_FACT_LABELS[fact_name]
+        extracted = self._extract_section_label(snippet, {}, {})
+        return extracted
+
+    def _generic_penalty(self, snippet: str) -> float:
+        normalized = self._normalize_for_search(snippet)
+        if not normalized:
+            return 0.4
+        penalty = 0.0
+        if len(normalized.split()) < 3:
+            penalty += 0.12
+        penalty += 0.07 * sum(1 for term in GENERIC_SNIPPET_TERMS if term in normalized)
+        if len(normalized) > 220:
+            penalty += 0.08
+        return penalty
 
     def _compact_page_snippet(self, text: str | None, limit: int = 240) -> str:
         compact = self._normalize_snippet(text)

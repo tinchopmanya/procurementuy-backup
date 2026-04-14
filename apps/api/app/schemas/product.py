@@ -170,22 +170,30 @@ class ProductDocumentEvidenceItem(BaseModel):
     snippet: str
     page: int
     confidence: float
+    evidence_rank: int | None = None
+    section_label: str | None = None
+    evidence_type: str | None = None
 
 
 class ProductDocumentAskResponse(BaseModel):
     answer: str
     evidence: list[ProductDocumentEvidenceItem] = Field(default_factory=list)
+    insufficient_evidence_reason: str | None = None
 
 
 class ProductDocumentKeyFactItem(BaseModel):
     fact: str
     snippet: str
     confidence: float
+    evidence_rank: int | None = None
+    section_label: str | None = None
+    evidence_type: str | None = None
 
 
 class ProductDocumentSummaryResponse(BaseModel):
     summary: str
     key_facts: list[ProductDocumentKeyFactItem] = Field(default_factory=list)
+    insufficient_evidence_reason: str | None = None
 
 
 class ProductSavedSearchFilter(BaseModel):

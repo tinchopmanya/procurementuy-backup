@@ -54,6 +54,9 @@ La base actual ya cubre un flujo operativo minimo:
 - P-DOCQA-LITE con summary y Q&A documental evidence-first en `/product/`, consumiendo solo:
   - `GET /api/v1/product/documents/{id}/summary`
   - `POST /api/v1/product/documents/{id}/ask`
+- P-DOCQA-RICH con retrieval y ranking documental mejorados en `/product/`, manteniendo el mismo boundary:
+  - `GET /api/v1/product/documents/{id}/summary`
+  - `POST /api/v1/product/documents/{id}/ask`
 
 Fuera de alcance por ahora:
 
@@ -228,6 +231,7 @@ Q&A documental disponible:
 - abrir summary documental desde el detalle de tender
 - hacer una pregunta simple por documento
 - ver respuesta con snippets y paginas trazables
+- ver ranking, tipo de evidencia y seccion cuando el backend lo puede detectar
 - degradacion honesta cuando no hay evidencia suficiente
 
 Regla de boundary:

@@ -172,16 +172,16 @@ def seed_product_fixture(session_manager: StubSessionManager) -> None:
                 DocumentPageText(
                     document_id=document.id,
                     page_number=1,
-                    text_content="Organismo: ASSE",
+                    text_content="SECCION I\nOrganismo contratante\nOrganismo: ASSE",
                     extraction_method="pdf_native_pypdf",
-                    metadata_json={},
+                    metadata_json={"section_label": "Organismo contratante"},
                 ),
                 DocumentPageText(
                     document_id=document.id,
                     page_number=2,
-                    text_content="Proveedor adjudicatario: ACME Salud SA RUT 216684990015. Entrega en 30 dias.",
+                    text_content="SECCION II\nProveedor adjudicatario\nProveedor adjudicatario: ACME Salud SA RUT 216684990015.\nEntrega en 30 dias.",
                     extraction_method="pdf_native_pypdf",
-                    metadata_json={},
+                    metadata_json={"section_label": "Proveedor adjudicatario"},
                 ),
                 ExtractedFact(
                     extraction_run_id=extraction_run.id,
@@ -332,6 +332,9 @@ def test_product_document_summary_is_evidence_first_and_traceable() -> None:
     assert payload["key_facts"]
     assert all(item["snippet"] for item in payload["key_facts"])
     assert all(0 <= item["confidence"] <= 1 for item in payload["key_facts"])
+    assert payload["insufficient_evidence_reason"] is None
+    assert payload["key_facts"][0]["evidence_rank"] == 1
+    assert payload["key_facts"][0]["evidence_type"] in {"fact", "section_heading", "page_segment", "page_excerpt"}
 
 
 def test_product_document_ask_returns_answer_and_evidence_for_supported_question() -> None:
@@ -354,6 +357,10 @@ def test_product_document_ask_returns_answer_and_evidence_for_supported_question
     assert payload["evidence"]
     assert all(item["snippet"] for item in payload["evidence"])
     assert all(item["page"] >= 1 for item in payload["evidence"])
+    assert payload["insufficient_evidence_reason"] is None
+    assert payload["evidence"][0]["evidence_rank"] == 1
+    assert payload["evidence"][0]["section_label"] in {"Proveedor adjudicatario", "Proveedor detectado"}
+    assert payload["evidence"][0]["evidence_type"] in {"fact", "section_heading", "page_segment", "page_excerpt"}
 
 
 def test_product_document_ask_is_honest_when_there_is_not_enough_support() -> None:
@@ -375,6 +382,45 @@ def test_product_document_ask_is_honest_when_there_is_not_enough_support() -> No
     assert payload["answer"] == "No hay evidencia suficiente en este documento para responder esa pregunta."
     assert payload["evidence"]
     assert payload["evidence"][0]["page"] >= 1
+    assert payload["insufficient_evidence_reason"] == "weak_match"
+
+
+def test_product_document_ask_prefers_organismo_fact_and_section_over_generic_page_excerpt() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    with session_manager.session() as session:
+        document = session.scalar(select(Document).where(Document.file_name == "pliego_1.pdf"))
+        assert document is not None
+
+    response = client.post(
+        f"/api/v1/product/documents/{document.id}/ask",
+        json={"question": "Que organismo aparece en este documento?"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert "ASSE" in payload["answer"]
+    assert payload["evidence"][0]["section_label"] == "Organismo"
+    assert payload["evidence"][0]["evidence_type"] == "fact"
+
+
+def test_product_document_summary_uses_section_labels_to_order_evidence() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    with session_manager.session() as session:
+        document = session.scalar(select(Document).where(Document.file_name == "pliego_1.pdf"))
+        assert document is not None
+
+    response = client.get(f"/api/v1/product/documents/{document.id}/summary")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["key_facts"][0]["section_label"] in {"RUT detectado", "Proveedor detectado", "Organismo"}
+    assert payload["key_facts"][0]["evidence_type"] == "fact"
 
 
 def test_product_filters_options_returns_distinct_orgs_procurement_types_and_statuses() -> None:
