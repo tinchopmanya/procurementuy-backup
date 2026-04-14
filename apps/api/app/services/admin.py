@@ -204,6 +204,7 @@ class OperationsSummaryService:
                 total_downloaded_mb=_mb(metrics["total_size_bytes"]) or 0.0,
                 documents_with_text=metrics["documents_with_text"],
                 documents_adjudication_candidates=metrics["documents_adjudication_candidates"],
+                documents_administrative_resolution_like=metrics["documents_administrative_resolution_like"],
                 documents_with_archive_entry_metadata=metrics["documents_with_archive_entry_metadata"],
                 documents_with_supplier_evidence=metrics["documents_with_supplier_evidence"],
                 tenders_with_supplier_evidence=metrics["tenders_with_supplier_evidence"],
@@ -773,6 +774,7 @@ class OperationsSummaryService:
     def _core_metrics(self, session) -> dict[str, int | datetime | None]:
         document_rows = session.execute(select(Document.document_type, Document.file_name, Document.title, Document.metadata_json)).all()
         documents_adjudication_candidates = 0
+        documents_administrative_resolution_like = 0
         documents_low_value = 0
         for row in document_rows:
             targeting = classify_document_targeting(
@@ -785,6 +787,13 @@ class OperationsSummaryService:
             )
             if targeting.adjudication_candidate:
                 documents_adjudication_candidates += 1
+            if targeting.resolution_classification in {
+                "prorroga_ampliacion_modificacion",
+                "aprobacion_pliego_o_llamado",
+                "aclaracion_o_circular",
+                "resolution_generic",
+            }:
+                documents_administrative_resolution_like += 1
             if targeting.low_value_document:
                 documents_low_value += 1
         duplicate_counts = (
@@ -820,6 +829,7 @@ class OperationsSummaryService:
             )
             or 0,
             "documents_adjudication_candidates": documents_adjudication_candidates,
+            "documents_administrative_resolution_like": documents_administrative_resolution_like,
             "documents_with_archive_entry_metadata": session.scalar(
                 select(func.count()).select_from(Document).where(func.coalesce(Document.metadata_json["archive_prioritized_entry_name"].as_string(), "") != "")
             )

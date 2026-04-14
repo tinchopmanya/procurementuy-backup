@@ -1,0 +1,490 @@
+from __future__ import annotations
+
+from contextlib import contextmanager
+from datetime import UTC, datetime
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.dependencies import product as product_dependencies
+from app.dependencies import workspace as workspace_dependencies
+from app.main import create_app
+from app.services.product_alerts import ProductAlertService
+from app.services.product import ProductTenderQueryService
+from app.services.workspace import WorkspaceBoundaryService
+from procurement_db.base import Base
+from procurement_db.models import (
+    DgiCertificateCheck,
+    Document,
+    DocumentPageText,
+    ExtractedFact,
+    ExtractionRun,
+    Supplier,
+    SupplierAwardHistory,
+    Tender,
+    TenderScore,
+    Workspace,
+    WorkspaceMember,
+)
+
+
+class StubSessionManager:
+    def __init__(self, session_factory) -> None:
+        self._session_factory = session_factory
+
+    @contextmanager
+    def session(self):
+        session = self._session_factory()
+        try:
+            yield session
+        finally:
+            session.close()
+
+
+def build_session_manager() -> StubSessionManager:
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    session_factory = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+    return StubSessionManager(session_factory)
+
+
+def seed_product_fixture(session_manager: StubSessionManager) -> None:
+    with session_manager.session() as session:
+        tender_1 = Tender(
+            external_id="arce-current-calls:product-1",
+            title="Compra de insumos medicos",
+            summary="Llamado de prueba para producto",
+            status="active",
+            procurement_method="LP",
+            source_record_id="1001",
+            published_at=datetime(2026, 4, 12, 10, 0, tzinfo=UTC),
+            closing_at=datetime(2026, 4, 20, 15, 0, tzinfo=UTC),
+        )
+        tender_2 = Tender(
+            external_id="arce-current-calls:product-2",
+            title="Compra de software",
+            summary="Segundo llamado de prueba",
+            status="planning",
+            procurement_method="CD",
+            source_record_id="1002",
+            published_at=datetime(2026, 4, 10, 9, 0, tzinfo=UTC),
+            closing_at=datetime(2026, 4, 18, 12, 0, tzinfo=UTC),
+        )
+        session.add_all([tender_1, tender_2])
+        session.flush()
+
+        extraction_run = ExtractionRun(
+            extractor_name="deterministic_rules_v1",
+            status="completed",
+            started_at=datetime(2026, 4, 12, 11, 0, tzinfo=UTC),
+            finished_at=datetime(2026, 4, 12, 11, 1, tzinfo=UTC),
+            documents_seen=1,
+            facts_written=1,
+        )
+        session.add(extraction_run)
+        session.flush()
+
+        session.add_all(
+            [
+                Supplier(
+                    tax_id="216684990015",
+                    name="ACME Salud SA",
+                    normalized_name="ACME SALUD SA",
+                    identity_source="rupe",
+                    rupe_status="active",
+                    rupe_updated_at=datetime(2026, 4, 11, 8, 0, tzinfo=UTC),
+                    dgi_cert_status="valid",
+                    dgi_checked_at=datetime(2026, 4, 11, 9, 0, tzinfo=UTC),
+                ),
+                TenderScore(
+                    tender_id=tender_1.id,
+                    scorer_name="deterministic_v1",
+                    opportunity_score=82.5,
+                    opportunity_bucket="follow",
+                    risk_score=21.0,
+                    risk_bucket="low",
+                    reasons_json=[],
+                    scored_at=datetime(2026, 4, 12, 12, 0, tzinfo=UTC),
+                ),
+                Document(
+                    tender_id=tender_1.id,
+                    document_type="pliego",
+                    file_name="pliego_1.pdf",
+                    title="Pliego principal",
+                    source_url="https://example.test/pliego_1.pdf",
+                    storage_path="docs/pliego_1.pdf",
+                    sha256="1" * 64,
+                    mime_type="application/pdf",
+                    downloaded_at=datetime(2026, 4, 12, 12, 5, tzinfo=UTC),
+                    text_extraction_status="completed",
+                ),
+                Document(
+                    tender_id=tender_1.id,
+                    document_type="aclaracion",
+                    file_name="anexo_1.pdf",
+                    title="Anexo",
+                    source_url="https://example.test/anexo_1.pdf",
+                    storage_path="docs/anexo_1.pdf",
+                    sha256="2" * 64,
+                    mime_type="application/pdf",
+                    downloaded_at=datetime(2026, 4, 12, 12, 10, tzinfo=UTC),
+                    text_extraction_status="pending",
+                ),
+            ]
+        )
+        session.flush()
+        supplier = session.scalar(select(Supplier).where(Supplier.tax_id == "216684990015"))
+        assert supplier is not None
+        document = session.scalar(select(Document).where(Document.tender_id == tender_1.id, Document.file_name == "pliego_1.pdf"))
+        assert document is not None
+        session.add_all(
+            [
+                DgiCertificateCheck(
+                    supplier_id=supplier.id,
+                    tax_id=supplier.tax_id,
+                    status="valid",
+                    checked_at=datetime(2026, 4, 11, 9, 0, tzinfo=UTC),
+                    source_url="https://example.test/dgi/acme",
+                ),
+                SupplierAwardHistory(
+                    supplier_id=supplier.id,
+                    supplier_tax_id=supplier.tax_id,
+                    supplier_name=supplier.name,
+                    supplier_normalized_name=supplier.normalized_name,
+                    buyer_name="ASSE",
+                    buyer_normalized_name="ASSE",
+                    ocid="ocds-uy-001",
+                    award_id="award-1",
+                    award_title="Adjudicacion de insumos medicos",
+                    award_status="active",
+                    award_date=datetime(2026, 3, 15, 12, 0, tzinfo=UTC),
+                    amount=150000,
+                    amount_currency="UYU",
+                    amount_uyu=150000,
+                    source_url="https://example.test/awards/1",
+                ),
+                DocumentPageText(
+                    document_id=document.id,
+                    page_number=1,
+                    text_content="Organismo: ASSE",
+                    extraction_method="pdf_native_pypdf",
+                    metadata_json={},
+                ),
+                DocumentPageText(
+                    document_id=document.id,
+                    page_number=2,
+                    text_content="Mas texto",
+                    extraction_method="pdf_native_pypdf",
+                    metadata_json={},
+                ),
+                ExtractedFact(
+                    extraction_run_id=extraction_run.id,
+                    document_id=document.id,
+                    fact_name="organismo",
+                    fact_value="ASSE",
+                    fact_value_text="ASSE",
+                    source_snippet="Organismo: ASSE",
+                    page_from=1,
+                    page_to=1,
+                    confidence=0.95,
+                    extractor_name="deterministic_rules_v1",
+                ),
+                ExtractedFact(
+                    extraction_run_id=extraction_run.id,
+                    document_id=document.id,
+                    fact_name="award_supplier_tax_id",
+                    fact_value="216684990015",
+                    fact_value_text="216684990015",
+                    source_snippet="Proveedor adjudicatario: ACME Salud SA RUT 216684990015",
+                    page_from=2,
+                    page_to=2,
+                    confidence=0.99,
+                    extractor_name="deterministic_rules_v1",
+                ),
+                ExtractedFact(
+                    extraction_run_id=extraction_run.id,
+                    document_id=document.id,
+                    fact_name="award_supplier_name",
+                    fact_value="ACME Salud SA",
+                    fact_value_text="ACME Salud SA",
+                    source_snippet="Proveedor adjudicatario: ACME Salud SA",
+                    page_from=2,
+                    page_to=2,
+                    confidence=0.96,
+                    extractor_name="deterministic_rules_v1",
+                ),
+            ]
+        )
+        session.commit()
+
+
+def build_client(session_manager: StubSessionManager) -> TestClient:
+    app = create_app()
+    app.dependency_overrides[product_dependencies.get_product_tender_query_service] = lambda: ProductTenderQueryService(
+        session_manager
+    )
+    app.dependency_overrides[product_dependencies.get_product_alert_service] = lambda: ProductAlertService(session_manager)
+    app.dependency_overrides[workspace_dependencies.get_workspace_boundary_service] = lambda: WorkspaceBoundaryService(
+        session_manager
+    )
+    return TestClient(app)
+
+
+def test_product_tenders_contract_bootstraps_dev_workspace_context() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/tenders")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["page"] == 1
+    assert payload["per_page"] == 20
+    assert payload["total"] == 2
+    assert payload["items"][0]["id"] == "arce-current-calls:product-1"
+    assert payload["items"][0]["org_id"] == "ASSE"
+    assert payload["items"][0]["score_bucket"] == "follow"
+    assert payload["items"][0]["docs_count"] == 2
+
+    with session_manager.session() as session:
+        workspace = session.scalar(select(Workspace).where(Workspace.slug == "local-dev"))
+        member = session.scalar(select(WorkspaceMember).where(WorkspaceMember.auth_subject == "local-dev-user"))
+
+    assert workspace is not None
+    assert member is not None
+    assert member.role == "admin"
+
+
+def test_product_tenders_support_basic_filters_without_using_legacy_payload_shape() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/tenders?org_id=ASSE&procurement_type=LP&status=active&q=medicos")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["total"] == 1
+    assert len(payload["items"]) == 1
+    item = payload["items"][0]
+    assert set(item.keys()) == {
+        "id",
+        "title",
+        "org_id",
+        "org_name",
+        "procurement_type",
+        "published_at",
+        "deadline",
+        "score_bucket",
+        "docs_count",
+        "status",
+    }
+
+
+def test_product_tender_detail_contract_is_stable_and_document_focused() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/tenders/arce-current-calls:product-1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["id"] == "arce-current-calls:product-1"
+    assert payload["org_name"] == "ASSE"
+    assert payload["score"]["bucket"] == "follow"
+    assert len(payload["documents"]) == 2
+    assert any(document["pages"] == 2 and document["parsed"] is True for document in payload["documents"])
+    assert payload["items"] == []
+    assert payload["source_url"] is None
+    assert payload["supplier_summary"] == {
+        "rut": "216684990015",
+        "name": "ACME Salud SA",
+        "link_basis": "fact_tax_id",
+        "link_confidence": 0.99,
+        "evidence_status": "award_supplier_tax_id",
+    }
+
+
+def test_product_filters_options_returns_distinct_orgs_procurement_types_and_statuses() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/filters/options")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert {"id": "ASSE", "name": "ASSE"} in payload["orgs"]
+    assert {"code": "LP", "label": "LP"} in payload["procurement_types"]
+    assert {"code": "active", "label": "active"} in payload["statuses"]
+
+
+def test_product_supplier_profile_contract_is_stable_and_degrades_missing_supplier_grade_fields_honestly() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/suppliers/21.668.499-0015/profile")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["rut"] == "216684990015"
+    assert payload["name"] == "ACME Salud SA"
+    assert payload["aliases"] == []
+    assert payload["registrations"]["rupe"]["status"] == "active"
+    assert payload["registrations"]["dgi"]["status"] == "valid"
+    assert payload["registrations"]["bcu"]["status"] == "not_available"
+    assert payload["awards_count"] == 2
+    assert payload["top_orgs"] == [{"org_name": "ASSE", "count": 2}]
+    assert payload["top_rubros"] == []
+    assert {item["tender_id"] for item in payload["recent_awards"]} == {
+        "arce-current-calls:product-1",
+        "ocds-uy-001",
+    }
+    assert payload["historical_amount_uyu"] == 150000.0
+    assert payload["evidence_summary"]["coverage"] in {"high", "medium"}
+    assert any("rubros" in note.lower() for note in payload["evidence_summary"]["notes"])
+
+
+def test_product_supplier_profile_returns_404_for_unknown_supplier() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/suppliers/999999999999/profile")
+
+    assert response.status_code == 404
+
+
+def test_product_taxonomy_tree_returns_procurement_types_and_org_hierarchy_with_stable_shape() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    procurement_response = client.get("/api/v1/product/taxonomies/procurement_type/tree")
+    org_response = client.get("/api/v1/product/taxonomies/org_hierarchy/tree")
+
+    assert procurement_response.status_code == 200
+    assert org_response.status_code == 200
+
+    procurement_payload = procurement_response.json()
+    org_payload = org_response.json()
+
+    assert procurement_payload == {
+        "nodes": [
+            {
+                "id": "procurement_type:cd",
+                "code": "CD",
+                "label": "CD",
+                "parent_id": None,
+                "children_count": 0,
+            },
+            {
+                "id": "procurement_type:lp",
+                "code": "LP",
+                "label": "LP",
+                "parent_id": None,
+                "children_count": 0,
+            },
+        ]
+    }
+    assert org_payload == {
+        "nodes": [
+            {
+                "id": "org_hierarchy:asse",
+                "code": "ASSE",
+                "label": "ASSE",
+                "parent_id": None,
+                "children_count": 0,
+            }
+        ]
+    }
+
+
+def test_product_taxonomy_tree_degrades_sice_honestly_and_rejects_unknown_type() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    sice_response = client.get("/api/v1/product/taxonomies/sice/tree")
+    unknown_response = client.get("/api/v1/product/taxonomies/unknown/tree")
+
+    assert sice_response.status_code == 200
+    assert sice_response.json() == {"nodes": []}
+    assert unknown_response.status_code == 404
+
+
+def test_product_alert_profiles_can_be_created_listed_previewed_and_deleted_per_workspace() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    create_response = client.post(
+        "/api/v1/product/alerts/profiles",
+        json={
+            "name": "LP activas ASSE",
+            "filter_config": {
+                "org_id": "ASSE",
+                "procurement_type": "LP",
+                "status": "active",
+            },
+            "notify_on_new": True,
+            "frequency": "daily",
+            "channels": ["inbox"],
+            "active": True,
+        },
+    )
+
+    assert create_response.status_code == 201
+    created = create_response.json()
+    assert created["name"] == "LP activas ASSE"
+    assert created["match_count"] == 1
+    assert created["filter_config"]["org_id"] == "ASSE"
+
+    list_response = client.get("/api/v1/product/alerts/profiles")
+    assert list_response.status_code == 200
+    listed = list_response.json()["items"]
+    assert len(listed) == 1
+    assert listed[0]["id"] == created["id"]
+
+    preview_response = client.post(
+        "/api/v1/product/alerts/preview",
+        json={"filter_config": {"org_id": "ASSE", "procurement_type": "LP", "status": "active"}},
+    )
+    assert preview_response.status_code == 200
+    assert preview_response.json() == {"match_count": 1}
+
+    delete_response = client.delete(f"/api/v1/product/alerts/profiles/{created['id']}")
+    assert delete_response.status_code == 204
+    assert client.get("/api/v1/product/alerts/profiles").json() == {"items": []}
+
+
+def test_product_watches_can_be_created_listed_and_deleted_per_workspace() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    create_response = client.post(
+        "/api/v1/product/watches",
+        json={"tender_id": "arce-current-calls:product-1", "active": True},
+    )
+    assert create_response.status_code == 201
+    created = create_response.json()
+    assert created["tender_id"] == "arce-current-calls:product-1"
+    assert created["tender_title"] == "Compra de insumos medicos"
+
+    list_response = client.get("/api/v1/product/watches")
+    assert list_response.status_code == 200
+    assert list_response.json()["items"][0]["id"] == created["id"]
+
+    delete_response = client.delete(f"/api/v1/product/watches/{created['id']}")
+    assert delete_response.status_code == 204
+    assert client.get("/api/v1/product/watches").json() == {"items": []}

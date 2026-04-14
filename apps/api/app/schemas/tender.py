@@ -90,9 +90,12 @@ class TenderSupplierEvidenceDocumentItem(BaseModel):
     evidence_score: int
     adjudication_candidate: bool = False
     adjudication_hint: str | None = None
+    resolution_classification: str | None = None
+    resolution_reason: str | None = None
     targeting_entry_name: str | None = None
     targeting_entry_bucket: str | None = None
     targeting_entry_rank: int | None = None
+    targeting_entry_resolution_classification: str | None = None
     targeting_reasons: list[str] = []
     matched_terms: list[str]
     supplier_fact_names: list[str]

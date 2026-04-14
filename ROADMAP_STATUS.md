@@ -1,12 +1,21 @@
 # ROADMAP STATUS
 
-Fecha de actualizacion: 2026-04-13
+Fecha de actualizacion: 2026-04-14
 
 ## Referencia vigente
 
-El roadmap maestro vigente para este repo es `roadmap_master_uy_public_sector_core_2026-03-29.md`.
+El roadmap maestro vigente para este repo es `roadmap_master_uy_public_sector_core_2026-04-13_v2_consolidated.md`.
 
 Este archivo de status se mantiene como vista operativa resumida y debe interpretarse alineado a esa referencia maestra.
+
+Drift relevante contra roadmap v2 al iniciar M8:
+
+- el repo real estaba mas avanzado en `procurement_uy` que en boundary reusable de plataforma
+- la UI operacional existente seguia siendo la unica surface visible; no existia `product surface` separada ni contratos `api/v1/product/*`
+- no existian `workspace`, `workspace_member` ni `user_preference`
+- `README.md` y este archivo seguian referenciando el roadmap 2026-03-29 como referencia principal
+- Neo4j seguia presente como infraestructura/proyeccion futura, no como capacidad operativa real
+- el siguiente foco natural ya no era otro `M7.x`, sino `M8 - Boundary + Workspace/Auth foundation + Product API contracts`
 
 ## Estado general
 
@@ -26,7 +35,268 @@ Milestone 5E: completado
 Milestone 6: completado (lite)
 Milestone 6.1: completado
 Milestone 6.2: completado
-Milestone 7: operativo endurecido con awards history soberana inicial, supplier link conservador, acquisition de supplier evidence, extraction legacy/archive, promotion a strong facts, linker-grade hardening, tax-id extraction tabular, adjudication evidence targeting, source metadata surfacing y metadata-driven prioritization en llamados vigentes (M7.11)
+Milestone 7: operativo endurecido con awards history soberana inicial, supplier link conservador, acquisition de supplier evidence, extraction legacy/archive, promotion a strong facts, linker-grade hardening, tax-id extraction tabular, adjudication evidence targeting, source metadata surfacing, metadata-driven prioritization y adjudication resolution discrimination en llamados vigentes (M7.12)
+Milestone 8: completado - boundary de plataforma, foundation minima de workspace/auth y contratos `api/v1/product/*`
+Milestone 9: completado - primera product surface procurement separada de `/app/` y consumiendo solo `api/v1/product/*`
+P-SUP: completado - supplier profile usable en `/product/`, consumiendo solo contratos `api/v1/product/*`
+P-TAX: completado - taxonomias y faceting inicial en `/product/`, consumiendo solo contratos `api/v1/product/*`
+P-ALERT: completado - saved searches, watches y alert profiles iniciales en `/product/`, usando foundation de workspace
+
+## Siguiente foco vigente
+
+El foco siguiente ya no es `M7.x`.
+
+El foco vigente despues de M9 pasa a ser:
+- o rollout incremental de tenancy/workspace sobre features user-facing nuevas
+- o slices siguientes de producto como `P-DOCQA`
+
+No conviene volver a rehacer arquitectura base ya cerrada en M8.
+
+## P-ALERT
+
+Objetivo: abrir el primer slice persistente de producto sobre la foundation minima de workspace/auth de M8, sin mezclar `/product/` con la consola operacional.
+
+Implementado en P-ALERT:
+
+- endpoints nuevos:
+  - `GET /api/v1/product/alerts/profiles`
+  - `POST /api/v1/product/alerts/profiles`
+  - `DELETE /api/v1/product/alerts/profiles/{id}`
+  - `GET /api/v1/product/watches`
+  - `POST /api/v1/product/watches`
+  - `DELETE /api/v1/product/watches/{id}`
+  - `POST /api/v1/product/alerts/preview`
+- persistencia minima nueva:
+  - `saved_searches`
+  - `alert_profiles`
+  - `tender_watches`
+- scope funcional en `/product/`:
+  - guardar el filtro actual como perfil simple
+  - previsualizar match count actual
+  - listar perfiles guardados del workspace
+  - crear y quitar watch sobre un tender
+  - listar watches del workspace
+
+Boundary y tenancy minima:
+
+- se usa `workspace_id` siempre
+- se asocia `workspace_member_id` cuando el contexto actual lo tiene
+- no se promete aislamiento completo del dominio legacy; el slice persistente queda acotado al carril de producto
+
+Validacion de P-ALERT:
+
+- `pytest tests/test_product_api.py tests/test_product_web_ui.py tests/test_migrations.py tests/test_web_ui.py -q`
+- resultado: `20 passed`
+- `pytest -q`
+- resultado: `96 passed`
+- validacion minima en Docker:
+  - `docker compose up -d --build api`
+  - `docker compose exec -T api alembic upgrade head`
+  - `GET /product/` -> `200`
+  - `GET /api/v1/product/alerts/profiles` -> `200`
+  - `POST /api/v1/product/alerts/preview` -> `200`
+  - `POST /api/v1/product/alerts/profiles` -> `201`
+  - `POST /api/v1/product/watches` -> `201`
+  - `DELETE` de los elementos creados de prueba -> `204`
+
+Limites abiertos despues de P-ALERT:
+
+- no hay scheduler/notifier real; `channels` queda persistido pero no ejecutado
+- no existe login UI pesada ni membresia avanzada
+- el match count de preview usa el estado actual del explorer; no dispara notificaciones reales todavia
+
+## P-TAX
+
+Objetivo: abrir taxonomias y faceting inicial utiles para la surface de producto sin mezclar `/product/` con la consola operacional.
+
+Implementado en P-TAX:
+
+- endpoint nuevo:
+  - `GET /api/v1/product/taxonomies/{type}/tree`
+- tipos soportados inicialmente:
+  - `procurement_type`
+  - `org_hierarchy`
+  - `sice`
+- shape estable:
+  - `{ nodes: [{ id, code, label, parent_id, children_count }] }`
+- faceting inicial en `/product/`:
+  - chips de `procurement_type`
+  - chips de `org_hierarchy`
+  - bloque visible de `sice` con degradacion honesta cuando no hay base suficiente
+- la UI sigue consumiendo solo:
+  - `GET /api/v1/product/tenders`
+  - `GET /api/v1/product/tenders/{id}`
+  - `GET /api/v1/product/filters/options`
+  - `GET /api/v1/product/suppliers/{rut}/profile`
+  - `GET /api/v1/product/taxonomies/{type}/tree`
+
+Degradacion honesta actual:
+
+- `procurement_type` sale de datos reales ya disponibles y es util hoy
+- `org_hierarchy` todavia no tiene inciso/UE materializados; se expone como nodos flat por organismo
+- `sice` devuelve `nodes=[]` mientras no exista una base suficientemente confiable en el contrato actual
+
+Validacion de P-TAX:
+
+- `pytest tests/test_product_api.py tests/test_product_web_ui.py tests/test_web_ui.py -q`
+- resultado: `17 passed`
+- `pytest -q`
+- resultado: `94 passed`
+- validacion manual minima en Docker:
+  - `docker compose up -d --build api`
+  - `docker compose exec -T api alembic upgrade head`
+  - `GET /product/` -> `200`
+  - `GET /api/v1/product/taxonomies/procurement_type/tree` -> `200`
+  - `GET /api/v1/product/taxonomies/sice/tree` -> `200` con `nodes=[]`
+
+Limites abiertos despues de P-TAX:
+
+- `org_hierarchy` todavia no baja a inciso/unidad ejecutora
+- `sice` sigue sin taxonomia explotable real en producto
+- todavia no hay saved searches, watches ni alert profiles
+
+## P-SUP
+
+Objetivo: llevar supplier enrichment al carril de producto sin usar endpoints ni payloads legacy de la UI operacional.
+
+Implementado en P-SUP:
+
+- endpoint nuevo y estable:
+  - `GET /api/v1/product/suppliers/{rut}/profile`
+- extension formal de `GET /api/v1/product/tenders/{id}` con:
+  - `supplier_summary`
+- nueva ruta de producto en `/product/`:
+  - `#/supplier/<rut>`
+- navegacion desde tender detail a supplier profile cuando existe supplier resuelto con evidencia suficiente
+- cards de producto para:
+  - identidad base
+  - RUPE / DGI / BCU con degradacion honesta
+  - awards history resumida
+  - organismos frecuentes
+  - cobertura / evidencia
+- manejo honesto de limites abiertos:
+  - `top_rubros` queda vacio cuando no hay taxonomia supplier-grade real
+  - `BCU` queda como `not_available` en el contrato actual
+  - si tender detail no trae `supplier_summary`, la UI no fuerza navegacion ni consulta legacy
+
+Validacion de P-SUP:
+
+- `pytest tests/test_product_api.py tests/test_product_web_ui.py tests/test_web_ui.py -q`
+- resultado: `15 passed`
+- `pytest -q`
+- resultado: `92 passed`
+- validacion manual minima en Docker:
+  - `docker compose up -d --build api`
+  - `docker compose exec -T api alembic upgrade head`
+  - `GET /product/` -> `200`
+  - `GET /api/v1/product/tenders?per_page=1` -> `200`
+  - `GET /api/v1/product/tenders/arce-current-calls:1330782` -> `200`
+  - `GET /api/v1/product/suppliers/0000097476/profile` -> `200`
+
+Drift / limites abiertos despues de P-SUP:
+
+- no existe todavia supplier search general en la product surface
+- `top_rubros` sigue esperando taxonomia product-grade real y no reutiliza categorias operativas
+- tenancy/workspace existe como foundation, pero no como rollout completo sobre features persistentes de producto
+
+## Milestone 8
+
+Objetivo: ejecutar `Boundary + Workspace/Auth foundation + Product API contracts` sin rehacer el vertical actual ni mezclar producto con la UI operacional.
+
+Implementado en M8:
+
+- tablas nuevas:
+  - `workspaces`
+  - `workspace_members`
+  - `user_preferences`
+- foundation minima de tenancy por `workspace`
+- roles iniciales:
+  - `admin`
+  - `member`
+  - `viewer`
+- contexto de desarrollo y tests por headers desacoplados:
+  - `X-Workspace-Slug`
+  - `X-Auth-Provider`
+  - `X-Auth-Subject`
+  - `X-Auth-Email`
+  - `X-Auth-Display-Name`
+- bootstrap local simple de workspace/member por defecto sin forzar login UI ni auth pesada
+- endpoints nuevos y separados de la capa operacional:
+  - `GET /api/v1/product/tenders`
+  - `GET /api/v1/product/tenders/{id}`
+  - `GET /api/v1/product/filters/options`
+- schemas y servicios de producto separados de los payloads legacy del dashboard operacional
+
+No implementado todavia en M8:
+
+- login UI
+- auth social
+- RLS real
+- `saved_search`, `tender_watch`, `alert_profile`
+- nueva `product surface`
+
+Validacion de M8:
+
+- `pytest -q` -> `87 passed`
+- `docker compose run --rm api alembic upgrade head` ejecutado en PostgreSQL del stack local
+
+Drift que sigue abierto despues de M8:
+
+- la `product surface` todavia no existia al cierre de M8; eso quedo resuelto luego en M9
+- el vertical sigue mas maduro que el core reusable general
+- Neo4j y graph siguen fuera del camino operativo
+
+## Milestone 9
+
+Objetivo: abrir la primera `product surface procurement` usable, separada de `/app/`, mas limpia visualmente y consumiendo solo contratos `api/v1/product/*`.
+
+Implementado en M9:
+
+- nueva surface de producto servida por la API en:
+  - `/product`
+  - `/product/`
+  - `/product/index.html`
+- explorer de tenders con:
+  - paginacion
+  - filtros basicos
+  - loading, empty y error states
+  - metadata visible: organismo, deadline, estado, tipo, score bucket y documentos
+- tender detail evidence-first con:
+  - titulo
+  - organismo
+  - fechas principales
+  - score visible
+  - documentos asociados
+  - items del contrato cuando existan
+  - source URL visible como `no disponible` cuando el contrato no la expone
+- navegacion separada de la UI operacional actual
+- sin uso de endpoints legacy:
+  - no usa `/api/v1/tenders`
+  - no usa `/api/v1/alerts`
+  - no usa `/api/v1/tasks`
+  - no usa `/api/v1/admin/*`
+  - no usa `/api/v1/discovery/*`
+
+Decision de implementacion en M9:
+
+- se eligio servir la nueva surface desde la misma API para no meter complejidad de deploy
+- se la separo fisicamente en `apps/product_web`
+- se la separo funcionalmente en `/product/`
+- la UI operacional existente en `/app/` quedo intacta
+
+Validacion de M9:
+
+- `pytest tests/test_product_api.py tests/test_product_web_ui.py tests/test_web_ui.py -q`
+- `13 passed`
+- `pytest -q`
+- `90 passed`
+
+Limites abiertos despues de M9:
+
+- aun no existe supplier profile nuevo dentro de la product surface
+- aun no existe taxonomia/faceting mas rica
+- tenancy existe como foundation, pero no como boundary completo sobre features user-facing persistentes
+- no hay doc Q&A ni saved searches
 
 ## Milestone 1
 
@@ -349,7 +619,7 @@ Validacion cerrada:
 - tests focalizados de downloader + policy, admin y UI en verde
 - `18 passed` en `tests/test_tender_documents.py`, `tests/test_admin.py`, `tests/test_web_ui.py`
 - reconstruccion real del stack con `docker compose up -d --build api worker`
-- `/app/` actualizado con `APP_VERSION=2026-04-11-m6.1-governance-1`
+- `/app/` actualizado con `APP_VERSION=2026-04-13-m7.11-prioritization-1`
 - `/api/v1/health/ui-version` actualizado
 - corrida controlada del downloader sobre DB aislada con evidencia de:
   - `download_now`
@@ -682,6 +952,33 @@ Validacion viva razonable cerrada:
     - M7.11 mejora claramente la seleccion del lote documental para `extract_document_text`
     - en `extract_structured_facts` la muestra viva reciente sigue limitada por la escasez de adjudicaciones con `RUT` explicito; no hubo salto observable aun en `award_supplier_tax_id`
     - el avance viene de priorizacion documental, no de matching mas laxo
+- validacion M7.12:
+  - fix obligatorio previo:
+    - `APP_VERSION` actualizado a `2026-04-13-m7.11-prioritization-1`
+    - `tests/test_web_ui.py` actualizado para `GET /api/v1/health/ui-version` y `window.__APP_VERSION__`
+  - cambio funcional:
+    - `classify_document_targeting(...)` ahora separa `real_adjudication` de `prorroga_ampliacion_modificacion`, `aprobacion_pliego_o_llamado`, `aclaracion_o_circular`, `resolution_generic` y `generic_formulario`
+    - la prioridad efectiva de `extract_document_text`, `extract_structured_facts` y `supplier_evidence_documents` usa esa discriminacion fina
+    - Discovery, Ops y tender enrichment exponen `resolution_classification` y `resolution_reason`
+  - surfaced nuevo:
+    - `GET /api/v1/downloads/queue` devuelve `resolution_classification` y `resolution_reason`
+    - `GET /api/v1/tenders/{id}/enrichment` devuelve `resolution_classification`, `resolution_reason` y `targeting_entry_resolution_classification`
+    - `GET /api/v1/admin/operations/summary` agrega `documents_administrative_resolution_like`
+  - tests en verde:
+    - `pytest tests/test_web_ui.py tests/test_discovery.py tests/test_admin.py tests/test_document_text.py tests/test_structured_facts.py tests/test_enrichment.py -q`
+    - resultado: `46 passed`
+  - validacion viva:
+    - `docker compose up -d --build api worker`
+    - `docker compose exec -T api alembic current` -> `20260413_0015 (head)`
+    - `docker compose exec -T api python -m worker.jobs.extract_document_text --limit 80` -> `documents_seen=80`, `documents_extracted=75`, `pages_written=618`
+    - `docker compose exec -T api python -m worker.jobs.extract_structured_facts --limit 80` -> `documents_seen=80`, `facts_written=87`
+    - `GET /api/v1/health/ui-version` devuelve `2026-04-13-m7.11-prioritization-1`
+    - `GET /api/v1/admin/operations/summary` devuelve `documents_adjudication_candidates=0`, `documents_administrative_resolution_like=670`, `documents_with_archive_entry_metadata=8`
+    - `GET /api/v1/tenders/arce-current-calls:1307102/enrichment` expone `resolution_classification=aclaracion_o_circular`, `resolution_reason=nombre/titulo sugiere circular` y `targeting_entry_resolution_classification=aclaracion_o_circular`
+  - conclusion honesta:
+    - M7.12 reduce la ambiguedad entre adjudicacion real y resoluciones/documentos administrativos parecidos
+    - la mejora observada viene de discriminacion y seleccion, no de matching mas laxo
+    - la fuente viva reciente sigue trayendo muy poca adjudicacion con `RUT` explicito; no hubo salto visible aun en `award_supplier_tax_id`
 - tests en verde:
   - `tests/test_enrichment.py`
   - `tests/test_document_text.py`
@@ -692,8 +989,9 @@ Validacion viva razonable cerrada:
   - M7.6 agrega regresiones para `award_supplier_tax_id`, `award_supplier_name`, documentos `completed_partial` y strongest fact visible en tender enrichment
   - M7.7 agrega regresiones para rechazo de `award_supplier_name` generico y para strongest fact linker-grade vs ruido contractual
   - M7.8 agrega regresiones para extraccion tabular `award_supplier_tax_id + award_supplier_name` y para prioridad de `tax_id` como strongest fact en tender enrichment
-  - M7.10 agrega regresiones para persistencia de metadata de adjunto, metadata estructurada por archive entry y surfaced fields nuevos en admin/discovery/document APIs/tender enrichment
-  - M7.11 agrega regresiones para aplicar prioridad efectiva antes del `limit` en `extract_document_text` y `extract_structured_facts`, y para mantener arriba la evidencia supplier mas util en tender enrichment
+- M7.10 agrega regresiones para persistencia de metadata de adjunto, metadata estructurada por archive entry y surfaced fields nuevos en admin/discovery/document APIs/tender enrichment
+- M7.11 agrega regresiones para aplicar prioridad efectiva antes del `limit` en `extract_document_text` y `extract_structured_facts`, y para mantener arriba la evidencia supplier mas util en tender enrichment
+- M7.12 agrega regresiones para `APP_VERSION` vigente y para clasificacion fina de adjudicacion real vs prorroga/aprobacion/aclaracion/pliego en discovery, ops, tender enrichment y prioridades documentales
 
 Parcial / honesto:
 
@@ -720,6 +1018,7 @@ Parcial / honesto:
   - siguen quedando casos sin procesar o parciales en archives complejos, protegidos, muy grandes o con entries no soportados
 - aun con M7.10, la metadata de origen y de archive entry mejora mucho la trazabilidad y la clasificacion, pero no sustituye evidencia de adjudicacion explicita cuando el adjunto reciente solo trae pliegos o circulares genericas
 - aun con M7.11, la priorizacion basada en metadata mejora mucho la composicion del lote a procesar, pero no crea `award_supplier_tax_id` nuevos cuando la fuente viva reciente sigue sin traer RUT explicito de adjudicacion
+- aun con M7.12, la discriminacion fina evita inflar resoluciones administrativas como si fueran adjudicacion real, pero no puede inventar adjudicaciones utiles cuando el llamado reciente solo publica circulares, prorrogas o aprobaciones sin identidad supplier explicita
 
 Riesgos o ajustes detectados y cerrados durante la recuperacion:
 

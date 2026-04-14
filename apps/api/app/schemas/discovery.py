@@ -105,6 +105,8 @@ class DownloadQueueItem(BaseModel):
     decision_reason: str
     adjudication_candidate: bool = False
     adjudication_hint: str | None = None
+    resolution_classification: str | None = None
+    resolution_reason: str | None = None
     supplier_evidence_candidate: bool = False
     supplier_evidence_hint: str | None = None
     low_value_document: bool = False

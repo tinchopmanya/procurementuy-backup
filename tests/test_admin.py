@@ -318,7 +318,8 @@ def test_admin_operations_summary_endpoint() -> None:
     payload = response.json()
     assert payload["kpis"]["tenders_total"] == 2
     assert payload["kpis"]["documents_total"] == 3
-    assert payload["kpis"]["documents_adjudication_candidates"] == 1
+    assert payload["kpis"]["documents_adjudication_candidates"] == 0
+    assert payload["kpis"]["documents_administrative_resolution_like"] == 1
     assert payload["kpis"]["documents_with_archive_entry_metadata"] == 0
     assert payload["kpis"]["documents_low_value"] == 2
     assert payload["documents"]["documents_with_text"] == 2

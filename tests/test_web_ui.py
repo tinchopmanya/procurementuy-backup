@@ -24,7 +24,7 @@ def test_web_ui_is_served_from_api() -> None:
     assert "Suppliers" in response.text
     assert "Explainable Ops Dashboard" in response.text
     assert "Lineage simple" in response.text
-    assert 'window.__APP_VERSION__ = "2026-04-12-m7-enrichment-1";' in response.text
+    assert 'window.__APP_VERSION__ = "2026-04-14-baseline-consolidate-1";' in response.text
     assert "const API_MAX_PAGE_SIZE = 100;" in response.text
     assert "limit=200" not in response.text
     assert response.headers["cache-control"] == "no-store, no-cache, must-revalidate"
@@ -140,5 +140,5 @@ def test_web_ui_version_health_endpoint_exposes_active_ui_version() -> None:
     assert response.json() == {
         "status": "ok",
         "service": "ui",
-        "version": "2026-04-12-m7-enrichment-1",
+        "version": "2026-04-14-baseline-consolidate-1",
     }

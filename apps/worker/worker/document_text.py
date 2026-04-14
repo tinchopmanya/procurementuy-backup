@@ -83,6 +83,8 @@ class SelectedArchiveEntry:
     entry_rank: int
     targeting_bucket: str
     targeting_reasons: list[str]
+    resolution_classification: str | None = None
+    resolution_reason: str | None = None
 
 
 class NativePdfExtractor(Protocol):
@@ -530,6 +532,8 @@ class ExtractDocumentTextService:
                     entry_rank=rank,
                     targeting_bucket=targeting.targeting_label,
                     targeting_reasons=targeting.targeting_reasons,
+                    resolution_classification=targeting.resolution_classification,
+                    resolution_reason=targeting.resolution_reason,
                 )
             )
         return selected
@@ -565,6 +569,8 @@ class ExtractDocumentTextService:
                             "archive_entry_rank": entry.entry_rank,
                             "targeting_bucket": entry.targeting_bucket,
                             "targeting_reasons": entry.targeting_reasons,
+                            "resolution_classification": entry.resolution_classification,
+                            "resolution_reason": entry.resolution_reason,
                         },
                     )
                 )
@@ -604,6 +610,8 @@ class ExtractDocumentTextService:
                 "entry_ext": entry.entry_ext,
                 "targeting_bucket": entry.targeting_bucket,
                 "targeting_reasons": entry.targeting_reasons,
+                "resolution_classification": entry.resolution_classification,
+                "resolution_reason": entry.resolution_reason,
                 "entry_rank": entry.entry_rank,
                 "status": "issue" if entry.entry_name in issue_by_entry else "readable",
                 "detail": issue_by_entry.get(entry.entry_name),
@@ -614,6 +622,7 @@ class ExtractDocumentTextService:
             "archive_entry_summaries": summaries,
             "archive_prioritized_entry_name": summaries[0]["entry_name"] if summaries else None,
             "archive_prioritized_entry_bucket": summaries[0]["targeting_bucket"] if summaries else None,
+            "archive_prioritized_entry_resolution_classification": summaries[0]["resolution_classification"] if summaries else None,
         }
         if pages and issues:
             return ExtractionAttempt(

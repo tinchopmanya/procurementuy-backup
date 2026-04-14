@@ -1234,12 +1234,14 @@
                     <div class="submeta">
                       <span>Score: ${escapeHtml(formatNumber(doc.evidence_score || 0))}</span>
                       <span>${doc.adjudication_candidate ? `adjudication_candidate` : `sin adjudication targeting`}</span>
+                      <span>${escapeHtml(doc.resolution_classification || "sin resolution classification")}</span>
                       <span>${doc.low_value_document ? `low_value_document` : `not low value`}</span>
                       <span>${escapeHtml((doc.matched_terms || []).join(", ") || "sin matched_terms")}</span>
                       <span>${escapeHtml((doc.supplier_fact_names || []).join(", ") || "sin supplier facts")}</span>
                     </div>
-                    ${doc.targeting_entry_name ? `<div class="muted">Archive entry: <code>${escapeHtml(doc.targeting_entry_name)}</code>${doc.targeting_entry_rank ? ` | rank ${escapeHtml(doc.targeting_entry_rank)}` : ""}${doc.targeting_entry_bucket ? ` | ${escapeHtml(doc.targeting_entry_bucket)}` : ""}</div>` : ""}
+                    ${doc.targeting_entry_name ? `<div class="muted">Archive entry: <code>${escapeHtml(doc.targeting_entry_name)}</code>${doc.targeting_entry_rank ? ` | rank ${escapeHtml(doc.targeting_entry_rank)}` : ""}${doc.targeting_entry_bucket ? ` | ${escapeHtml(doc.targeting_entry_bucket)}` : ""}${doc.targeting_entry_resolution_classification ? ` | ${escapeHtml(doc.targeting_entry_resolution_classification)}` : ""}</div>` : ""}
                     ${doc.adjudication_hint ? `<div class="muted">Targeting: ${escapeHtml(doc.adjudication_hint)}</div>` : ""}
+                    ${doc.resolution_reason ? `<div class="muted">Resolution class: ${escapeHtml(doc.resolution_reason)}</div>` : ""}
                     ${(doc.targeting_reasons || []).length ? `<div class="muted">Reasons: ${escapeHtml(doc.targeting_reasons.join(" | "))}</div>` : ""}
                     ${doc.low_value_reason ? `<div class="muted">Low value: ${escapeHtml(doc.low_value_reason)}</div>` : ""}
                     <div class="muted">Strong fact: ${escapeHtml(doc.strongest_supplier_fact_name || "sin fact fuerte")} ${doc.strongest_supplier_fact_confidence !== null && doc.strongest_supplier_fact_confidence !== undefined ? `(${escapeHtml(doc.strongest_supplier_fact_confidence)})` : ""}</div>
@@ -1505,6 +1507,7 @@
             total_downloaded_mb: 0,
             documents_with_text: 0,
             documents_adjudication_candidates: 0,
+            documents_administrative_resolution_like: 0,
             documents_with_archive_entry_metadata: 0,
             documents_with_supplier_evidence: 0,
             tenders_with_supplier_evidence: 0,
@@ -1559,6 +1562,7 @@
                 <div class="stat"><span class="stat-label">Peso total descargado</span><span class="stat-value">${formatMb(summary.kpis.total_downloaded_mb)}</span></div>
                 <div class="stat"><span class="stat-label">Texto extraido</span><span class="stat-value">${formatNumber(summary.kpis.documents_with_text)}</span></div>
                 <div class="stat"><span class="stat-label">Docs adjudication target</span><span class="stat-value">${formatNumber(summary.kpis.documents_adjudication_candidates)}</span></div>
+                <div class="stat"><span class="stat-label">Docs admin-like</span><span class="stat-value">${formatNumber(summary.kpis.documents_administrative_resolution_like)}</span></div>
                 <div class="stat"><span class="stat-label">Docs con archive metadata</span><span class="stat-value">${formatNumber(summary.kpis.documents_with_archive_entry_metadata)}</span></div>
                 <div class="stat"><span class="stat-label">Docs con supplier evidence</span><span class="stat-value">${formatNumber(summary.kpis.documents_with_supplier_evidence)}</span></div>
                 <div class="stat"><span class="stat-label">Tenders con supplier evidence</span><span class="stat-value">${formatNumber(summary.kpis.tenders_with_supplier_evidence)}</span></div>
@@ -1961,7 +1965,7 @@
                     `<strong>${escapeHtml(item.dataset_title)}</strong><div class="muted">${escapeHtml(item.dataset_key)}</div>`,
                     `${escapeHtml(item.resource_name)}<div class="muted">${escapeHtml(item.source_title || item.source_label || item.resource_url)}</div>`,
                     escapeHtml(item.format_hint || "unknown"),
-                    `${item.adjudication_candidate ? `<strong>adjudication_candidate</strong>` : item.supplier_evidence_candidate ? `<strong>supplier_evidence_candidate</strong>` : item.low_value_document ? `<strong>low_value_document</strong>` : `baseline`}<div class="muted">${escapeHtml(item.adjudication_hint || item.supplier_evidence_hint || item.low_value_reason || "")}</div>`,
+                    `${item.adjudication_candidate ? `<strong>adjudication_candidate</strong>` : item.supplier_evidence_candidate ? `<strong>supplier_evidence_candidate</strong>` : item.low_value_document ? `<strong>low_value_document</strong>` : `baseline`}<div class="muted">${escapeHtml(item.resolution_classification || item.adjudication_hint || item.supplier_evidence_hint || item.low_value_reason || "")}</div><div class="muted">${escapeHtml(item.resolution_reason || "")}</div>`,
                     escapeHtml(item.size_mb !== null ? formatMb(item.size_mb) : "Sin tamano"),
                     escapeHtml(item.total_score !== null && item.total_score !== undefined ? item.total_score : "Sin score"),
                     `<strong>${escapeHtml(item.decision)}</strong><div class="muted">${escapeHtml(item.decision_reason)}</div>`,

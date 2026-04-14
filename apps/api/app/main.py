@@ -11,10 +11,10 @@ from procurement_utils.settings import get_settings
 
 
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
+PRODUCT_WEB_DIR = Path(__file__).resolve().parents[2] / "product_web"
 
 
-def _render_app_shell() -> HTMLResponse:
-    index_path = WEB_DIR / "index.html"
+def _render_shell(index_path: Path) -> HTMLResponse:
     html = index_path.read_text(encoding="utf-8")
     rendered = html.replace("__APP_VERSION_VALUE__", APP_VERSION)
     return HTMLResponse(content=rendered, headers=APP_SHELL_HEADERS)
@@ -37,9 +37,17 @@ def create_app() -> FastAPI:
         @application.get("/app/", include_in_schema=False)
         @application.get("/app/index.html", include_in_schema=False)
         def app_shell() -> HTMLResponse:
-            return _render_app_shell()
+            return _render_shell(WEB_DIR / "index.html")
 
         application.mount("/app", StaticFiles(directory=WEB_DIR, html=True), name="web")
+    if PRODUCT_WEB_DIR.exists():
+        @application.get("/product", include_in_schema=False)
+        @application.get("/product/", include_in_schema=False)
+        @application.get("/product/index.html", include_in_schema=False)
+        def product_shell() -> HTMLResponse:
+            return _render_shell(PRODUCT_WEB_DIR / "index.html")
+
+        application.mount("/product", StaticFiles(directory=PRODUCT_WEB_DIR, html=True), name="product-web")
     return application
 
 

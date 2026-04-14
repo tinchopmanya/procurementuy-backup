@@ -146,6 +146,20 @@ def test_procurement_document_governance_marks_targeting_flags() -> None:
     service.ensure_procurement_document_governance(
         tender_external_id="arce-current-calls:targeting-2",
         source_record_id="targeting-2",
+        document_type="anexo",
+        file_name="resolucion_prorroga.pdf",
+        source_title="Resolucion de prorroga",
+        source_label="Resolucion de prorroga",
+        source_link_text="Resolucion de prorroga",
+        source_link_context="xml:aclaraciones_adj/aclaracion/@texto",
+        source_url="https://example.test/resolucion_prorroga.pdf",
+        storage_path="docs/resolucion_prorroga.pdf",
+        probe_content_type="application/pdf",
+        probe_size_bytes=1536,
+    )
+    service.ensure_procurement_document_governance(
+        tender_external_id="arce-current-calls:targeting-3",
+        source_record_id="targeting-3",
         document_type="pliego",
         file_name="pliego_general.pdf",
         source_url="https://example.test/pliego_general.pdf",
@@ -158,15 +172,22 @@ def test_procurement_document_governance_marks_targeting_flags() -> None:
     assert queue.status_code == 200
     items = queue.json()["items"]
     adjudication_item = next(item for item in items if item["resource_name"] == "adjunto_1.zip")
+    prorroga_item = next(item for item in items if item["resource_name"] == "resolucion_prorroga.pdf")
     low_value_item = next(item for item in items if item["resource_name"] == "pliego_general.pdf")
 
     assert adjudication_item["adjudication_candidate"] is True
     assert adjudication_item["supplier_evidence_candidate"] is True
+    assert adjudication_item["resolution_classification"] == "real_adjudication"
     assert adjudication_item["source_title"] == "Resolucion de adjudicacion ACME"
     assert adjudication_item["source_label"] == "Resolucion de adjudicacion ACME"
     assert "adjudicacion" in (adjudication_item["adjudication_hint"] or "")
     assert adjudication_item["low_value_document"] is False
 
+    assert prorroga_item["adjudication_candidate"] is False
+    assert prorroga_item["resolution_classification"] == "prorroga_ampliacion_modificacion"
+    assert "prorroga" in (prorroga_item["resolution_reason"] or "")
+
     assert low_value_item["adjudication_candidate"] is False
     assert low_value_item["low_value_document"] is True
+    assert low_value_item["resolution_classification"] == "generic_formulario"
     assert "pliego" in (low_value_item["low_value_reason"] or "")

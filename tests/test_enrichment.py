@@ -897,9 +897,11 @@ def test_tender_enrichment_resolves_supplier_from_document_text_when_facts_are_m
     assert "216684990015" in payload["suppliers"][0]["source_snippet"]
     assert payload["supplier_evidence_documents"][0]["source_label"] == "Adjunto proveedor adjudicatario"
     assert payload["supplier_evidence_documents"][0]["source_link_context"] == "xml:aclaraciones_adj/aclaracion/@texto"
+    assert payload["supplier_evidence_documents"][0]["resolution_classification"] == "real_adjudication"
     assert payload["supplier_evidence_documents"][0]["targeting_entry_name"] == "Acta adjudicacion.xlsx"
     assert payload["supplier_evidence_documents"][0]["targeting_entry_bucket"] == "adjudication_candidate"
     assert payload["supplier_evidence_documents"][0]["targeting_entry_rank"] == 1
+    assert payload["supplier_evidence_documents"][0]["targeting_entry_resolution_classification"] == "real_adjudication"
 
 
 def test_tender_enrichment_does_not_link_buyer_rut_as_supplier() -> None:
@@ -929,6 +931,7 @@ def test_tender_enrichment_marks_award_tax_id_as_linker_grade() -> None:
     assert payload["supplier_evidence_documents"][0]["strongest_supplier_fact_grade"] == "linker_grade"
     assert payload["supplier_evidence_documents"][0]["strongest_supplier_fact_reason"] == "RUT explicito en contexto de adjudicacion."
     assert payload["supplier_evidence_documents"][0]["adjudication_candidate"] is True
+    assert payload["supplier_evidence_documents"][0]["resolution_classification"] == "real_adjudication"
     assert "adjudic" in (payload["supplier_evidence_documents"][0]["adjudication_hint"] or "")
 
 

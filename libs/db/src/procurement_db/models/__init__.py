@@ -9,9 +9,16 @@ from procurement_db.models.scoring import TenderScore
 from procurement_db.models.source_ingestion import IngestionRun, RawRecord, SourceSnapshot, SourceSystem
 from procurement_db.models.tender import Tender
 from procurement_db.models.workflow import WorkflowTask
+from procurement_db.models.workspace import AlertProfile, SavedSearch, TenderWatch, UserPreference, Workspace, WorkspaceMember
 
 registry = [
     Organization,
+    Workspace,
+    WorkspaceMember,
+    UserPreference,
+    SavedSearch,
+    AlertProfile,
+    TenderWatch,
     Tender,
     Alert,
     Document,

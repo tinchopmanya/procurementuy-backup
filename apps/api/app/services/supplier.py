@@ -331,6 +331,7 @@ def _document_supplier_evidence_items(session, tender_id: uuid.UUID, organizatio
                 "targeting_entry_name": None,
                 "targeting_entry_bucket": None,
                 "targeting_entry_rank": None,
+                "targeting_entry_resolution_classification": None,
                 "targeting": classify_document_targeting(
                     document_type=row.document_type,
                     file_name=row.file_name,
@@ -369,10 +370,13 @@ def _document_supplier_evidence_items(session, tender_id: uuid.UUID, organizatio
                     current["targeting_entry_name"] = entry_name
                     current["targeting_entry_bucket"] = entry_metadata.get("targeting_bucket") or entry_targeting.targeting_label
                     current["targeting_entry_rank"] = entry_metadata.get("archive_entry_rank")
+                    current["targeting_entry_resolution_classification"] = entry_metadata.get("resolution_classification") or entry_targeting.resolution_classification
             if current.get("targeting_entry_bucket") is None and entry_metadata.get("targeting_bucket"):
                 current["targeting_entry_bucket"] = entry_metadata.get("targeting_bucket")
             if current.get("targeting_entry_rank") is None and entry_metadata.get("archive_entry_rank"):
                 current["targeting_entry_rank"] = entry_metadata.get("archive_entry_rank")
+            if current.get("targeting_entry_resolution_classification") is None and entry_metadata.get("resolution_classification"):
+                current["targeting_entry_resolution_classification"] = entry_metadata.get("resolution_classification")
         if row.fact_name in (*SUPPLIER_TAX_FACTS, *SUPPLIER_NAME_FACTS):
             supplier_name = row.fact_value_text or row.fact_value
             if row.fact_name in SUPPLIER_NAME_FACTS and looks_generic_supplier_name(supplier_name):
@@ -452,9 +456,12 @@ def _document_supplier_evidence_items(session, tender_id: uuid.UUID, organizatio
                 "evidence_score": evidence_score,
                 "adjudication_candidate": targeting.adjudication_candidate,
                 "adjudication_hint": targeting.adjudication_hint,
+                "resolution_classification": targeting.resolution_classification,
+                "resolution_reason": targeting.resolution_reason,
                 "targeting_entry_name": current["targeting_entry_name"],
                 "targeting_entry_bucket": current.get("targeting_entry_bucket"),
                 "targeting_entry_rank": current.get("targeting_entry_rank"),
+                "targeting_entry_resolution_classification": current.get("targeting_entry_resolution_classification"),
                 "targeting_reasons": targeting.targeting_reasons,
                 "matched_terms": matched_terms,
                 "supplier_fact_names": supplier_fact_names,
@@ -485,6 +492,8 @@ def _document_supplier_evidence_items(session, tender_id: uuid.UUID, organizatio
                                 "entry_name": item["targeting_entry_name"],
                                 "entry_rank": item["targeting_entry_rank"],
                                 "targeting_bucket": item["targeting_entry_bucket"],
+                                "resolution_classification": item["targeting_entry_resolution_classification"],
+                                "resolution_reason": item["resolution_reason"],
                                 "targeting_reasons": item["targeting_reasons"],
                             }
                         ]

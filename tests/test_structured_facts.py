@@ -321,11 +321,30 @@ def test_extract_structured_facts_service_prioritizes_metadata_rich_documents_be
             text_extraction_status="completed",
             text_extracted_at=datetime(2026, 4, 8, 1, 31, tzinfo=UTC),
         )
+        admin_like = Document(
+            tender=tender,
+            document_type="aclaracion_llamado",
+            file_name="resolucion_prorroga.pdf",
+            title="Resolucion de prorroga",
+            metadata_json={
+                "source_title": "Resolucion de prorroga",
+                "source_label": "Resolucion de prorroga",
+                "source_link_context": "xml:aclaraciones_adj/aclaracion/@texto",
+            },
+            source_url="https://example.test/resolucion_prorroga.pdf",
+            storage_path="docs/resolucion_prorroga.pdf",
+            sha256="b" * 64,
+            mime_type="application/pdf",
+            downloaded_at=datetime(2026, 4, 8, 3, 30, tzinfo=UTC),
+            text_extraction_status="completed",
+            text_extracted_at=datetime(2026, 4, 8, 3, 31, tzinfo=UTC),
+        )
         session.add_all(
             [
                 tender,
                 baseline,
                 targeted,
+                admin_like,
                 DocumentPageText(
                     document=baseline,
                     page_number=1,
@@ -338,11 +357,18 @@ def test_extract_structured_facts_service_prioritizes_metadata_rich_documents_be
                     text_content=PAGE_7_AWARD_TABLE,
                     extraction_method="pdf_native_pypdf",
                 ),
+                DocumentPageText(
+                    document=admin_like,
+                    page_number=1,
+                    text_content="Resolucion de prorroga del llamado.",
+                    extraction_method="pdf_native_pypdf",
+                ),
             ]
         )
         session.commit()
         session.refresh(baseline)
         session.refresh(targeted)
+        session.refresh(admin_like)
 
     service = ExtractStructuredFactsService(session_manager)
     result = service.run(limit=1)
@@ -352,11 +378,13 @@ def test_extract_structured_facts_service_prioritizes_metadata_rich_documents_be
 
     with session_manager.session() as session:
         baseline_facts = session.scalars(select(ExtractedFact).where(ExtractedFact.document_id == baseline.id)).all()
+        admin_like_facts = session.scalars(select(ExtractedFact).where(ExtractedFact.document_id == admin_like.id)).all()
         targeted_facts = session.scalars(
             select(ExtractedFact).where(ExtractedFact.document_id == targeted.id).order_by(ExtractedFact.fact_name.asc())
         ).all()
 
     assert baseline_facts == []
+    assert admin_like_facts == []
     assert [fact.fact_name for fact in targeted_facts] == ["award_supplier_name", "award_supplier_tax_id"]
 
 

@@ -4,7 +4,7 @@ Base operativa de procurement intelligence para Uruguay, con foco actual en volv
 
 ## Estado actual
 
-Este repo continua desde Milestone 1 completado, alineado con el roadmap maestro vigente `roadmap_master_uy_public_sector_core_2026-03-29.md`.
+Este repo continua desde Milestone 1 completado, alineado con el roadmap maestro vigente `roadmap_master_uy_public_sector_core_2026-04-13_v2_consolidated.md`.
 
 La base actual ya cubre un flujo operativo minimo:
 
@@ -17,6 +17,7 @@ La base actual ya cubre un flujo operativo minimo:
 - extraccion estructurada deterministic-first con evidencia
 - scoring, alerts y workflow tasks explicables
 - UI minima en `apps/web` servida por la API en `/app/`
+- product surface inicial separada en `apps/product_web` servida por la API en `/product/`
 - filtros y orden basicos para operacion diaria
 - dashboard operativo explicable en `#/ops` con funnel, descargas, origenes, issues y lineage simple
 - discovery/governance lite en `#/discovery` con catalogo, score, decisiones, queue y rechazados
@@ -29,9 +30,27 @@ La base actual ya cubre un flujo operativo minimo:
 - M7.9 con adjudication evidence targeting explicable en `#/discovery`, `#/ops` y tender detail, sin relajar el linker conservador
 - M7.10 con persistencia de source metadata (`source_title`, `source_label`, `source_link_text`, `source_link_context`) y archive-entry evidence surfacing estructurado en API/UI/Ops
 - M7.11 con metadata-driven evidence prioritization para reordenar `extract_document_text`, `extract_structured_facts` y `supplier_evidence_documents` usando metadata de adjunto y archive entries
+- M7.12 con adjudication resolution discrimination para separar adjudicacion real de prorroga/ampliacion/modificacion, aprobacion de pliego/llamado y aclaracion/circular sin tocar el linker conservador
 - carga defensiva en UI para que Inbox/Ops no caigan por una sola request fallida
 - paginacion y orden client-side en Inbox, Alerts, Tasks y descargas recientes de Ops
 - estados de loading, empty y error en vistas principales
+- M9 con surface de producto separada de la UI operacional, consumiendo solo:
+  - `GET /api/v1/product/tenders`
+  - `GET /api/v1/product/tenders/{id}`
+  - `GET /api/v1/product/filters/options`
+- P-SUP con supplier profile de producto en `/product/`, consumiendo solo:
+  - `GET /api/v1/product/suppliers/{rut}/profile`
+  - `supplier_summary` dentro de `GET /api/v1/product/tenders/{id}`
+- P-TAX con taxonomias y faceting inicial en `/product/`, consumiendo solo:
+  - `GET /api/v1/product/taxonomies/{type}/tree`
+- P-ALERT con persistencia minima de producto en `/product/`, consumiendo solo:
+  - `GET /api/v1/product/alerts/profiles`
+  - `POST /api/v1/product/alerts/profiles`
+  - `DELETE /api/v1/product/alerts/profiles/{id}`
+  - `GET /api/v1/product/watches`
+  - `POST /api/v1/product/watches`
+  - `DELETE /api/v1/product/watches/{id}`
+  - `POST /api/v1/product/alerts/preview`
 
 Fuera de alcance por ahora:
 
@@ -97,6 +116,7 @@ Servicios principales:
 
 - API: `http://localhost:8000`
 - Web operativa: `http://localhost:8000/app/`
+- Web de producto: `http://localhost:8000/product/`
 - Swagger: `http://localhost:8000/docs`
 - PostgreSQL: `localhost:5432`
 - Neo4j Browser: `http://localhost:7474`
@@ -109,6 +129,11 @@ Servicios principales:
 - `GET /api/v1/health/neo4j`
 - `GET /api/v1/health/ui-version`
 - `GET /api/v1/tenders`
+- `GET /api/v1/product/tenders`
+- `GET /api/v1/product/suppliers/{rut}/profile`
+- `GET /api/v1/product/taxonomies/{type}/tree`
+- `GET /api/v1/product/alerts/profiles`
+- `GET /api/v1/product/watches`
 - `GET /api/v1/alerts`
 - `GET /api/v1/tasks`
 - `GET /api/v1/tenders/{id}/score`
@@ -121,6 +146,7 @@ Invoke-RestMethod http://localhost:8000/api/v1/health
 Invoke-RestMethod http://localhost:8000/api/v1/health/db
 Invoke-RestMethod http://localhost:8000/api/v1/health/neo4j
 Invoke-RestMethod http://localhost:8000/api/v1/tenders
+Invoke-RestMethod http://localhost:8000/api/v1/product/tenders
 Invoke-RestMethod http://localhost:8000/api/v1/alerts
 Invoke-RestMethod http://localhost:8000/api/v1/tasks
 ```
@@ -166,6 +192,35 @@ Con Docker:
 ```powershell
 docker compose run --rm api pytest
 ```
+
+## Surface de producto
+
+La surface de `/product/` sigue separada de `/app/` y consume solo contratos de producto.
+
+Flujos hoy visibles:
+
+- `#/tenders`
+- `#/tender/<external_id>`
+- `#/supplier/<rut>`
+
+Faceting inicial disponible:
+
+- `procurement_type` desde taxonomia de producto util hoy
+- `org_hierarchy` como nodos flat por organismo mientras no exista jerarquia completa inciso/UE
+- `sice` visible como carril futuro, devolviendo estructura consistente aunque todavia no tenga nodos
+
+Persistencia minima disponible:
+
+- guardar el filtro actual como `saved search` + `alert profile`
+- previsualizar match count actual
+- crear y quitar `watch` por tender
+- listar perfiles y watches del workspace actual
+
+Regla de boundary:
+
+- `/product/` no usa `/api/v1/tenders`
+- `/product/` no usa `/api/v1/suppliers/*`
+- cualquier dato nuevo para producto debe entrar por `api/v1/product/*`
 
 ## Ingesta ARCE current calls
 
@@ -317,8 +372,8 @@ Que ve Ops/UI a partir de M6.1:
 Validacion real cerrada para M6.1:
 
 - reconstruccion del stack Docker con `docker compose up -d --build api worker`
-- `/app/` servido por el contenedor actualizado con `window.__APP_VERSION__ = "2026-04-11-m6.1-governance-1";`
-- `/api/v1/health/ui-version` devuelve `2026-04-11-m6.1-governance-1`
+- `/app/` servido por el contenedor actualizado con `window.__APP_VERSION__ = "2026-04-13-m7.11-prioritization-1";`
+- `/api/v1/health/ui-version` devuelve `2026-04-13-m7.11-prioritization-1`
 - corrida controlada del downloader sobre DB aislada con evidencia de:
   - un documento `download_now`
   - un documento `priorizable_large` -> `deferred_large_file`
@@ -726,6 +781,33 @@ Validacion real cerrada en esta iteracion:
     - M7.11 mejora claramente la seleccion del lote documental para `extract_document_text`
     - en `extract_structured_facts` la muestra viva reciente sigue limitada por la escasez de adjudicaciones con `RUT` explicito; no hubo salto observable todavia en `award_supplier_tax_id`
     - la mejora viene de priorizacion, no de matching mas laxo
+- Validacion M7.12:
+  - fix previo obligatorio:
+    - `apps/api/app/core/ui.py` ahora expone `APP_VERSION = "2026-04-13-m7.11-prioritization-1"`
+    - `tests/test_web_ui.py` valida el string nuevo en `/api/v1/health/ui-version` y en `window.__APP_VERSION__`
+  - discriminacion fina nueva:
+    - `classify_document_targeting(...)` ya no trata `resolucion` como sinónimo de adjudicacion
+    - ahora expone `resolution_classification` y `resolution_reason` con buckets deterministas: `real_adjudication`, `prorroga_ampliacion_modificacion`, `aprobacion_pliego_o_llamado`, `aclaracion_o_circular`, `resolution_generic`, `generic_formulario`
+    - la prioridad efectiva de `extract_document_text`, `extract_structured_facts` y `supplier_evidence_documents` usa esa discriminacion para despromover documentos administrativos parecidos a adjudicacion
+  - surfaced en API/UI/Ops:
+    - `GET /api/v1/downloads/queue` ahora incluye `resolution_classification` y `resolution_reason`
+    - `GET /api/v1/tenders/{id}/enrichment` expone `resolution_classification`, `resolution_reason` y `targeting_entry_resolution_classification` por documento de evidencia supplier
+    - `GET /api/v1/admin/operations/summary` agrega `documents_administrative_resolution_like`
+    - `#/ops`, `#/discovery` y tender detail muestran la clasificacion nueva y sus razones
+  - tests en verde:
+    - `pytest tests/test_web_ui.py tests/test_discovery.py tests/test_admin.py tests/test_document_text.py tests/test_structured_facts.py tests/test_enrichment.py -q`
+  - validacion viva:
+    - `docker compose up -d --build api worker`
+    - `docker compose exec -T api alembic current` -> `20260413_0015 (head)`
+    - `docker compose exec -T api python -m worker.jobs.extract_document_text --limit 80` -> `documents_seen=80`, `documents_extracted=75`, `pages_written=618`
+    - `docker compose exec -T api python -m worker.jobs.extract_structured_facts --limit 80` -> `documents_seen=80`, `facts_written=87`
+    - `GET /api/v1/health/ui-version` devuelve `2026-04-13-m7.11-prioritization-1`
+    - `GET /api/v1/admin/operations/summary` devuelve `documents_adjudication_candidates=0`, `documents_administrative_resolution_like=670`, `documents_with_archive_entry_metadata=8`
+    - `GET /api/v1/tenders/arce-current-calls:1307102/enrichment` ya muestra `resolution_classification=aclaracion_o_circular`, `resolution_reason=nombre/titulo sugiere circular` y `targeting_entry_resolution_classification=aclaracion_o_circular`
+  - conclusion honesta:
+    - M7.12 mejora la discriminacion y la explicabilidad de resoluciones/documentos administrativos en la muestra viva reciente
+    - la mejora observada viene de mejor clasificacion y seleccion, no de matching mas laxo
+    - la fuente viva reciente sigue trayendo muy poca adjudicacion con `RUT` explicito; por eso todavia no aparece salto visible en `award_supplier_tax_id`
 - tests nuevos:
   - `tests/test_enrichment.py` cubre syncs controlados y endpoints de supplier/tender enrichment
   - se agregaron regresiones para fallback BCU degradado, chunking RUPE y deduplicacion intra-batch
@@ -736,8 +818,9 @@ Validacion real cerrada en esta iteracion:
   - M7.6 agrega regresiones para `award_supplier_tax_id`, `award_supplier_name`, documentos `completed_partial` y strongest fact visible en tender enrichment
   - M7.7 agrega regresiones para rechazo de `award_supplier_name` generico y para clasificacion API de strongest fact linker-grade vs ruido contractual
   - M7.8 agrega regresiones para extraccion tabular `award_supplier_tax_id + award_supplier_name` y para prioridad de `tax_id` como strongest fact en tender enrichment
-  - M7.10 agrega regresiones para metadata de origen del adjunto, metadata estructurada por archive entry y surfaced fields nuevos en discovery/admin/document APIs/tender enrichment
-  - M7.11 agrega regresiones para aplicar prioridad efectiva antes del `limit` en `extract_document_text` y `extract_structured_facts`, y para mantener arriba la evidencia supplier mas util en tender enrichment
+- M7.10 agrega regresiones para metadata de origen del adjunto, metadata estructurada por archive entry y surfaced fields nuevos en discovery/admin/document APIs/tender enrichment
+- M7.11 agrega regresiones para aplicar prioridad efectiva antes del `limit` en `extract_document_text` y `extract_structured_facts`, y para mantener arriba la evidencia supplier mas util en tender enrichment
+- M7.12 agrega regresiones para `APP_VERSION` vigente y para discriminar adjudicacion real vs prorroga/aclaracion/pliego dentro de queue, ops, tender enrichment y prioridades documentales
 
 Hardening adicional vigente al 2026-04-09:
 
@@ -794,7 +877,7 @@ Corregido en esta iteracion:
 - `Inbox` mantiene `limit <= 100` en el HTML servido por `/app/`
 - el app shell (`/app`, `/app/`, `/app/index.html`) ya no se sirve por `StaticFiles`; ahora sale por una ruta explicita con HTMLResponse para evitar que Starlette responda `304 Not Modified` sobre el `index.html`
 - la respuesta HTML del app shell ahora sale con `Cache-Control: no-store, no-cache, must-revalidate`, `Pragma: no-cache` y `Expires: 0`, sin `ETag` ni `Last-Modified`
-- la version activa del frontend queda visible como `window.__APP_VERSION__ = "2026-04-11-ops-fix-1"` y tambien en `GET /api/v1/health/ui-version`
+- la version activa del frontend queda visible como `window.__APP_VERSION__ = "2026-04-13-m7.11-prioritization-1"` y tambien en `GET /api/v1/health/ui-version`
 - todos los fetch base de `Inbox` quedaron centralizados en `API_MAX_PAGE_SIZE = 100` para `tenders`, `alerts` y `tasks`
 - los endpoints de `Ops` dejaron de seleccionar blobs completos y pasaron a usar agregados y columnas minimas, calculando tamano con `length(content_bytes)`; tambien se optimizo `downloads/recent`
 - manejo explicito de errores de red por endpoint
@@ -804,8 +887,8 @@ Corregido en esta iteracion:
 
 Como verificar la version activa del frontend:
 
-- abrir `http://localhost:8000/app/` y confirmar en el HTML servido `window.__APP_VERSION__ = "2026-04-11-ops-fix-1"`
-- revisar el status bar de la UI, que ahora muestra `ui 2026-04-11-ops-fix-1`
+- abrir `http://localhost:8000/app/` y confirmar en el HTML servido `window.__APP_VERSION__ = "2026-04-13-m7.11-prioritization-1"`
+- revisar el status bar de la UI, que ahora muestra `ui 2026-04-13-m7.11-prioritization-1`
 - consultar `GET /api/v1/health/ui-version`
 
 ## Abrir documentos desde la UI
@@ -827,6 +910,8 @@ En Docker Compose local, el worker espera a que PostgreSQL y Neo4j esten `health
 
 `apps/web` contiene una UI minima, estatica y sin build step para volver operable el flujo actual.
 
+`apps/product_web` contiene una surface de producto inicial, tambien estatica y sin build step, separada del dashboard operacional y consumiendo solo contratos `api/v1/product/*`.
+
 Pantallas incluidas:
 
 - inbox de oportunidades con score, buckets, filtros operativos y orden por deadline o score
@@ -836,6 +921,8 @@ Pantallas incluidas:
 
 La UI se sirve desde la misma API en `http://localhost:8000/app/` para evitar complejidad extra de despliegue o CORS en este milestone.
 
+La nueva surface de producto se sirve desde la misma API en `http://localhost:8000/product/`, pero no comparte rutas ni payloads con la capa operacional.
+
 Vistas operativas actuales:
 
 - `#/inbox`
@@ -843,6 +930,11 @@ Vistas operativas actuales:
 - `#/tasks`
 - `#/discovery`
 - `#/ops`
+
+Surface de producto actual:
+
+- `http://localhost:8000/product/#/tenders`
+- `http://localhost:8000/product/#/tender/{external_id}`
 
 Validacion manual real cerrada el 2026-04-08 sobre Docker local:
 

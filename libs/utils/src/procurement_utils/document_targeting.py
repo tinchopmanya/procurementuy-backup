@@ -2,19 +2,48 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+import unicodedata
 
 
-ADJUDICATION_KEYWORDS: tuple[tuple[str, str], ...] = (
-    ("adjud", "nombre/titulo sugiere adjudicacion"),
-    ("resol", "nombre/titulo sugiere resolucion"),
-    ("fallo", "nombre/titulo sugiere fallo de adjudicacion"),
-    ("acta", "nombre/titulo sugiere acta"),
+REAL_ADJUDICATION_KEYWORDS: tuple[tuple[str, str], ...] = (
+    ("adjudic", "nombre/titulo sugiere adjudicacion real"),
+    ("fallo de adjudic", "nombre/titulo sugiere fallo de adjudicacion"),
+    ("fallo adjudic", "nombre/titulo sugiere fallo de adjudicacion"),
+    ("acta adjudic", "nombre/titulo sugiere acta de adjudicacion"),
     ("cuadro compar", "nombre/titulo sugiere cuadro comparativo"),
     ("comparativ", "nombre/titulo sugiere comparativo de ofertas"),
     ("oferta econ", "nombre/titulo sugiere oferta economica"),
     ("propuesta econ", "nombre/titulo sugiere propuesta economica"),
     ("empresa adjudicataria", "nombre/titulo menciona empresa adjudicataria"),
     ("proveedor adjudicatario", "nombre/titulo menciona proveedor adjudicatario"),
+    ("se adjudica a", "texto sugiere adjudicacion directa"),
+    ("adjudicase", "texto sugiere adjudicacion directa"),
+)
+GENERIC_RESOLUTION_KEYWORDS: tuple[tuple[str, str], ...] = (
+    ("resolucion", "nombre/titulo sugiere resolucion"),
+    ("resol", "nombre/titulo sugiere resolucion"),
+    ("acta", "nombre/titulo sugiere acta"),
+    ("fallo", "nombre/titulo sugiere fallo"),
+)
+EXTENSION_MODIFICATION_KEYWORDS: tuple[tuple[str, str], ...] = (
+    ("prorroga", "nombre/titulo sugiere prorroga"),
+    ("ampliacion", "nombre/titulo sugiere ampliacion"),
+    ("modificacion", "nombre/titulo sugiere modificacion"),
+    ("complementaria", "nombre/titulo sugiere resolucion complementaria"),
+    ("complementario", "nombre/titulo sugiere resolucion complementaria"),
+)
+APPROVAL_KEYWORDS: tuple[tuple[str, str], ...] = (
+    ("aprobacion de llamado", "nombre/titulo sugiere aprobacion de llamado"),
+    ("aprobacion del llamado", "nombre/titulo sugiere aprobacion de llamado"),
+    ("aprobacion de pliego", "nombre/titulo sugiere aprobacion de pliego"),
+    ("aprobacion del pliego", "nombre/titulo sugiere aprobacion de pliego"),
+    ("aprueba llamado", "nombre/titulo sugiere aprobacion de llamado"),
+    ("aprueba pliego", "nombre/titulo sugiere aprobacion de pliego"),
+)
+CLARIFICATION_KEYWORDS: tuple[tuple[str, str], ...] = (
+    ("circular", "nombre/titulo sugiere circular"),
+    ("aclaracion", "nombre/titulo sugiere aclaracion"),
+    ("enmienda", "nombre/titulo sugiere enmienda"),
 )
 SUPPLIER_EVIDENCE_KEYWORDS: tuple[tuple[str, str], ...] = (
     ("proveedor", "nombre/titulo sugiere proveedor"),
@@ -50,6 +79,8 @@ TARGETING_PRIORITY_BY_LABEL = {
 class DocumentTargeting:
     adjudication_candidate: bool
     adjudication_hint: str | None
+    resolution_classification: str | None
+    resolution_reason: str | None
     supplier_evidence_candidate: bool
     supplier_evidence_hint: str | None
     low_value_document: bool
@@ -64,12 +95,41 @@ class DocumentPriorityContext:
     targeting_label: str
     targeting_priority: int
     targeting_reasons: list[str]
+    resolution_classification: str | None
+    resolution_reason: str | None
     prioritized_entry_name: str | None
     prioritized_entry_rank: int | None
 
 
+def _normalize_text(value: str | None) -> str:
+    normalized = unicodedata.normalize("NFKD", value or "")
+    return "".join(ch for ch in normalized if not unicodedata.combining(ch)).strip().lower()
+
+
 def _haystack(*values: str | None) -> str:
-    return " ".join((value or "").strip().lower() for value in values if value).strip()
+    return " ".join(_normalize_text(value) for value in values if value).strip()
+
+
+def _priority_for_targeting(*, targeting_label: str, resolution_classification: str | None) -> int:
+    if targeting_label == "adjudication_candidate":
+        return 0
+    if targeting_label == "supplier_evidence_candidate":
+        return {
+            "resolution_generic": 2,
+            "aclaracion_o_circular": 3,
+            "aprobacion_pliego_o_llamado": 4,
+            "prorroga_ampliacion_modificacion": 5,
+            "generic_formulario": 6,
+        }.get(resolution_classification or "baseline", 1)
+    if targeting_label == "low_value_document":
+        return 6
+    return {
+        "resolution_generic": 2,
+        "aclaracion_o_circular": 4,
+        "aprobacion_pliego_o_llamado": 5,
+        "prorroga_ampliacion_modificacion": 5,
+        "generic_formulario": 6,
+    }.get(resolution_classification or "baseline", 3)
 
 
 def classify_document_targeting(
@@ -84,39 +144,67 @@ def classify_document_targeting(
     entry_name: str | None = None,
 ) -> DocumentTargeting:
     haystack = _haystack(document_type, file_name, title, source_label, link_text, link_context, entry_name)
-    adjudication_hint = next((hint for token, hint in ADJUDICATION_KEYWORDS if token in haystack), None)
+    extension_reason = next((hint for token, hint in EXTENSION_MODIFICATION_KEYWORDS if token in haystack), None)
+    approval_reason = next((hint for token, hint in APPROVAL_KEYWORDS if token in haystack), None)
+    clarification_reason = next((hint for token, hint in CLARIFICATION_KEYWORDS if token in haystack), None)
+    adjudication_hint = next((hint for token, hint in REAL_ADJUDICATION_KEYWORDS if token in haystack), None)
+    generic_resolution_reason = next((hint for token, hint in GENERIC_RESOLUTION_KEYWORDS if token in haystack), None)
     supplier_hint = next((hint for token, hint in SUPPLIER_EVIDENCE_KEYWORDS if token in haystack), None)
     keyword_supplier_hint = supplier_hint
     low_value_reason = next((hint for token, hint in LOW_VALUE_KEYWORDS if token in haystack), None)
 
-    adjudication_candidate = bool(adjudication_hint) or (document_type or "").lower() in {"aclaracion_adjudicacion", "adjudicacion"}
+    resolution_classification = None
+    resolution_reason = None
+    if extension_reason:
+        resolution_classification = "prorroga_ampliacion_modificacion"
+        resolution_reason = extension_reason
+    elif approval_reason:
+        resolution_classification = "aprobacion_pliego_o_llamado"
+        resolution_reason = approval_reason
+    elif adjudication_hint or (document_type or "").lower() == "adjudicacion":
+        resolution_classification = "real_adjudication"
+        resolution_reason = adjudication_hint or "document_type sugiere adjudicacion real"
+    elif clarification_reason or (document_type or "").lower() in {"aclaracion_llamado", "aclaracion_adjudicacion"}:
+        resolution_classification = "aclaracion_o_circular"
+        resolution_reason = clarification_reason or "document_type sugiere aclaracion/circular"
+    elif generic_resolution_reason:
+        resolution_classification = "resolution_generic"
+        resolution_reason = generic_resolution_reason
+    elif low_value_reason:
+        resolution_classification = "generic_formulario"
+        resolution_reason = low_value_reason
+
+    adjudication_candidate = resolution_classification == "real_adjudication"
     supplier_evidence_candidate = adjudication_candidate or bool(supplier_hint)
     if not supplier_evidence_candidate and (effective_format or "").lower() in TEXTUAL_EVIDENCE_FORMATS:
         supplier_evidence_candidate = True
         supplier_hint = "formato textual/office/archive util para capturar evidencia supplier"
-    low_value_document = bool(low_value_reason) and not adjudication_candidate and not bool(keyword_supplier_hint)
+    low_value_document = resolution_classification == "generic_formulario" and not adjudication_candidate and not bool(keyword_supplier_hint)
 
     if adjudication_candidate:
         targeting_label = "adjudication_candidate"
-        targeting_priority = 0
     elif supplier_evidence_candidate and not low_value_document:
         targeting_label = "supplier_evidence_candidate"
-        targeting_priority = 1
     elif low_value_document:
         targeting_label = "low_value_document"
-        targeting_priority = 3
     else:
         targeting_label = "baseline"
-        targeting_priority = 2
+
+    targeting_priority = _priority_for_targeting(
+        targeting_label=targeting_label,
+        resolution_classification=resolution_classification,
+    )
 
     targeting_reasons: list[str] = []
-    for reason in (adjudication_hint, supplier_hint, low_value_reason):
+    for reason in (resolution_reason, adjudication_hint, supplier_hint, low_value_reason):
         if reason and reason not in targeting_reasons:
             targeting_reasons.append(reason)
 
     return DocumentTargeting(
         adjudication_candidate=adjudication_candidate,
         adjudication_hint=adjudication_hint,
+        resolution_classification=resolution_classification,
+        resolution_reason=resolution_reason,
         supplier_evidence_candidate=supplier_evidence_candidate,
         supplier_evidence_hint=supplier_hint,
         low_value_document=low_value_document,
@@ -151,13 +239,19 @@ def document_priority_context(
     effective_priority = document_targeting.targeting_priority
     effective_label = document_targeting.targeting_label
     effective_reasons = list(document_targeting.targeting_reasons)
+    effective_resolution_classification = document_targeting.resolution_classification
+    effective_resolution_reason = document_targeting.resolution_reason
     prioritized_entry_name = None
     prioritized_entry_rank = None
 
     summaries = metadata.get("archive_entry_summaries") or []
     for summary in summaries:
         entry_label = str(summary.get("targeting_bucket") or "baseline")
-        entry_priority = TARGETING_PRIORITY_BY_LABEL.get(entry_label, 2)
+        entry_resolution_classification = summary.get("resolution_classification")
+        entry_priority = _priority_for_targeting(
+            targeting_label=entry_label,
+            resolution_classification=entry_resolution_classification,
+        )
         entry_rank = summary.get("entry_rank")
         entry_name = summary.get("entry_name")
         should_promote = (
@@ -172,6 +266,8 @@ def document_priority_context(
             continue
         effective_priority = entry_priority
         effective_label = entry_label
+        effective_resolution_classification = entry_resolution_classification
+        effective_resolution_reason = summary.get("resolution_reason")
         prioritized_entry_name = entry_name
         prioritized_entry_rank = entry_rank if isinstance(entry_rank, int) else None
         effective_reasons = []
@@ -183,6 +279,8 @@ def document_priority_context(
         targeting_label=effective_label,
         targeting_priority=effective_priority,
         targeting_reasons=effective_reasons,
+        resolution_classification=effective_resolution_classification,
+        resolution_reason=effective_resolution_reason,
         prioritized_entry_name=prioritized_entry_name,
         prioritized_entry_rank=prioritized_entry_rank,
     )

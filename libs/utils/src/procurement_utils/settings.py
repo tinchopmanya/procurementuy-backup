@@ -39,6 +39,11 @@ class Settings(BaseSettings):
         alias="DGI_WSDL_URL",
     )
     dgi_cache_ttl_hours: int = Field(default=24, alias="DGI_CACHE_TTL_HOURS")
+    default_workspace_slug: str = Field(default="local-dev", alias="DEFAULT_WORKSPACE_SLUG")
+    default_workspace_name: str = Field(default="Local Development Workspace", alias="DEFAULT_WORKSPACE_NAME")
+    default_auth_provider: str = Field(default="dev_local", alias="DEFAULT_AUTH_PROVIDER")
+    default_auth_subject: str = Field(default="local-dev-user", alias="DEFAULT_AUTH_SUBJECT")
+    enable_dev_workspace_bootstrap: bool = Field(default=True, alias="ENABLE_DEV_WORKSPACE_BOOTSTRAP")
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", case_sensitive=False, extra="ignore")
 

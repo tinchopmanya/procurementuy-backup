@@ -1,0 +1,223 @@
+from datetime import date, datetime
+
+from pydantic import BaseModel, Field
+
+
+class ProductTenderListItem(BaseModel):
+    id: str
+    title: str
+    org_id: str | None = None
+    org_name: str | None = None
+    procurement_type: str | None = None
+    published_at: datetime | None = None
+    deadline: datetime | None = None
+    score_bucket: str | None = None
+    docs_count: int = 0
+    status: str
+
+
+class ProductTenderListResponse(BaseModel):
+    items: list[ProductTenderListItem]
+    total: int
+    page: int
+    per_page: int
+
+
+class ProductTenderDocumentItem(BaseModel):
+    id: str
+    filename: str
+    pages: int = 0
+    parsed: bool = False
+
+
+class ProductTenderScore(BaseModel):
+    opportunity: float | None = None
+    risk: float | None = None
+    bucket: str | None = None
+
+
+class ProductTenderSupplierSummary(BaseModel):
+    rut: str
+    name: str | None = None
+    link_basis: str | None = None
+    link_confidence: float | None = None
+    evidence_status: str | None = None
+
+
+class ProductTenderItemSummary(BaseModel):
+    description: str
+    quantity: float | None = None
+    unit: str | None = None
+    catalog_code: str | None = None
+
+
+class ProductTenderDetailResponse(BaseModel):
+    id: str
+    title: str
+    org_name: str | None = None
+    org_id: str | None = None
+    procurement_type: str | None = None
+    published_at: datetime | None = None
+    deadline: datetime | None = None
+    score: ProductTenderScore
+    documents: list[ProductTenderDocumentItem]
+    items: list[ProductTenderItemSummary] = Field(default_factory=list)
+    source_url: str | None = None
+    evidence_snapshot_id: str | None = None
+    supplier_summary: ProductTenderSupplierSummary | None = None
+
+
+class ProductFilterOption(BaseModel):
+    id: str
+    name: str
+
+
+class ProductCodeLabelOption(BaseModel):
+    code: str
+    label: str
+
+
+class ProductFilterOptionsResponse(BaseModel):
+    orgs: list[ProductFilterOption]
+    procurement_types: list[ProductCodeLabelOption]
+    statuses: list[ProductCodeLabelOption]
+
+
+class ProductTenderListQuery(BaseModel):
+    page: int = 1
+    per_page: int = 20
+    org_id: str | None = None
+    procurement_type: str | None = None
+    date_from: date | None = None
+    date_to: date | None = None
+    status: str | None = None
+    q: str | None = None
+
+
+class ProductSupplierRegistrationStatus(BaseModel):
+    status: str | None = None
+    checked_at: datetime | None = None
+    note: str | None = None
+
+
+class ProductSupplierRegistrations(BaseModel):
+    rupe: ProductSupplierRegistrationStatus
+    dgi: ProductSupplierRegistrationStatus
+    bcu: ProductSupplierRegistrationStatus
+
+
+class ProductSupplierTopOrgItem(BaseModel):
+    org_name: str
+    count: int
+
+
+class ProductSupplierTopRubroItem(BaseModel):
+    rubro: str
+    count: int
+
+
+class ProductSupplierRecentAwardItem(BaseModel):
+    tender_id: str
+    tender_title: str
+    org_name: str | None = None
+    published_at: datetime | None = None
+    amount_uyu: float | None = None
+    amount_reference: float | None = None
+    amount_currency: str | None = None
+    source_type: str | None = None
+    source_url: str | None = None
+
+
+class ProductSupplierEvidenceSummary(BaseModel):
+    coverage: str
+    notes: list[str] = Field(default_factory=list)
+    sources: list[str] = Field(default_factory=list)
+
+
+class ProductSupplierProfileResponse(BaseModel):
+    rut: str
+    name: str | None = None
+    aliases: list[str] = Field(default_factory=list)
+    registrations: ProductSupplierRegistrations
+    awards_count: int = 0
+    top_orgs: list[ProductSupplierTopOrgItem] = Field(default_factory=list)
+    top_rubros: list[ProductSupplierTopRubroItem] = Field(default_factory=list)
+    recent_awards: list[ProductSupplierRecentAwardItem] = Field(default_factory=list)
+    historical_amount_uyu: float | None = None
+    last_activity_at: datetime | None = None
+    evidence_summary: ProductSupplierEvidenceSummary
+
+
+class ProductTaxonomyNode(BaseModel):
+    id: str
+    code: str
+    label: str
+    parent_id: str | None = None
+    children_count: int = 0
+
+
+class ProductTaxonomyTreeResponse(BaseModel):
+    nodes: list[ProductTaxonomyNode] = Field(default_factory=list)
+
+
+class ProductSavedSearchFilter(BaseModel):
+    org_id: str | None = None
+    procurement_type: str | None = None
+    date_from: date | None = None
+    date_to: date | None = None
+    status: str | None = None
+    q: str | None = None
+
+
+class ProductAlertProfileCreateRequest(BaseModel):
+    name: str
+    filter_config: ProductSavedSearchFilter
+    notify_on_new: bool = True
+    frequency: str = "daily"
+    channels: list[str] = Field(default_factory=lambda: ["inbox"])
+    active: bool = True
+
+
+class ProductAlertProfileItem(BaseModel):
+    id: str
+    saved_search_id: str
+    workspace_id: str
+    name: str
+    filter_config: ProductSavedSearchFilter
+    notify_on_new: bool = True
+    frequency: str
+    channels: list[str] = Field(default_factory=list)
+    active: bool = True
+    match_count: int = 0
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class ProductAlertProfileListResponse(BaseModel):
+    items: list[ProductAlertProfileItem] = Field(default_factory=list)
+
+
+class ProductWatchCreateRequest(BaseModel):
+    tender_id: str
+    active: bool = True
+
+
+class ProductWatchItem(BaseModel):
+    id: str
+    workspace_id: str
+    tender_id: str
+    tender_title: str | None = None
+    active: bool = True
+    created_at: datetime | None = None
+
+
+class ProductWatchListResponse(BaseModel):
+    items: list[ProductWatchItem] = Field(default_factory=list)
+
+
+class ProductAlertPreviewRequest(BaseModel):
+    filter_config: ProductSavedSearchFilter
+
+
+class ProductAlertPreviewResponse(BaseModel):
+    match_count: int
