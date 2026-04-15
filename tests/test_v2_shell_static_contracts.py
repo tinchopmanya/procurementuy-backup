@@ -190,6 +190,8 @@ def test_graph_v1_surface_contract_and_demo_scaffold_exist() -> None:
     assert "function zoomGraph(direction)" in graph_index
     assert "function buildVisNode(node, options = {})" in graph_index
     assert "function buildVisEdge(edge, options = {})" in graph_index
+    assert "function deselectAndFitGraph()" in graph_index
+    assert 'network.on("click", ({ nodes: selected }) => {' in graph_index
     assert "navigator.clipboard.writeText" in graph_index
     assert 'window.history.pushState({}, "", nextUrl);' in graph_index
     assert "window.GraphV1Adapters" in graph_adapters
