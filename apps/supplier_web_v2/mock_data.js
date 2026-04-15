@@ -6,7 +6,7 @@
         name: "Tecnologia Medica del Sur SAS",
         tax_id: "219999990019",
         executive_summary:
-          "Proveedor con fuerte presencia en equipamiento hospitalario; buena recurrencia de adjudicaciones públicas y cobertura documental suficiente para evaluación comercial inicial.",
+          "Proveedor activo en compras de salud pública, con volumen sostenido y foco en equipamiento crítico. Buena señal comercial para oportunidades hospitalarias, con monitoreo de concentración por comprador.",
       },
       compliance: {
         rupe_status: "vigente",
@@ -19,14 +19,14 @@
         historical_amount_uyu: 128400000,
         last_activity_at: "2026-03-28T12:00:00Z",
         top_buyers: [
-          { name: "ASSE", count: 12 },
-          { name: "MSP", count: 7 },
-          { name: "Hospital de Clínicas", count: 5 },
+          { name: "ASSE", count: 12, amount_uyu: 51900000 },
+          { name: "MSP", count: 7, amount_uyu: 30800000 },
+          { name: "Hospital de Clínicas", count: 5, amount_uyu: 17400000 },
         ],
         top_categories: [
-          { name: "Equipamiento médico", count: 18 },
-          { name: "Insumos hospitalarios", count: 11 },
-          { name: "Mantenimiento técnico", count: 6 },
+          { name: "Equipamiento médico", count: 18, amount_uyu: 76400000 },
+          { name: "Insumos hospitalarios", count: 11, amount_uyu: 32100000 },
+          { name: "Mantenimiento técnico", count: 6, amount_uyu: 14200000 },
         ],
       },
       related_awards: [
@@ -44,6 +44,32 @@
           amount_uyu: 9300000,
           published_at: "2025-12-03T13:30:00Z",
         },
+        {
+          tender_id: "TDR-2025-00841",
+          tender_title: "Reposición de bombas de infusión",
+          buyer_name: "ASSE",
+          amount_uyu: 5800000,
+          published_at: "2025-10-18T11:10:00Z",
+        },
+      ],
+      commercial_signals: [
+        {
+          title: "Alta actividad reciente",
+          detail: "3 adjudicaciones relevantes en los últimos 6 meses dentro de salud pública.",
+          tone: "positive",
+        },
+        {
+          title: "Concentración por comprador",
+          detail: "ASSE representa el mayor volumen histórico; conviene diversificar pipeline comercial.",
+          tone: "watch",
+        },
+      ],
+      risk_comments: [
+        {
+          title: "Dependencia de ciclos presupuestales sector salud",
+          detail: "El desempeño comercial puede variar por ventanas de compra concentradas en organismos sanitarios.",
+          level: "medio",
+        },
       ],
     },
     "000000000000": {
@@ -52,7 +78,7 @@
         name: "Proveedor sin cobertura",
         tax_id: "000000000000",
         executive_summary:
-          "Cobertura limitada: se muestran solo señales base del proveedor hasta incorporar fuentes adicionales.",
+          "Cobertura limitada: se muestran señales base hasta incorporar evidencia adicional y mayor histórico de adjudicaciones.",
       },
       compliance: {
         rupe_status: null,
@@ -68,6 +94,14 @@
         top_categories: [],
       },
       related_awards: [],
+      commercial_signals: [],
+      risk_comments: [
+        {
+          title: "Cobertura insuficiente",
+          detail: "Sin adjudicaciones trazables suficientes para inferencia comercial robusta.",
+          level: "alto",
+        },
+      ],
     },
   };
 

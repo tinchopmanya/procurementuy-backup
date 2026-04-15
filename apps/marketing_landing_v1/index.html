@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ProcurementUY · Landing comercial v1</title>
+    <style>
+      :root {
+        --bg: #070d18;
+        --panel: #101d34;
+        --panel-soft: #172a49;
+        --line: #334f75;
+        --text: #edf3ff;
+        --muted: #9db1d1;
+        --brand: #80dbff;
+        --ok: #93eac1;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background:
+          radial-gradient(circle at 15% -10%, rgba(89, 135, 255, 0.26), transparent 34%),
+          linear-gradient(180deg, #070d18 0%, #0c1628 100%);
+        color: var(--text);
+        font-family: Inter, "Segoe UI", system-ui, sans-serif;
+      }
+      .page { min-height: 100vh; }
+      .container { max-width: 1160px; margin: 0 auto; padding: 24px 20px 44px; }
+      .kicker {
+        display: inline-flex;
+        padding: 6px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        background: rgba(128, 219, 255, 0.08);
+        color: var(--brand);
+        text-transform: uppercase;
+        letter-spacing: .09em;
+        font-size: .72rem;
+        font-weight: 700;
+      }
+      h1, h2, h3, p { margin: 0; }
+      .hero {
+        border: 1px solid var(--line);
+        border-radius: 22px;
+        background: linear-gradient(160deg, rgba(16,29,52,.97), rgba(11,20,36,.99));
+        padding: 26px;
+      }
+      .hero h1 {
+        margin-top: 14px;
+        font-size: clamp(1.9rem, 3.4vw, 3rem);
+        line-height: 1.12;
+      }
+      .hero p {
+        margin-top: 12px;
+        max-width: 78ch;
+        color: var(--muted);
+        line-height: 1.5;
+      }
+      .cta-row {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-top: 18px;
+      }
+      .btn {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 10px 14px;
+        text-decoration: none;
+        color: var(--text);
+        font-weight: 600;
+      }
+      .btn.primary {
+        background: #1c456d;
+        border-color: #5d8fc9;
+      }
+      .btn.secondary {
+        background: #132741;
+      }
+      .section {
+        margin-top: 14px;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: linear-gradient(165deg, rgba(16,29,52,.94), rgba(10,18,33,.96));
+        padding: 18px;
+      }
+      .section-title {
+        font-size: 1.2rem;
+        margin-top: 8px;
+      }
+      .section-sub {
+        margin-top: 8px;
+        color: var(--muted);
+        line-height: 1.45;
+      }
+      .grid-3, .grid-2 {
+        display: grid;
+        gap: 10px;
+        margin-top: 14px;
+      }
+      .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .card {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--panel-soft);
+        padding: 12px;
+      }
+      .card h3 { font-size: 1rem; }
+      .card p {
+        margin-top: 6px;
+        color: var(--muted);
+        line-height: 1.45;
+        font-size: .95rem;
+      }
+      .step {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 10px;
+        align-items: start;
+      }
+      .badge {
+        width: 28px;
+        height: 28px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        display: grid;
+        place-items: center;
+        color: var(--ok);
+        font-weight: 700;
+      }
+      .quote {
+        border-left: 3px solid #5a89c3;
+        padding-left: 10px;
+        color: var(--muted);
+        line-height: 1.5;
+      }
+      .final-cta {
+        text-align: left;
+      }
+      .micro {
+        margin-top: 8px;
+        font-size: .9rem;
+        color: var(--muted);
+      }
+      @media (max-width: 960px) {
+        .grid-3, .grid-2 { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <main class="container">
+        <section class="hero">
+          <span class="kicker">Procurement intelligence</span>
+          <h1>ProcurementUY</h1>
+          <p>
+            Plataforma B2B para equipos que compiten en licitaciones con un enfoque evidence-first.
+            Unifica pricing, competencia, riesgo y viabilidad comercial para decidir mejor, con trazabilidad.
+          </p>
+          <div class="cta-row">
+            <a href="#" class="btn primary">Solicitar demo guiada</a>
+            <a href="#" class="btn secondary">Ver piloto de 30 días</a>
+          </div>
+          <p class="micro">Sin promesas mágicas: decisiones más sólidas, con mejor contexto y evidencia verificable.</p>
+        </section>
+
+        <section class="section">
+          <span class="kicker">Bloques de valor</span>
+          <h2 class="section-title">Capacidades clave para competir con más criterio</h2>
+          <p class="section-sub">Cada módulo está orientado a reducir incertidumbre comercial sin reemplazar el juicio del equipo.</p>
+          <div class="grid-3">
+            <article class="card">
+              <h3>Tender dossier / decision workspace</h3>
+              <p>Resumen accionable del llamado, con foco en requisitos críticos y señales de decisión.</p>
+            </article>
+            <article class="card">
+              <h3>Documentos clave y evidencia</h3>
+              <p>Contexto documental priorizado para entender bases, comparativos y criterios de evaluación.</p>
+            </article>
+            <article class="card">
+              <h3>Graph de relaciones</h3>
+              <p>Relaciones entre organismos, proveedores y adjudicaciones para detectar patrones relevantes.</p>
+            </article>
+            <article class="card">
+              <h3>Radar de riesgos</h3>
+              <p>Alertas tempranas sobre exposición operativa, concentración y señales de riesgo comercial.</p>
+            </article>
+            <article class="card">
+              <h3>Benchmark de precios</h3>
+              <p>Precios adjudicados observados para calibrar rangos y discutir hipótesis de oferta.</p>
+            </article>
+            <article class="card">
+              <h3>Concentración y viabilidad</h3>
+              <p>Lectura de presión competitiva y escenarios de viabilidad para definir estrategia de bid.</p>
+            </article>
+          </div>
+        </section>
+
+        <section class="section">
+          <span class="kicker">Cómo funciona</span>
+          <h2 class="section-title">Detectar · Entender · Decidir</h2>
+          <p class="section-sub">Flujo corto para pasar de información dispersa a decisiones comerciales defendibles.</p>
+          <div class="grid-3">
+            <article class="card step">
+              <div class="badge">1</div>
+              <div>
+                <h3>Detectar</h3>
+                <p>Identificá llamados y cambios de contexto que impactan precio, riesgo y probabilidad de éxito.</p>
+              </div>
+            </article>
+            <article class="card step">
+              <div class="badge">2</div>
+              <div>
+                <h3>Entender</h3>
+                <p>Contrastá benchmark histórico, costo estimado y presión competitiva con trazabilidad de fuentes.</p>
+              </div>
+            </article>
+            <article class="card step">
+              <div class="badge">3</div>
+              <div>
+                <h3>Decidir y competir mejor</h3>
+                <p>Definí la oferta con escenarios comparables y una lectura prudente de viabilidad comercial.</p>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section class="section">
+          <span class="kicker">Credibilidad</span>
+          <h2 class="section-title">Lenguaje sobrio, evidencia trazable y prudencia analítica</h2>
+          <div class="grid-2">
+            <article class="card">
+              <h3>Para equipos B2B que rinden cuentas</h3>
+              <p>La plataforma prioriza señales explicables y supuestos visibles para conversaciones internas y comité.</p>
+            </article>
+            <article class="card">
+              <h3>Sin claims exagerados</h3>
+              <p>No promete adjudicaciones ni resultados garantizados. Apoya decisiones con contexto verificable.</p>
+            </article>
+          </div>
+          <p class="quote" style="margin-top: 12px;">
+            “ProcurementUY está diseñado para reducir ruido en procesos de licitación: más claridad de escenario,
+            mejor justificación comercial y decisiones con respaldo documental.”
+          </p>
+        </section>
+
+        <section class="section final-cta">
+          <span class="kicker">Próximo paso</span>
+          <h2 class="section-title">Coordiná una demo comercial o un piloto controlado</h2>
+          <p class="section-sub">
+            Evaluamos juntos tu proceso actual y definimos un plan de adopción incremental, sin cambios abruptos.
+          </p>
+          <div class="cta-row">
+            <a href="#" class="btn primary">Agendar reunión</a>
+            <a href="#" class="btn secondary">Solicitar propuesta de piloto</a>
+          </div>
+          <p class="micro">CTA de maqueta: sin wiring real en esta versión aislada.</p>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>

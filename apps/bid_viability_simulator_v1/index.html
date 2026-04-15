@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ProcurementUY · bid_viability_simulator_v1</title>
+    <style>
+      :root {
+        --bg: #070d18;
+        --panel: #101c31;
+        --panel-soft: #162844;
+        --line: #324e75;
+        --text: #ecf3ff;
+        --muted: #9cb2d7;
+        --brand: #79dbff;
+        --ok: #8feabf;
+        --watch: #ffd89b;
+        --risk: #ffb2bd;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        color: var(--text);
+        background:
+          radial-gradient(circle at 15% -10%, rgba(84, 132, 255, 0.25), transparent 32%),
+          linear-gradient(180deg, #070d18 0%, #0b1627 100%);
+        font-family: Inter, "Segoe UI", system-ui, sans-serif;
+      }
+      .page { min-height: 100vh; padding: 20px; }
+      .shell { max-width: 1200px; margin: 0 auto; display: grid; gap: 14px; }
+      .panel {
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: linear-gradient(165deg, rgba(17, 29, 49, .98), rgba(10, 18, 31, .99));
+      }
+      .panel-body { padding: 16px; }
+      .kicker {
+        color: var(--brand);
+        text-transform: uppercase;
+        letter-spacing: .09em;
+        font-size: .73rem;
+        font-weight: 700;
+      }
+      h1, h2, h3 { margin: 0; }
+      .helper { margin: 8px 0 0; color: var(--muted); line-height: 1.45; }
+      .toolbar { display: flex; gap: 10px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+      select, button {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 8px 10px;
+        background: #10243d;
+        color: var(--text);
+        font: inherit;
+      }
+      button { cursor: pointer; }
+      button.primary { background: #1a3d62; border-color: #5889c1; }
+      .grid-2, .grid-3, .grid-4 { display: grid; gap: 10px; }
+      .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .card, .metric, .row { border: 1px solid var(--line); border-radius: 12px; background: var(--panel-soft); }
+      .card { padding: 12px; }
+      .metric { padding: 10px 12px; }
+      .metric small { display: block; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-size: .72rem; }
+      .metric strong { font-size: 1.06rem; }
+      .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+      .chip { border: 1px solid var(--line); border-radius: 999px; padding: 5px 10px; font-size: .8rem; }
+      .chip.ok { background: #1f4338; border-color: #2e6e58; color: #ceffe6; }
+      .chip.watch { background: #4d3a20; border-color: #805e30; color: #ffe3b8; }
+      .chip.risk { background: #4f242a; border-color: #92505a; color: #ffd2db; }
+      .band { margin-top: 10px; border: 1px solid var(--line); border-radius: 999px; height: 36px; background: linear-gradient(90deg, #4b3b29 0%, #336a56 52%, #214b61 100%); position: relative; }
+      .marker {
+        position: absolute;
+        top: -4px;
+        width: 12px;
+        height: 44px;
+        border-radius: 999px;
+        background: #fff;
+        box-shadow: 0 0 0 2px rgba(0, 0, 0, .34);
+      }
+      .list { display: grid; gap: 10px; margin-top: 10px; }
+      .row { padding: 10px 12px; }
+      .row-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+      .empty, .loading, .error { border: 1px dashed var(--line); border-radius: 12px; padding: 14px; color: var(--muted); }
+      .error { color: var(--risk); }
+      a { color: var(--brand); text-decoration: none; font-weight: 600; }
+      @media (max-width: 1020px) { .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; } }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <main class="shell">
+        <section class="panel">
+          <div class="panel-body">
+            <div class="kicker">Bid viability simulator</div>
+            <h1>bid_viability_simulator_v1 · laboratorio aislado</h1>
+            <p class="helper">
+              Simulador orientativo de viabilidad comercial para oferta. Separa benchmark histórico, costo estimado/proxy y presión competitiva inferida.
+              No representa predicción exacta de adjudicación ni cálculo financiero definitivo.
+            </p>
+            <div class="toolbar">
+              <label>Modo
+                <select id="mode-select">
+                  <option value="demo">demo</option>
+                  <option value="live_not_implemented">live_not_implemented</option>
+                </select>
+              </label>
+              <button id="reload-btn" class="primary" type="button">Actualizar simulación</button>
+            </div>
+            <div id="status" class="helper">Estado: listo</div>
+          </div>
+        </section>
+
+        <div id="app"></div>
+      </main>
+    </div>
+
+    <script src="./mock_data.js"></script>
+    <script src="./data_provider.js"></script>
+    <script src="./adapters.js"></script>
+    <script>
+      (function bootstrapBidViabilitySimulatorV1() {
+        const appEl = document.getElementById('app');
+        const statusEl = document.getElementById('status');
+
+        function escapeHtml(value) {
+          return String(value ?? '')
+            .replaceAll('&', '&amp;')
+            .replaceAll('<', '&lt;')
+            .replaceAll('>', '&gt;')
+            .replaceAll('"', '&quot;')
+            .replaceAll("'", '&#39;');
+        }
+
+        function money(value, currency) {
+          const n = Number(value);
+          if (!Number.isFinite(n)) return 'Sin dato';
+          return new Intl.NumberFormat('es-UY', {
+            style: 'currency',
+            currency,
+            maximumFractionDigits: 0,
+          }).format(n);
+        }
+
+        function pct(value) {
+          const n = Number(value);
+          if (!Number.isFinite(n)) return 'Sin dato';
+          return `${(n * 100).toFixed(1)}%`;
+        }
+
+        function toneClass(tone) {
+          if (tone === 'ok') return 'ok';
+          if (tone === 'risk') return 'risk';
+          return 'watch';
+        }
+
+        function bandPosition(value, low, high) {
+          if (!Number.isFinite(value) || !Number.isFinite(low) || !Number.isFinite(high) || high <= low) {
+            return 50;
+          }
+          const ratio = ((value - low) / (high - low)) * 100;
+          return Math.max(0, Math.min(100, ratio));
+        }
+
+        function renderModel(model) {
+          const markerPct = bandPosition(
+            model.context.target_bid_price,
+            model.viability.suggested_band.low,
+            model.viability.suggested_band.high
+          );
+
+          appEl.innerHTML = `
+            <section class="panel">
+              <div class="panel-body grid-2">
+                <article class="card">
+                  <div class="kicker">Inputs / contexto</div>
+                  <h2>${escapeHtml(model.context.category)}</h2>
+                  <p class="helper">Organismo: ${escapeHtml(model.context.organization)} · Periodo: ${escapeHtml(model.context.period)}</p>
+                  <div class="grid-3" style="margin-top: 10px;">
+                    <div class="metric"><small>Precio objetivo</small><strong>${escapeHtml(money(model.context.target_bid_price, model.context.currency))}</strong></div>
+                    <div class="metric"><small>Benchmark adjudicado</small><strong>${escapeHtml(money(model.context.awarded_benchmark_price, model.context.currency))}</strong></div>
+                    <div class="metric"><small>Costo estimado</small><strong>${escapeHtml(money(model.context.estimated_landed_cost, model.context.currency))}</strong></div>
+                  </div>
+                  <div class="chips">
+                    <span class="chip watch">Competencia: ${escapeHtml(model.context.competition_level)}</span>
+                    <span class="chip ${model.flags.high_concentration ? 'risk' : 'watch'}">HHI: ${escapeHtml(pct(model.context.winner_concentration_hhi))}</span>
+                    <span class="chip ${model.flags.low_sample ? 'risk' : 'ok'}">Muestra: ${escapeHtml(String(model.context.sample_size))} eventos</span>
+                  </div>
+                </article>
+
+                <article class="card">
+                  <div class="kicker">Resultado de viabilidad</div>
+                  <h3>Score y banda sugerida</h3>
+                  <div class="grid-4" style="margin-top: 10px;">
+                    <div class="metric"><small>Estado</small><strong>${escapeHtml(model.viability.status)}</strong></div>
+                    <div class="metric"><small>Score</small><strong>${escapeHtml(String(model.viability.score))}</strong></div>
+                    <div class="metric"><small>Δ vs benchmark</small><strong>${escapeHtml(pct(model.viability.benchmark_delta_pct))}</strong></div>
+                    <div class="metric"><small>Δ vs costo</small><strong>${escapeHtml(pct(model.viability.cost_delta_pct))}</strong></div>
+                  </div>
+                  <div class="chips">
+                    <span class="chip ${toneClass(model.viability.status_tone)}">${escapeHtml(model.viability.status)}</span>
+                    <span class="chip watch">Margen aparente: ${escapeHtml(pct(model.viability.apparent_margin_pct))}</span>
+                    <span class="chip watch">Banda margen: ${escapeHtml(pct(model.viability.margin_band_pct.low))} a ${escapeHtml(pct(model.viability.margin_band_pct.high))}</span>
+                  </div>
+                  <p class="helper">Banda sugerida: ${escapeHtml(money(model.viability.suggested_band.low, model.context.currency))} a ${escapeHtml(money(model.viability.suggested_band.high, model.context.currency))}</p>
+                  <div class="band"><div class="marker" style="left: calc(${markerPct}% - 6px);"></div></div>
+                  <p class="helper">${escapeHtml(model.viability.explanation)}</p>
+                </article>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-body grid-2">
+                <article class="card">
+                  <div class="kicker">Explicación de decisión</div>
+                  <h3>Señales clave (prudentes)</h3>
+                  <div class="list">
+                    ${model.decision_signals.map((signal) => `
+                      <div class="row">
+                        <div class="row-head">
+                          <strong>${escapeHtml(signal.label)}</strong>
+                          <span class="chip ${toneClass(signal.tone)}">${escapeHtml(signal.strength)}</span>
+                        </div>
+                        <div class="helper">${escapeHtml(signal.detail)}</div>
+                      </div>
+                    `).join('')}
+                  </div>
+                  <p class="helper">La lectura combina benchmark histórico observado, costo proxy y presión competitiva inferida. Debe validarse con conocimiento comercial del equipo.</p>
+                </article>
+
+                <article class="card">
+                  <div class="kicker">Escenarios</div>
+                  <h3>Conservador · Base · Agresivo</h3>
+                  ${!model.scenarios.has_data ? `<div class="empty">No hay escenarios cargados.</div>` : `
+                    <div class="list">
+                      ${model.scenarios.items.map((scenario) => `
+                        <div class="row">
+                          <div class="row-head">
+                            <strong>${escapeHtml(scenario.label)}</strong>
+                            <span class="chip ${toneClass(scenario.status_tone)}">${escapeHtml(scenario.status)} · ${escapeHtml(String(scenario.score))}</span>
+                          </div>
+                          <div class="helper">Oferta ${escapeHtml(money(scenario.bid_price, model.context.currency))} · Margen ${escapeHtml(pct(scenario.margin_pct))} · Δ benchmark ${escapeHtml(pct(scenario.benchmark_delta_pct))}</div>
+                          <div class="helper">${escapeHtml(scenario.note)}</div>
+                        </div>
+                      `).join('')}
+                    </div>
+                    <p class="helper">Escenario más defendible (orientativo): <strong>${escapeHtml(model.scenarios.defendable_label)}</strong>.</p>
+                  `}
+                </article>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-body">
+                <div class="kicker">Calidad / limitaciones</div>
+                <div class="chips">
+                  <span class="chip ok">Dato fuerte: benchmark adjudicado</span>
+                  <span class="chip watch">Proxy: costo landed estimado</span>
+                  <span class="chip watch">Supuesto: presión competitiva</span>
+                  <span class="chip ${model.flags.low_sample ? 'risk' : 'watch'}">${model.flags.low_sample ? 'Muestra insuficiente' : 'Muestra razonable'}</span>
+                </div>
+                <div class="list">${model.quality_warnings.map((w) => `<div class="row helper">${escapeHtml(w)}</div>`).join('')}</div>
+                <div class="list">${model.disclaimers.map((d) => `<div class="row helper">${escapeHtml(d)}</div>`).join('')}</div>
+                <div class="helper" style="margin-top: 8px;">
+                  <a href="${escapeHtml(model.actions.product_v2_href)}" target="_blank" rel="noreferrer">Ir a product-v2 (conceptual)</a>
+                  ·
+                  <a href="${escapeHtml(model.actions.graph_v1_href)}" target="_blank" rel="noreferrer">Ir a graph-v1 (conceptual)</a>
+                </div>
+              </div>
+            </section>
+          `;
+        }
+
+        function renderError(error) {
+          appEl.innerHTML = `<section class="panel"><div class="panel-body"><div class="error">${escapeHtml(error.message || error)}</div></div></section>`;
+        }
+
+        async function load() {
+          const mode = document.getElementById('mode-select').value;
+          statusEl.textContent = `Estado: cargando (${mode})`;
+          appEl.innerHTML = '<section class="panel"><div class="panel-body"><div class="loading">Cargando bid viability simulator...</div></div></section>';
+
+          try {
+            const raw = await window.BidViabilitySimulatorV1DataProvider.getBidViabilitySimulatorData({ mode });
+            const model = window.BidViabilitySimulatorV1Adapters.adaptBidViabilitySimulator(raw);
+            renderModel(model);
+            statusEl.textContent = `Estado: render ok (${mode})`;
+          } catch (error) {
+            renderError(error);
+            statusEl.textContent = `Estado: error controlado (${mode})`;
+          }
+        }
+
+        document.getElementById('reload-btn').addEventListener('click', () => load());
+        document.getElementById('mode-select').addEventListener('change', () => load());
+        load();
+      })();
+    </script>
+  </body>
+</html>

@@ -1,58 +1,59 @@
 # merge_notes_supplier_v2
 
 ## Objetivo de esta entrega
-Crear una surface **aislada** `supplier-v2` para análisis comercial de proveedor, en modo additive-only y sin tocar archivos existentes del repo.
+Evolucionar la surface aislada `supplier-v2` para que entregue una lectura comercial más fuerte en el primer fold, manteniendo el enfoque additive-only y sin tocar backend ni surfaces existentes.
 
-## Archivos nuevos creados
+## Archivos del slice actual
 - `apps/supplier_web_v2/index.html`
 - `apps/supplier_web_v2/mock_data.js`
 - `apps/supplier_web_v2/data_provider.js`
 - `apps/supplier_web_v2/adapters.js`
 - `docs/merge_notes_supplier_v2.md`
 
+## Mejoras realizadas en esta sesión
+1. **Primer fold más fuerte**
+   - Cabecera con nombre, RUT, estados RUPE/DGI y badge de recencia de actividad.
+   - Panel de lectura rápida “¿Por qué importa?” con concentración comercial y checks recientes.
+2. **Snapshot comercial ampliado**
+   - Awards, monto histórico, última actividad y recencia de adjudicaciones.
+   - Degradación honesta cuando la cobertura es baja.
+3. **Bloques de análisis mejorados**
+   - Compradores frecuentes con volumen y monto estimado.
+   - Mix de categorías con conteo y monto.
+   - Adjudicaciones relevantes ordenadas por recencia.
+   - Señales comerciales + riesgos/comentarios con nivel/tone.
+   - Links conceptuales a `graph-v1` y `product-v2`.
+4. **Adapter/view-model mejorado**
+   - Normaliza header, snapshot, adjudicaciones, señales, riesgos y acciones.
+   - Deriva `activityBadge`, concentración y estados vacíos/incompletos.
+5. **Mock data enriquecida**
+   - Añade montos por comprador/categoría, señales comerciales y comentarios de riesgo.
+
 ## Cómo abrir manualmente la surface
-1. Levantar el entorno local como se hace habitualmente para servir archivos estáticos del repo.
-2. Abrir directamente:
-   - `/apps/supplier_web_v2/index.html` (file/static server)
+1. Levantar el repo como archivos estáticos (flujo local habitual del equipo).
+2. Abrir `apps/supplier_web_v2/index.html`.
 3. En la toolbar:
-   - `demo`: carga fixtures locales.
+   - `demo`: carga fixtures enriquecidos.
    - `live_not_implemented`: muestra degradación con error controlado.
 
-## Qué incluye el prototipo
-- Cabecera de proveedor (nombre, RUT, RUPE, DGI, resumen ejecutivo).
-- Snapshot comercial (awards, monto histórico, recencia, estado de cobertura).
-- Relaciones útiles (top compradores, top rubros).
-- Top adjudicaciones relacionadas.
-- Links conceptuales preparados a:
-  - `graph-v1`
-  - `product-v2`
-
 ## Provider aislado
-- API expuesta: `window.SupplierV2DataProvider.getSupplierV2Data({ mode, supplierTaxId })`
-- Modos:
-  - `demo` -> devuelve fixture local.
-  - `live_not_implemented` -> `throw new Error("Live supplier endpoint not wired yet")`.
+API expuesta:
+- `window.SupplierV2DataProvider.getSupplierV2Data({ mode, supplierTaxId })`
 
-## Adapter / view-model
-- API expuesta: `window.SupplierV2Adapters.adaptSupplierV2(raw)`
-- Normaliza:
-  - `header`
-  - `snapshot`
-  - `related_awards`
-  - `action_links`
-- Incluye banderas de degradación honesta para estados vacíos.
+Modos:
+- `demo`: devuelve fixture local.
+- `live_not_implemented`: `throw new Error("Live supplier endpoint not wired yet")`.
 
 ## Qué falta para integrar de verdad en desktop
-1. Definir endpoint live de supplier intelligence v2 (ej: `GET /api/v1/product/suppliers/{rut}/intelligence`).
-2. Acordar contrato de response estable para reemplazar fixtures demo.
-3. Integrar navegación real desde surface desktop (pendiente tocar archivos existentes fuera de esta sesión).
+1. Definir endpoint live de supplier intelligence (ejemplo):
+   - `GET /api/v1/product/suppliers/{rut}/intelligence`
+2. Acordar contrato final del payload (signals/risks/snapshot) con backend.
+3. Integrar navegación real desde surfaces desktop existentes (fuera del alcance de esta sesión).
 
-## Archivos existentes a tocar más adelante (fuera de esta sesión)
-- En una sesión de integración, típicamente habría que tocar:
-  - surface desktop que agrega navegación global,
-  - links/contexto desde `product-v2` o shell principal,
-  - routing visible para abrir `supplier-v2` desde flujos reales.
+## Archivos existentes que se tocarían luego (fuera de esta sesión)
+- Shell/navegación desktop para exponer `supplier-v2`.
+- Context links desde `product-v2` u otras vistas operativas.
+- Routing visible para apertura integrada.
 
 ## Confirmación explícita
-En esta sesión **NO** se modificaron archivos existentes del repositorio.
-Solo se agregaron archivos nuevos para minimizar conflictos de merge.
+En esta sesión no se tocaron archivos fuera del slice permitido (`apps/supplier_web_v2/*` y este documento).
