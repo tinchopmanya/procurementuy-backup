@@ -192,6 +192,11 @@ def test_graph_v1_surface_contract_and_demo_scaffold_exist() -> None:
     assert "function zoomGraph(direction)" in graph_index
     assert "function buildVisNode(node, options = {})" in graph_index
     assert "function buildVisEdge(edge, options = {})" in graph_index
+    assert "const FIELD_HELP = {" in graph_index
+    assert "function renderPropertyCards(rows, { compact = false } = {})" in graph_index
+    assert 'data-help-trigger' in graph_index
+    assert 'property-grid-hybrid' in graph_index
+    assert 'label-card' in graph_index
     assert "function deselectAndFitGraph()" in graph_index
     assert 'network.on("click", ({ nodes: selected }) => {' in graph_index
     assert 'network.on("dragStart", ({ nodes: dragged }) => {' in graph_index
