@@ -1143,12 +1143,14 @@ Graph v1 navegación y foco por query params:
   - `http://localhost:8000/graph-v1/?supplier_rut=216684990015`
   - `http://localhost:8000/graph-v1/?ocid=ocds-uy-graph-1`
   - controles UX del grafo:
-    - búsqueda por `id/label`
-    - `Fit graph`, reset de selección y toggle de physics
-    - contador de nodos/aristas
-    - estado visible de fuente (`live`/`demo`) y carga
-    - filtros visuales por tipo de nodo/arista
-    - link compartible exacto del subgrafo actual via `Copiar link`
+      - búsqueda por `id/label`
+      - rail izquierdo compacto para foco/filtros, búsqueda y toggles de tipos
+      - `Fit graph`, zoom in/out, reset de selección y toggle de physics
+      - contador de nodos/aristas
+      - estado visible de fuente (`live`/`demo`), carga y scope actual
+      - filtros visuales por tipo de nodo/arista
+      - link compartible exacto del subgrafo actual via `Copiar link`
+      - panel derecho estilo properties con metadata contenida y labels completos
   - deep-linking desde v2:
     - `/app-v2/` agrega acceso contextual "Ver en grafo"/"Explorar relaciones"
     - `/product-v2/` agrega "Ver en grafo" y subgrafo por proveedor

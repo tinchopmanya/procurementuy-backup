@@ -169,8 +169,12 @@ def test_graph_v1_surface_contract_and_demo_scaffold_exist() -> None:
     assert 'id="copy-link"' in graph_index
     assert 'id="graph-source"' in graph_index
     assert 'id="graph-loading"' in graph_index
+    assert 'id="header-scope"' in graph_index
+    assert 'id="header-active-filters"' in graph_index
     assert 'id="node-search"' in graph_index
     assert 'id="fit-graph"' in graph_index
+    assert 'id="zoom-in"' in graph_index
+    assert 'id="zoom-out"' in graph_index
     assert 'id="toggle-physics"' in graph_index
     assert 'id="graph-counts"' in graph_index
     assert 'id="node-type-filters"' in graph_index
@@ -183,6 +187,9 @@ def test_graph_v1_surface_contract_and_demo_scaffold_exist() -> None:
     assert "function clearFocusFilters()" in graph_index
     assert "function reloadGraphWithCurrentState()" in graph_index
     assert "function copyCurrentLink()" in graph_index
+    assert "function zoomGraph(direction)" in graph_index
+    assert "function buildVisNode(node, options = {})" in graph_index
+    assert "function buildVisEdge(edge, options = {})" in graph_index
     assert "navigator.clipboard.writeText" in graph_index
     assert 'window.history.pushState({}, "", nextUrl);' in graph_index
     assert "window.GraphV1Adapters" in graph_adapters
