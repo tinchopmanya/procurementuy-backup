@@ -40,13 +40,19 @@
       .btn { cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
       .toolbar {
         display: grid;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
+        grid-template-columns: minmax(0, 1.7fr) repeat(4, minmax(0, 1fr));
         gap: 10px;
         padding: 10px 12px;
         border-bottom: 1px solid var(--line);
         background: rgba(9, 16, 30, 0.88);
       }
       .toolbar-card { border: 1px solid var(--line); border-radius: 12px; padding: 8px; background: #102037; display: grid; gap: 8px; }
+      .focus-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+      .focus-grid label { display: grid; gap: 4px; font-size: .78rem; color: var(--muted); }
+      .focus-grid input { width: 100%; min-width: 0; }
+      .focus-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      .focus-status { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      .status-pill { border: 1px solid #375783; border-radius: 999px; padding: 4px 9px; font-size: .76rem; color: #d6e8ff; background: #143053; }
       .layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; min-height: 0; }
       #graph-canvas { height: calc(100vh - 178px); border-right: 1px solid var(--line); }
       .side { padding: 16px; background: rgba(12, 20, 34, 0.94); overflow: auto; }
@@ -66,6 +72,7 @@
       @media (max-width: 1180px) {
         .layout { grid-template-columns: 1fr; }
         .toolbar { grid-template-columns: 1fr 1fr; }
+        .focus-grid { grid-template-columns: 1fr 1fr; }
         #graph-canvas { height: 62vh; border-right: none; border-bottom: 1px solid var(--line); }
       }
     </style>
@@ -88,7 +95,39 @@
 
       <section class="toolbar">
         <div class="toolbar-card">
-          <div class="tiny">Foco activo</div>
+          <div class="tiny">Foco y filtros</div>
+          <div class="focus-grid">
+            <label>ocid
+              <input id="focus-ocid" type="text" placeholder="ocds-uy-graph-1" />
+            </label>
+            <label>tender_id
+              <input id="focus-tender-id" type="text" placeholder="f70d731b-..." />
+            </label>
+            <label>supplier_rut
+              <input id="focus-supplier-rut" type="text" placeholder="216684990015" />
+            </label>
+            <label>org_id
+              <input id="focus-org-id" type="text" placeholder="ASSE" />
+            </label>
+            <label>limit
+              <input id="focus-limit" type="number" min="1" max="300" placeholder="120" />
+            </label>
+            <label>depth
+              <input id="focus-depth" type="number" min="1" max="6" placeholder="2" />
+            </label>
+          </div>
+          <div class="focus-toolbar">
+            <button class="btn" id="apply-focus">Aplicar</button>
+            <button class="btn" id="clear-focus">Limpiar</button>
+            <button class="btn" id="reload-focus">Recargar</button>
+            <button class="btn" id="copy-link">Copiar link</button>
+          </div>
+          <div class="focus-status">
+            <span class="status-pill" id="graph-source">Fuente: live</span>
+            <span class="status-pill" id="graph-loading">Estado: idle</span>
+          </div>
+          <div class="tiny" id="copy-link-feedback">Live fetch default. Demo solo opt-in.</div>
+          <div class="tiny">Filtros activos</div>
           <div class="chips" id="active-filters"></div>
           <a class="btn" id="reset-query" href="/graph-v1/">Reset query</a>
         </div>
@@ -154,6 +193,7 @@
       let fullGraph = { nodes: [], edges: [] };
       let currentGraph = { nodes: [], edges: [] };
       let physicsEnabled = true;
+      let activeMode = "live";
 
       function buildApiUrl(path) {
         const base = window.location.origin;
@@ -168,6 +208,54 @@
           if (value) filters[key] = value;
         });
         return filters;
+      }
+
+      function buildGraphSearch(filters, options = {}) {
+        const query = new URLSearchParams(window.location.search);
+        ["ocid", "tender_id", "supplier_rut", "org_id", "limit", "depth"].forEach((key) => {
+          query.delete(key);
+          const value = (filters[key] || "").trim();
+          if (value) query.set(key, value);
+        });
+        if (options.mode === "demo") {
+          query.set("demo", "procurement");
+        } else {
+          query.delete("demo");
+        }
+        return query.toString();
+      }
+
+      function syncFocusFormFromUrl() {
+        const filters = readGraphQueryFromUrl();
+        document.getElementById("focus-ocid").value = filters.ocid || "";
+        document.getElementById("focus-tender-id").value = filters.tender_id || "";
+        document.getElementById("focus-supplier-rut").value = filters.supplier_rut || "";
+        document.getElementById("focus-org-id").value = filters.org_id || "";
+        document.getElementById("focus-limit").value = filters.limit || "";
+        document.getElementById("focus-depth").value = filters.depth || "";
+      }
+
+      function readFocusFormValues() {
+        return {
+          ocid: document.getElementById("focus-ocid").value.trim(),
+          tender_id: document.getElementById("focus-tender-id").value.trim(),
+          supplier_rut: document.getElementById("focus-supplier-rut").value.trim(),
+          org_id: document.getElementById("focus-org-id").value.trim(),
+          limit: document.getElementById("focus-limit").value.trim(),
+          depth: document.getElementById("focus-depth").value.trim(),
+        };
+      }
+
+      function updateLocationSearch(filters, options = {}) {
+        const search = buildGraphSearch(filters, options);
+        const nextUrl = `${window.location.pathname}${search ? `?${search}` : ""}`;
+        window.history.pushState({}, "", nextUrl);
+        syncFocusFormFromUrl();
+      }
+
+      function setGraphUiStatus({ mode = activeMode, loading = "idle" } = {}) {
+        document.getElementById("graph-source").textContent = `Fuente: ${mode}`;
+        document.getElementById("graph-loading").textContent = `Estado: ${loading}`;
       }
 
       function renderActiveFilters(filters) {
@@ -193,6 +281,38 @@
       function loadGraphDemo() {
         renderActiveFilters({ demo: "procurement" });
         return ADAPTERS.adaptGraphPayload(DEMO_DATA.procurementScenario);
+      }
+
+      async function applyFocusFilters() {
+        updateLocationSearch(readFocusFormValues(), { mode: activeMode });
+        await boot(activeMode);
+      }
+
+      async function clearFocusFilters() {
+        document.getElementById("focus-ocid").value = "";
+        document.getElementById("focus-tender-id").value = "";
+        document.getElementById("focus-supplier-rut").value = "";
+        document.getElementById("focus-org-id").value = "";
+        document.getElementById("focus-limit").value = "";
+        document.getElementById("focus-depth").value = "";
+        updateLocationSearch({}, { mode: "live" });
+        await boot("live");
+      }
+
+      async function reloadGraphWithCurrentState() {
+        syncFocusFormFromUrl();
+        await boot(new URLSearchParams(window.location.search).get("demo") ? "demo" : "live");
+      }
+
+      async function copyCurrentLink() {
+        const feedback = document.getElementById("copy-link-feedback");
+        const url = `${window.location.origin}${window.location.pathname}${window.location.search}`;
+        try {
+          await navigator.clipboard.writeText(url);
+          feedback.textContent = "Link copiado al portapapeles.";
+        } catch (error) {
+          feedback.textContent = "No se pudo copiar automaticamente; la URL actual ya es compartible.";
+        }
       }
 
       function buildLegend(nodes) {
@@ -343,22 +463,37 @@
 
       async function boot(mode = "live") {
         try {
+          activeMode = mode;
+          syncFocusFormFromUrl();
+          setGraphUiStatus({ mode, loading: "loading" });
           fullGraph = mode === "demo" ? loadGraphDemo() : await loadGraphLive();
           renderTypeFilters();
           applyGraphFilters();
+          setGraphUiStatus({ mode, loading: "ready" });
+          document.getElementById("copy-link-feedback").textContent = mode === "demo"
+            ? "Demo opt-in activo. Live fetch sigue disponible desde Recargar live."
+            : "Live fetch default. Demo solo opt-in.";
         } catch (error) {
+          setGraphUiStatus({ mode, loading: "error" });
           if (mode === "live" && ENABLE_DEMO_DATA) {
             fullGraph = loadGraphDemo();
             renderTypeFilters();
             applyGraphFilters();
+            setGraphUiStatus({ mode: "demo", loading: "ready" });
             return;
           }
           document.getElementById("node-detail").innerHTML = `<strong>Error al cargar grafo</strong><p class='muted'>${error.message}</p><p class='muted'>Probá con demo para QA visual.</p>`;
         }
       }
 
-      document.getElementById("reload-live").addEventListener("click", () => boot("live"));
-      document.getElementById("reload-demo").addEventListener("click", () => boot("demo"));
+      document.getElementById("reload-live").addEventListener("click", async () => {
+        updateLocationSearch(readFocusFormValues(), { mode: "live" });
+        await boot("live");
+      });
+      document.getElementById("reload-demo").addEventListener("click", async () => {
+        updateLocationSearch(readFocusFormValues(), { mode: "demo" });
+        await boot("demo");
+      });
       document.getElementById("fit-graph").addEventListener("click", () => network && network.fit({ animation: true }));
       document.getElementById("reset-selection").addEventListener("click", () => {
         if (!network) return;
@@ -374,7 +509,15 @@
         document.getElementById("toggle-physics").textContent = `Physics: ${physicsEnabled ? "ON" : "OFF"}`;
         if (network) network.setOptions({ physics: { enabled: physicsEnabled } });
       });
+      document.getElementById("apply-focus").addEventListener("click", applyFocusFilters);
+      document.getElementById("clear-focus").addEventListener("click", clearFocusFilters);
+      document.getElementById("reload-focus").addEventListener("click", reloadGraphWithCurrentState);
+      document.getElementById("copy-link").addEventListener("click", copyCurrentLink);
+      window.addEventListener("popstate", () => {
+        reloadGraphWithCurrentState();
+      });
 
+      syncFocusFormFromUrl();
       const fromQuery = new URLSearchParams(window.location.search).get("demo");
       boot(fromQuery ? "demo" : "live");
     </script>

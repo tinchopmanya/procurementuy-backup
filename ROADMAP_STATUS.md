@@ -59,6 +59,7 @@ graph adapters/contract scaffold: completado - capa `GraphV1Adapters` + demo cen
 graph v1 live endpoint mínimo: completado - `GET /api/v1/graph/procurement` read-only desde Postgres con filtros simples y `meta.source=postgres`
 graph live service-level tests: completado - cobertura directa de `GraphQueryService` sin `httpx/TestClient` para contrato, filtros, vacío, deduplicación y defaults
 graph v1 deep-linking and navigation controls: completado - integración de links contextuales desde `/app-v2/` y `/product-v2/`, foco por query params y controles UX de exploración en `/graph-v1/`
+graph v1 focus form and shareable filters: completado - panel compacto en `/graph-v1/` para editar `ocid`, `tender_id`, `supplier_rut`, `org_id`, `limit` y `depth`, con acciones `Aplicar`, `Limpiar`, `Recargar` y `Copiar link` sincronizadas con query params
 P-DOCQA-SECTION-GROUNDING: completado - grounding más estable por seccion/rango sobre documentos segmentados
 
 ## Siguiente foco vigente

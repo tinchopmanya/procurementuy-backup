@@ -1133,23 +1133,32 @@ Live actual implementado:
 Graph v1 navegación y foco por query params:
 
 - filtros soportados en URL: `ocid`, `tender_id`, `supplier_rut`, `org_id` (además de `limit` y `depth`)
+- mini panel de foco/filtros dentro de `/graph-v1/`:
+  - inputs compactos para `ocid`, `tender_id`, `supplier_rut`, `org_id`, `limit` y `depth`
+  - acciones `Aplicar`, `Limpiar`, `Recargar` y `Copiar link`
+  - inicializa desde `window.location.search` y mantiene el foco compartible sin editar la URL a mano
+  - preserva otros query params útiles y mantiene `live` como camino por defecto
 - ejemplos:
   - `http://localhost:8000/graph-v1/?tender_id=<uuid>`
   - `http://localhost:8000/graph-v1/?supplier_rut=216684990015`
   - `http://localhost:8000/graph-v1/?ocid=ocds-uy-graph-1`
-- controles UX del grafo:
-  - búsqueda por `id/label`
-  - `Fit graph`, reset de selección y toggle de physics
-  - contador de nodos/aristas
-  - filtros visuales por tipo de nodo/arista
-- deep-linking desde v2:
-  - `/app-v2/` agrega acceso contextual "Ver en grafo"/"Explorar relaciones"
-  - `/product-v2/` agrega "Ver en grafo" y subgrafo por proveedor
+  - controles UX del grafo:
+    - búsqueda por `id/label`
+    - `Fit graph`, reset de selección y toggle de physics
+    - contador de nodos/aristas
+    - estado visible de fuente (`live`/`demo`) y carga
+    - filtros visuales por tipo de nodo/arista
+    - link compartible exacto del subgrafo actual via `Copiar link`
+  - deep-linking desde v2:
+    - `/app-v2/` agrega acceso contextual "Ver en grafo"/"Explorar relaciones"
+    - `/product-v2/` agrega "Ver en grafo" y subgrafo por proveedor
 
 Limitaciones actuales:
 
 - el foco depende de los identificadores disponibles en cada surface (en algunos casos solo `tender_id`)
 - la apertura de detalle desde nodo usa rutas v2 cuando existe un identificador util
+- `Copiar link` depende del portapapeles del navegador; si falla, la URL visible sigue siendo compartible
+- `demo` sigue siendo opt-in y `live` continúa como default; no hay memoria multi-step ni vistas guardadas todavía
 
 Demo local del grafo:
 

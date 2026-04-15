@@ -157,12 +157,34 @@ def test_graph_v1_surface_contract_and_demo_scaffold_exist() -> None:
     assert "tender_id" in graph_index
     assert "supplier_rut" in graph_index
     assert "org_id" in graph_index
+    assert 'id="focus-ocid"' in graph_index
+    assert 'id="focus-tender-id"' in graph_index
+    assert 'id="focus-supplier-rut"' in graph_index
+    assert 'id="focus-org-id"' in graph_index
+    assert 'id="focus-limit"' in graph_index
+    assert 'id="focus-depth"' in graph_index
+    assert 'id="apply-focus"' in graph_index
+    assert 'id="clear-focus"' in graph_index
+    assert 'id="reload-focus"' in graph_index
+    assert 'id="copy-link"' in graph_index
+    assert 'id="graph-source"' in graph_index
+    assert 'id="graph-loading"' in graph_index
     assert 'id="node-search"' in graph_index
     assert 'id="fit-graph"' in graph_index
     assert 'id="toggle-physics"' in graph_index
     assert 'id="graph-counts"' in graph_index
     assert 'id="node-type-filters"' in graph_index
     assert 'id="edge-type-filters"' in graph_index
+    assert "function syncFocusFormFromUrl()" in graph_index
+    assert "function readFocusFormValues()" in graph_index
+    assert "function buildGraphSearch(filters, options = {})" in graph_index
+    assert "function updateLocationSearch(filters, options = {})" in graph_index
+    assert "function applyFocusFilters()" in graph_index
+    assert "function clearFocusFilters()" in graph_index
+    assert "function reloadGraphWithCurrentState()" in graph_index
+    assert "function copyCurrentLink()" in graph_index
+    assert "navigator.clipboard.writeText" in graph_index
+    assert 'window.history.pushState({}, "", nextUrl);' in graph_index
     assert "window.GraphV1Adapters" in graph_adapters
     assert "adaptGraphPayload" in graph_adapters
     assert "normalizeNode" in graph_adapters
