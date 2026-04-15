@@ -53,6 +53,36 @@ class ProductTenderItemSummary(BaseModel):
     catalog_code: str | None = None
 
 
+class ProductTenderDecisionSummary(BaseModel):
+    recommendation: str
+    summary: str
+    confidence_label: str
+
+
+class ProductTenderCoverageSummary(BaseModel):
+    documents_total: int = 0
+    documents_parsed: int = 0
+    documents_pending: int = 0
+    extraction_completeness: str
+    evidence_strength: str
+    important_gaps: list[str] = Field(default_factory=list)
+
+
+class ProductTenderSupplierSnapshot(BaseModel):
+    coverage: str
+    awards_count: int = 0
+    recent_awards_count: int = 0
+    top_orgs: list[str] = Field(default_factory=list)
+    historical_amount_uyu: float | None = None
+    last_activity_at: datetime | None = None
+
+
+class ProductTenderNextStep(BaseModel):
+    label: str
+    href: str
+    kind: str
+
+
 class ProductTenderDetailResponse(BaseModel):
     id: str
     title: str
@@ -67,6 +97,10 @@ class ProductTenderDetailResponse(BaseModel):
     source_url: str | None = None
     evidence_snapshot_id: str | None = None
     supplier_summary: ProductTenderSupplierSummary | None = None
+    decision_summary: ProductTenderDecisionSummary
+    coverage_summary: ProductTenderCoverageSummary
+    supplier_snapshot: ProductTenderSupplierSnapshot | None = None
+    next_steps: list[ProductTenderNextStep] = Field(default_factory=list)
 
 
 class ProductFilterOption(BaseModel):

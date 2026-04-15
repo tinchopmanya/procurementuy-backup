@@ -342,6 +342,11 @@ Flujos hoy visibles:
 - `#/tenders`
 - `#/tender/<external_id>`
 - `#/supplier/<rut>`
+- tender dossier / decision workspace dentro de `#/tender/<external_id>`:
+  - decision sugerida (`Seguir`, `Revisar`, `Descartar`)
+  - cobertura documental y faltantes importantes
+  - snapshot supplier/historico cuando existe
+  - siguientes acciones hacia grafo, evidencia y documentos
 - summary documental por documento dentro de `#/tender/<external_id>`
 - pregunta simple evidence-first por documento dentro de `#/tender/<external_id>`
 

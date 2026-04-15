@@ -50,6 +50,7 @@ Dashboard/Product v2 validation: parcial en cloud actual - checks estaticos y de
 Dashboard/Product v2 UX/UI: mejorado sobre superficies paralelas - lectura B2B premium, jerarquía de score/riesgo/evidencia reforzada y originales `/app/` + `/product/` intactos
 Dashboard/Product v2 UX funcional: completado en superficies paralelas - estados explícitos (loading/empty/error/no-documents/no-evidence/partial-extraction), contexto listado->detalle persistido por hash y sorting operativo en explorer
 Dashboard/Product v2 evidence-first: mejorado - agrupación operativa de evidencia, metadata más legible y quick-jumps por sección en tender detail de producto
+Dashboard/Product v2 decision workspace: completado - tender detail con decision sugerida, cobertura documental, faltantes importantes, snapshot supplier/histórico y siguientes acciones evidence-first
 Dashboard/Product v2 QA harness: completado - escenarios demo explícitos por query/hash (`complete`, `incomplete`, `partial-extraction`, `no-documents`, `no-evidence`, `empty`, `error`) con banner visible y fetch real como default
 Dashboard/Product v2 smoke tests: completado (base mínima) - smoke browser/runtime sobre escenarios demo clave de `/app-v2/` y `/product-v2/`, reproducibles localmente y desacoplados del backend cambiante
 Dashboard/Product v2 adapters/view-models: completado (lite) - normalización reusable para live+demo en list/detail/document/evidence/filtros, reduciendo acoplamiento de UI a payloads crudos

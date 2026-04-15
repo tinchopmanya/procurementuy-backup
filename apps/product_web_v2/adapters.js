@@ -18,6 +18,45 @@
     return Number.isFinite(parsed) ? parsed : fallback;
   }
 
+  function adaptDecisionSummary(raw) {
+    return {
+      recommendation: text(raw?.recommendation, "Revisar"),
+      summary: text(raw?.summary, "No hay resumen ejecutivo disponible."),
+      confidence_label: text(raw?.confidence_label, "Media"),
+    };
+  }
+
+  function adaptCoverageSummary(raw) {
+    return {
+      documents_total: Math.max(0, number(raw?.documents_total, 0)),
+      documents_parsed: Math.max(0, number(raw?.documents_parsed, 0)),
+      documents_pending: Math.max(0, number(raw?.documents_pending, 0)),
+      extraction_completeness: text(raw?.extraction_completeness, "unknown"),
+      evidence_strength: text(raw?.evidence_strength, "low"),
+      important_gaps: asArray(raw?.important_gaps).map((item) => text(item, "")).filter(Boolean),
+    };
+  }
+
+  function adaptSupplierSnapshot(raw) {
+    if (!raw) return null;
+    return {
+      coverage: text(raw?.coverage, "limited"),
+      awards_count: Math.max(0, number(raw?.awards_count, 0)),
+      recent_awards_count: Math.max(0, number(raw?.recent_awards_count, 0)),
+      top_orgs: asArray(raw?.top_orgs).map((item) => text(item, "")).filter(Boolean),
+      historical_amount_uyu: raw?.historical_amount_uyu ?? null,
+      last_activity_at: nullableText(raw?.last_activity_at),
+    };
+  }
+
+  function adaptNextStep(raw) {
+    return {
+      label: text(raw?.label, "Accion"),
+      href: text(raw?.href, "#"),
+      kind: text(raw?.kind, "link"),
+    };
+  }
+
   function adaptTenderListItem(raw) {
     const orgName = nullableText(raw?.org_name);
     const procurementType = nullableText(raw?.procurement_type);
@@ -88,6 +127,10 @@
       score: raw?.score || null,
       source_url: nullableText(raw?.source_url),
       supplier_summary: raw?.supplier_summary || null,
+      decision_summary: adaptDecisionSummary(raw?.decision_summary),
+      coverage_summary: adaptCoverageSummary(raw?.coverage_summary),
+      supplier_snapshot: adaptSupplierSnapshot(raw?.supplier_snapshot),
+      next_steps: asArray(raw?.next_steps).map(adaptNextStep),
       documents: asArray(raw?.documents).map(adaptDocumentItem),
       items: asArray(raw?.items).map((item) => ({
         description: text(item?.description, "Item sin descripción"),

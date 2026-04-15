@@ -24,12 +24,16 @@ from app.schemas.product import (
     ProductSupplierTopRubroItem,
     ProductTaxonomyNode,
     ProductTaxonomyTreeResponse,
+    ProductTenderCoverageSummary,
+    ProductTenderDecisionSummary,
     ProductTenderDetailResponse,
     ProductTenderDocumentItem,
     ProductTenderListItem,
     ProductTenderListQuery,
     ProductTenderListResponse,
+    ProductTenderNextStep,
     ProductTenderScore,
+    ProductTenderSupplierSnapshot,
     ProductTenderSupplierSummary,
 )
 from app.services.supplier import SupplierQueryService, collect_tender_enrichment_map
@@ -232,6 +236,20 @@ class ProductTenderQueryService:
                 .where(Document.tender_id == tender.id)
                 .order_by(Document.downloaded_at.desc(), Document.created_at.desc())
             ).all()
+            supplier_summary = self._build_tender_supplier_summary(enrichment)
+            supplier_snapshot = self._build_tender_supplier_snapshot(supplier_summary)
+            coverage_summary = self._build_tender_coverage_summary(
+                documents=documents,
+                supplier_summary=supplier_summary,
+                evidence_snapshot_id=tender.source_snapshot_id,
+            )
+            decision_summary = self._build_tender_decision_summary(
+                tender=tender,
+                score=score,
+                coverage_summary=coverage_summary,
+                supplier_summary=supplier_summary,
+            )
+            next_steps = self._build_tender_next_steps(tender, documents, supplier_summary, coverage_summary)
 
         return ProductTenderDetailResponse(
             id=tender.external_id,
@@ -259,7 +277,11 @@ class ProductTenderQueryService:
             ],
             source_url=None,
             evidence_snapshot_id=str(tender.source_snapshot_id) if tender.source_snapshot_id else None,
-            supplier_summary=self._build_tender_supplier_summary(enrichment),
+            supplier_summary=supplier_summary,
+            decision_summary=decision_summary,
+            coverage_summary=coverage_summary,
+            supplier_snapshot=supplier_snapshot,
+            next_steps=next_steps,
         )
 
     def get_document_summary(
@@ -1218,6 +1240,145 @@ class ProductTenderQueryService:
             link_confidence=supplier.get("link_confidence"),
             evidence_status=supplier.get("source_fact"),
         )
+
+    def _build_tender_supplier_snapshot(
+        self,
+        supplier_summary: ProductTenderSupplierSummary | None,
+    ) -> ProductTenderSupplierSnapshot | None:
+        if supplier_summary is None or not supplier_summary.rut:
+            return None
+        try:
+            supplier = self._supplier_query_service.get_supplier(supplier_summary.rut)
+            awards = self._supplier_query_service.list_supplier_awards(supplier_summary.rut, limit=6, offset=0)
+        except LookupError:
+            return None
+        coverage = "high" if supplier.award_count and supplier.rupe_status else "medium" if (supplier.award_count or supplier.rupe_status) else "limited"
+        return ProductTenderSupplierSnapshot(
+            coverage=coverage,
+            awards_count=supplier.award_count,
+            recent_awards_count=min(len(awards), 3),
+            top_orgs=[item.value for item in supplier.frequent_organizations[:3] if item.value],
+            historical_amount_uyu=supplier.historical_amount_uyu,
+            last_activity_at=supplier.last_activity_at,
+        )
+
+    def _build_tender_coverage_summary(
+        self,
+        *,
+        documents: list[Document],
+        supplier_summary: ProductTenderSupplierSummary | None,
+        evidence_snapshot_id,
+    ) -> ProductTenderCoverageSummary:
+        total = len(documents)
+        parsed = sum(1 for document in documents if document.text_extraction_status in {"completed", "completed_partial"})
+        pending = max(0, total - parsed)
+        if total == 0:
+            completeness = "none"
+        elif parsed == total:
+            completeness = "high"
+        elif parsed == 0:
+            completeness = "low"
+        else:
+            completeness = "partial"
+
+        evidence_strength = "high" if parsed and supplier_summary else "medium" if (parsed or supplier_summary or evidence_snapshot_id) else "low"
+        important_gaps: list[str] = []
+        if total == 0:
+            important_gaps.append("No hay documentos visibles en el contrato de producto.")
+        elif pending:
+            important_gaps.append(f"Hay {pending} documento(s) todavia sin parsear; la extraccion puede quedar incompleta.")
+        if supplier_summary is None:
+            important_gaps.append("Todavia no hay supplier resuelto con evidencia suficiente.")
+        if evidence_snapshot_id is None:
+            important_gaps.append("No hay snapshot de evidencia consolidado para este tender.")
+
+        return ProductTenderCoverageSummary(
+            documents_total=total,
+            documents_parsed=parsed,
+            documents_pending=pending,
+            extraction_completeness=completeness,
+            evidence_strength=evidence_strength,
+            important_gaps=important_gaps,
+        )
+
+    def _build_tender_decision_summary(
+        self,
+        *,
+        tender: Tender,
+        score: TenderScore | None,
+        coverage_summary: ProductTenderCoverageSummary,
+        supplier_summary: ProductTenderSupplierSummary | None,
+    ) -> ProductTenderDecisionSummary:
+        bucket = (score.opportunity_bucket if score else None) or ""
+        if bucket == "follow" and coverage_summary.evidence_strength == "high" and coverage_summary.documents_parsed:
+            recommendation = "Seguir"
+            confidence_label = "Alta"
+            summary = "Hay score favorable y soporte documental suficiente para avanzar con el analisis."
+        elif coverage_summary.documents_total == 0 or coverage_summary.extraction_completeness in {"low", "none"}:
+            recommendation = "Descartar"
+            confidence_label = "Baja"
+            summary = "La cobertura documental es demasiado debil para sostener una decision positiva hoy."
+        else:
+            recommendation = "Revisar"
+            confidence_label = "Media"
+            summary = "Conviene revisar evidencia y faltantes antes de decidir si seguir esta licitacion."
+
+        if tender.status and tender.status.lower() not in {"active", "published", "planning"}:
+            summary = f"Estado actual {tender.status}: {summary}"
+        if supplier_summary and recommendation != "Descartar":
+            summary = f"{summary} Hay supplier conectado por evidencia trazable."
+        return ProductTenderDecisionSummary(
+            recommendation=recommendation,
+            summary=summary,
+            confidence_label=confidence_label,
+        )
+
+    def _build_tender_next_steps(
+        self,
+        tender: Tender,
+        documents: list[Document],
+        supplier_summary: ProductTenderSupplierSummary | None,
+        coverage_summary: ProductTenderCoverageSummary,
+    ) -> list[ProductTenderNextStep]:
+        next_steps = [
+            ProductTenderNextStep(
+                label="Ver en grafo",
+                href=f"/graph-v1/?tender_id={tender.external_id}",
+                kind="graph",
+            )
+        ]
+        if documents:
+            next_steps.append(
+                ProductTenderNextStep(
+                    label="Abrir documentos clave",
+                    href=f"#/tender/{tender.external_id}?section=documents",
+                    kind="documents",
+                )
+            )
+            next_steps.append(
+                ProductTenderNextStep(
+                    label="Ir a evidencia",
+                    href=f"#/tender/{tender.external_id}?section=evidence",
+                    kind="evidence",
+                )
+            )
+        if supplier_summary is not None:
+            next_steps.append(
+                ProductTenderNextStep(
+                    label="Revisar proveedor",
+                    href=f"#/supplier/{supplier_summary.rut}",
+                    kind="supplier",
+                )
+            )
+        if coverage_summary.important_gaps:
+            next_steps.append(
+                ProductTenderNextStep(
+                    label="Validar faltantes",
+                    href=f"#/tender/{tender.external_id}?section=coverage",
+                    kind="gaps",
+                )
+            )
+        return next_steps[:4]
 
     def _build_supplier_evidence_summary(self, supplier) -> ProductSupplierEvidenceSummary:
         notes: list[str] = []

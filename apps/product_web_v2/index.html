@@ -365,6 +365,74 @@
         gap: 16px;
       }
 
+      .decision-hero {
+        display: grid;
+        gap: 12px;
+      }
+
+      .decision-banner {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        align-items: center;
+        flex-wrap: wrap;
+        padding: 14px 16px;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: linear-gradient(135deg, rgba(100, 215, 255, 0.12), rgba(255, 180, 107, 0.08));
+      }
+
+      .decision-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        border-radius: 999px;
+        padding: 8px 12px;
+        border: 1px solid rgba(100, 215, 255, 0.25);
+        background: rgba(20, 41, 64, 0.95);
+        color: #f2f8ff;
+        font-weight: 700;
+      }
+
+      .decision-badge.follow { color: #8df2bc; border-color: rgba(106, 227, 173, 0.32); }
+      .decision-badge.review { color: #ffd091; border-color: rgba(255, 180, 107, 0.32); }
+      .decision-badge.discard { color: #ffb6a5; border-color: rgba(255, 125, 105, 0.28); }
+
+      .decision-grid,
+      .snapshot-grid,
+      .next-steps-grid {
+        display: grid;
+        gap: 12px;
+        grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      }
+
+      .warning-list {
+        display: grid;
+        gap: 10px;
+        margin-top: 14px;
+      }
+
+      .warning-item {
+        border: 1px dashed rgba(255, 180, 107, 0.3);
+        border-radius: 14px;
+        padding: 12px 14px;
+        background: rgba(53, 39, 20, 0.55);
+        color: #f5d7aa;
+      }
+
+      .next-step-card {
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 14px;
+        background: rgba(255, 253, 250, 0.04);
+        display: grid;
+        gap: 8px;
+      }
+
+      .decision-copy {
+        margin: 0;
+      }
+
       .document-list {
         display: grid;
         gap: 10px;
@@ -697,6 +765,48 @@
         return `<span class="chip ${variant}">${escapeHtml(value)}</span>`;
       }
 
+      function recommendationClass(value) {
+        if (value === "Seguir") return "follow";
+        if (value === "Descartar") return "discard";
+        return "review";
+      }
+
+      function coverageLabel(value) {
+        const labels = {
+          high: "Alta",
+          medium: "Media",
+          low: "Baja",
+          none: "Sin cobertura",
+          partial: "Parcial",
+          unknown: "Sin dato",
+        };
+        return labels[value] || value || "Sin dato";
+      }
+
+      function formatCurrencyUyu(value) {
+        if (value === null || value === undefined || value === "") return "Sin dato";
+        const parsed = Number(value);
+        if (!Number.isFinite(parsed)) return String(value);
+        return `UYU ${parsed.toLocaleString("es-UY")}`;
+      }
+
+      function renderNextStepCards(detail) {
+        if (!detail.next_steps?.length) {
+          return '<div class="empty">Todavia no hay siguiente accion priorizada para este tender.</div>';
+        }
+        return `
+          <div class="next-steps-grid">
+            ${detail.next_steps.map((step) => `
+              <a class="next-step-card" href="${escapeHtml(step.href)}" ${step.href.startsWith("/") ? 'target="_blank" rel="noreferrer"' : ""}>
+                <div class="section-kicker">${escapeHtml(step.kind)}</div>
+                <strong>${escapeHtml(step.label)}</strong>
+                <span class="helper">Abrir siguiente paso sugerido para seguir investigando este tender.</span>
+              </a>
+            `).join("")}
+          </div>
+        `;
+      }
+
       function renderDemoScenarioBanner() {
         if (!DEMO_MODE_ACTIVE) {
           demoBannerEl.style.display = "none";
@@ -714,20 +824,46 @@
       }
 
       function buildProductDemoData(scenario) {
-        const baseDetail = {
-          id: "demo-product-001",
-          title: "Tender demo product",
-          org_name: scenario === "incomplete" ? "" : "Organismo Demo",
-          procurement_type: scenario === "incomplete" ? "" : "compra_directa",
+          const baseDetail = {
+            id: "demo-product-001",
+            title: "Tender demo product",
+            org_name: scenario === "incomplete" ? "" : "Organismo Demo",
+            procurement_type: scenario === "incomplete" ? "" : "compra_directa",
           status: "published",
           published_at: "2026-04-03T10:00:00Z",
           deadline: scenario === "incomplete" ? "" : "2026-04-29T12:00:00Z",
           score: { bucket: "follow" },
-          source_url: "https://demo.uy/tender",
-          supplier_summary: { rut: "219999990019", name: "Proveedor Demo" },
-          documents: [{ id: "doc-demo-1", title: "Pliego demo", filename: "pliego-demo.pdf", document_type: "pliego", pages: 12, parsed: true }],
-          items: [{ description: "Servicio demo", quantity: 1, unit: "unidad", catalog_code: "D-001" }],
-        };
+            source_url: "https://demo.uy/tender",
+            supplier_summary: { rut: "219999990019", name: "Proveedor Demo" },
+            decision_summary: {
+              recommendation: "Seguir",
+              summary: "Tender demo con evidencia suficiente para avanzar a una revision comercial.",
+              confidence_label: "Alta",
+            },
+            coverage_summary: {
+              documents_total: 1,
+              documents_parsed: 1,
+              documents_pending: 0,
+              extraction_completeness: "high",
+              evidence_strength: "high",
+              important_gaps: [],
+            },
+            supplier_snapshot: {
+              coverage: "high",
+              awards_count: 4,
+              recent_awards_count: 2,
+              top_orgs: ["ASSE", "MSP"],
+              historical_amount_uyu: 250000,
+              last_activity_at: "2026-04-01T12:00:00Z",
+            },
+            next_steps: [
+              { label: "Ver en grafo", href: "/graph-v1/?tender_id=demo-product-001", kind: "graph" },
+              { label: "Abrir documentos clave", href: "#/tender/demo-product-001?section=documents", kind: "documents" },
+              { label: "Ir a evidencia", href: "#/tender/demo-product-001?section=evidence", kind: "evidence" },
+            ],
+            documents: [{ id: "doc-demo-1", title: "Pliego demo", filename: "pliego-demo.pdf", document_type: "pliego", pages: 12, parsed: true }],
+            items: [{ description: "Servicio demo", quantity: 1, unit: "unidad", catalog_code: "D-001" }],
+          };
         const listItems = [{
           id: baseDetail.id,
           title: baseDetail.title,
@@ -741,10 +877,34 @@
         }];
         const summary = { summary: "Resumen demo", key_facts: [{ fact: "fact_demo", snippet: "Snippet demo", confidence: 0.91, page_from: 1, page_to: 1 }] };
         const answer = { answer: "Respuesta demo basada en evidencia", evidence: [{ snippet: "Snippet evidencia demo", page_from: 2, page_to: 2, confidence: 0.88, evidence_type: "fact" }] };
-        if (scenario === "empty") listItems.length = 0;
-        if (scenario === "no-documents") baseDetail.documents = [];
-        if (scenario === "no-evidence") answer.evidence = [];
-        if (scenario === "partial-extraction") baseDetail.documents.push({ id: "doc-demo-2", title: "Anexo sin parseo", filename: "anexo.pdf", document_type: "anexo", pages: 8, parsed: false });
+          if (scenario === "empty") listItems.length = 0;
+          if (scenario === "no-documents") {
+            baseDetail.documents = [];
+            baseDetail.coverage_summary.documents_total = 0;
+            baseDetail.coverage_summary.documents_parsed = 0;
+            baseDetail.coverage_summary.extraction_completeness = "none";
+            baseDetail.coverage_summary.evidence_strength = "low";
+            baseDetail.coverage_summary.important_gaps = ["No hay documentos visibles en el contrato de producto."];
+            baseDetail.decision_summary = {
+              recommendation: "Descartar",
+              summary: "Sin documentos visibles no hay sustento suficiente para avanzar con confianza.",
+              confidence_label: "Baja",
+            };
+          }
+          if (scenario === "no-evidence") answer.evidence = [];
+          if (scenario === "partial-extraction") {
+            baseDetail.documents.push({ id: "doc-demo-2", title: "Anexo sin parseo", filename: "anexo.pdf", document_type: "anexo", pages: 8, parsed: false });
+            baseDetail.coverage_summary.documents_total = 2;
+            baseDetail.coverage_summary.documents_parsed = 1;
+            baseDetail.coverage_summary.documents_pending = 1;
+            baseDetail.coverage_summary.extraction_completeness = "partial";
+            baseDetail.coverage_summary.important_gaps = ["Hay 1 documento todavia sin parsear; la extraccion puede quedar incompleta."];
+            baseDetail.decision_summary = {
+              recommendation: "Revisar",
+              summary: "Hay valor comercial, pero la cobertura documental sigue parcial y conviene validar faltantes.",
+              confidence_label: "Media",
+            };
+          }
         return {
           detail: ADAPTERS.adaptTenderDetail(baseDetail),
           list: ADAPTERS.adaptTenderListResponse({ items: listItems, total: listItems.length, page: 1, per_page: 12 }),
@@ -1444,72 +1604,108 @@
         const watchButton = currentWatch
           ? `<button id="remove-watch-detail" type="button">Quitar watch</button>`
           : `<button class="primary" id="add-watch-detail" type="button">Crear watch</button>`;
+        const decision = detail.decision_summary || {
+          recommendation: "Revisar",
+          summary: "No hay decision sugerida disponible.",
+          confidence_label: "Media",
+        };
+        const coverage = detail.coverage_summary || {
+          documents_total: detail.documents.length,
+          documents_parsed: detail.documents.filter((document) => document.parsed).length,
+          documents_pending: 0,
+          extraction_completeness: "unknown",
+          evidence_strength: "low",
+          important_gaps: [],
+        };
+        const supplierSnapshot = detail.supplier_snapshot;
         appEl.innerHTML = `
-          <div class="summary-card" id="detail-summary">
+          <div class="summary-card decision-hero" id="detail-summary">
             <div class="actions"><a class="text-link" href="${escapeHtml(listReturnHash)}">Volver al explorer</a></div>
-            <div class="section-kicker">Tender intelligence brief</div>
-            <h2>${escapeHtml(detail.title)}</h2>
-            <p class="helper">Ficha evidence-first del tender para lectura de producto. No usa endpoints operacionales.</p>
-            <div class="meta">
-              <span class="chip">${escapeHtml(detail.org_name || "Organismo sin dato")}</span>
-              <span class="chip">${escapeHtml(detail.procurement_type || "Tipo sin dato")}</span>
-              ${scoreChip(detail.score?.bucket)}
-            </div>
-            <div class="executive-strip">
-              <div class="executive-metric">
-                <small>Score bucket</small>
-                <strong>${escapeHtml(detail.score?.bucket || "Sin score")}</strong>
+              <div class="section-kicker">Tender dossier / decision workspace</div>
+              <div class="decision-banner">
+                <div>
+                  <h2>${escapeHtml(detail.title)}</h2>
+                  <p class="helper decision-copy">${escapeHtml(decision.summary)}</p>
+                </div>
+                <div class="decision-badge ${recommendationClass(decision.recommendation)}">
+                  ${escapeHtml(decision.recommendation)}
+                  <span class="muted">Confianza ${escapeHtml(decision.confidence_label)}</span>
+                </div>
               </div>
-              <div class="executive-metric">
-                <small>Documentos</small>
-                <strong>${escapeHtml(detail.documents.length)}</strong>
+              <div class="meta">
+                <span class="chip">${escapeHtml(detail.org_name || "Organismo sin dato")}</span>
+                <span class="chip">${escapeHtml(detail.procurement_type || "Tipo sin dato")}</span>
+                ${scoreChip(detail.score?.bucket)}
+                <span class="chip accent">Cobertura ${escapeHtml(coverageLabel(coverage.extraction_completeness))}</span>
+                <span class="chip ${coverage.evidence_strength === "high" ? "success" : coverage.evidence_strength === "medium" ? "accent" : ""}">Evidencia ${escapeHtml(coverageLabel(coverage.evidence_strength))}</span>
               </div>
-              <div class="executive-metric">
-                <small>Items</small>
-                <strong>${escapeHtml(detail.items.length)}</strong>
+              <div class="decision-grid">
+                <div class="executive-metric">
+                  <small>Decision sugerida</small>
+                  <strong>${escapeHtml(decision.recommendation)}</strong>
+                </div>
+                <div class="executive-metric">
+                  <small>Score / risk</small>
+                  <strong>${escapeHtml(detail.score?.bucket || "Sin score")}</strong>
+                </div>
+                <div class="executive-metric">
+                  <small>Extraccion</small>
+                  <strong>${escapeHtml(`${coverage.documents_parsed}/${coverage.documents_total}`)}</strong>
+                </div>
+                <div class="executive-metric">
+                  <small>Faltantes</small>
+                  <strong>${escapeHtml(String(coverage.important_gaps.length))}</strong>
+                </div>
               </div>
-            </div>
             <div class="actions">
-              <a class="text-link" href="#/tender/${encodeURIComponent(detail.id)}?section=evidence">Ir a evidencia</a>
-              <a class="text-link" href="#/tender/${encodeURIComponent(detail.id)}?section=documents">Ir a documentos</a>
-              <a class="text-link" href="#/tender/${encodeURIComponent(detail.id)}?section=items">Ir a items</a>
+                <a class="text-link" href="#/tender/${encodeURIComponent(detail.id)}?section=documents">Abrir documentos</a>
+                <a class="text-link" href="#/tender/${encodeURIComponent(detail.id)}?section=evidence">Ir a evidencia</a>
+                <button id="copy-product-link" type="button">Copiar link</button>
               <a class="text-link" href="/graph-v1/?tender_id=${encodeURIComponent(detail.id)}" target="_blank" rel="noreferrer">Ver en grafo ↗</a>
               ${detail.supplier_summary?.rut ? `<a class="text-link" href="/graph-v1/?tender_id=${encodeURIComponent(detail.id)}&supplier_rut=${encodeURIComponent(detail.supplier_summary.rut)}" target="_blank" rel="noreferrer">Subgrafo proveedor ↗</a>` : ""}
             </div>
           </div>
 
-          <div class="stats">
-            <div class="stat">
-              <span class="stat-label">Publicado</span>
-              <span class="stat-value">${escapeHtml(formatDate(detail.published_at))}</span>
-            </div>
-            <div class="stat">
-              <span class="stat-label">Deadline</span>
-              <span class="stat-value">${escapeHtml(formatDate(detail.deadline))}</span>
-            </div>
-            <div class="stat">
-              <span class="stat-label">Score</span>
-              <span class="stat-value">${escapeHtml(detail.score?.bucket || "Sin score")}</span>
-            </div>
-          </div>
-
-          <div class="section-grid">
+            <div class="section-grid">
+              <section class="panel" id="detail-coverage">
+                <div class="panel-body">
+                  <h3>Decision y cobertura</h3>
+                  <p class="helper">Resumen ejecutivo para decidir si seguir, revisar o descartar con la evidencia visible hoy.</p>
+                  <div class="stats">
+                    <div class="stat">
+                      <span class="stat-label">Publicado</span>
+                      <span class="stat-value">${escapeHtml(formatDate(detail.published_at))}</span>
+                    </div>
+                    <div class="stat">
+                      <span class="stat-label">Deadline</span>
+                      <span class="stat-value">${escapeHtml(formatDate(detail.deadline))}</span>
+                    </div>
+                    <div class="stat">
+                      <span class="stat-label">Items</span>
+                      <span class="stat-value">${escapeHtml(detail.items.length)}</span>
+                    </div>
+                  </div>
+                  ${coverage.important_gaps.length ? `
+                    <div class="warning-list">
+                      ${coverage.important_gaps.map((gap) => `<div class="warning-item">${escapeHtml(gap)}</div>`).join("")}
+                    </div>
+                  ` : `<div class="empty">No hay faltantes criticos visibles en el contrato actual.</div>`}
+                </div>
+              </section>
             <section class="panel" id="detail-evidence">
               <div class="panel-body">
-                <h3>Resumen comercial</h3>
-                <p class="helper">Organismo: <strong>${escapeHtml(detail.org_name || "Sin dato")}</strong></p>
-                <p class="helper">Tipo de contratación: <strong>${escapeHtml(detail.procurement_type || "Sin dato")}</strong></p>
+                  <h3>Dossier evidence-first</h3>
                 <p class="helper">Source URL: <strong>${escapeHtml(detail.source_url || "No disponible en el contrato actual")}</strong></p>
                 <p class="helper">Supplier vinculado: <strong>${escapeHtml(detail.supplier_summary?.name || "No resuelto")}</strong></p>
                 <div class="actions" style="margin-top: 12px;">${supplierLink}${watchButton}</div>
               </div>
             </section>
 
-            <section class="panel" id="detail-documents">
-              <div class="panel-body">
-                <h3>Evidence-first</h3>
-                <p class="helper">
-                  Este bloque muestra las fuentes documentales visibles hoy desde la product API. Si un dato no está en contrato,
+              <section class="panel" id="detail-documents">
+                <div class="panel-body">
+                  <h3>Evidence-first</h3>
+                  <p class="helper">
+                    Este bloque muestra las fuentes documentales visibles hoy desde la product API. Si un dato no está en contrato,
                   la UI no lo inventa ni consulta endpoints legacy.
                 </p>
                 <div class="document-list">
@@ -1523,11 +1719,47 @@
                       </div>
                     </div>
                   `).join("") : `<div class="empty">No hay documentos visibles en este contrato.</div>`}
+                  </div>
                 </div>
-              </div>
-            </section>
+              </section>
 
-            ${renderDocumentQaPanel(detail)}
+              <section class="panel" id="detail-supplier-context">
+                <div class="panel-body">
+                  <h3>Contexto de proveedor / histórico</h3>
+                  ${supplierSnapshot ? `
+                    <div class="snapshot-grid">
+                      <div class="executive-metric">
+                        <small>Cobertura</small>
+                        <strong>${escapeHtml(coverageLabel(supplierSnapshot.coverage))}</strong>
+                      </div>
+                      <div class="executive-metric">
+                        <small>Awards visibles</small>
+                        <strong>${escapeHtml(String(supplierSnapshot.awards_count))}</strong>
+                      </div>
+                      <div class="executive-metric">
+                        <small>Recientes</small>
+                        <strong>${escapeHtml(String(supplierSnapshot.recent_awards_count))}</strong>
+                      </div>
+                      <div class="executive-metric">
+                        <small>Monto histórico</small>
+                        <strong>${escapeHtml(formatCurrencyUyu(supplierSnapshot.historical_amount_uyu))}</strong>
+                      </div>
+                    </div>
+                    <p class="helper" style="margin-top: 12px;">Organismos frecuentes: <strong>${escapeHtml(supplierSnapshot.top_orgs.join(", ") || "Sin dato")}</strong></p>
+                    <p class="helper">Última actividad visible: <strong>${escapeHtml(formatDate(supplierSnapshot.last_activity_at))}</strong></p>
+                  ` : `<div class="empty">No hay contexto supplier-grade suficiente para este tender. La surface degrada honestamente y evita inventar histórico.</div>`}
+                </div>
+              </section>
+
+              <section class="panel" id="detail-next-steps">
+                <div class="panel-body">
+                  <h3>Siguiente acción sugerida</h3>
+                  <p class="helper">Accesos rápidos para seguir la investigación sin perder el foco base.</p>
+                  ${renderNextStepCards(detail)}
+                </div>
+              </section>
+
+              ${renderDocumentQaPanel(detail)}
 
             <section class="panel" id="detail-items">
               <div class="panel-body">
@@ -1592,6 +1824,15 @@
               renderDetailView(detail);
             }
           });
+        });
+        document.getElementById("copy-product-link")?.addEventListener("click", async () => {
+          const shareUrl = `${window.location.origin}${window.location.pathname}#/tender/${encodeURIComponent(detail.id)}`;
+          try {
+            await navigator.clipboard.writeText(shareUrl);
+          } catch (error) {
+            productState.documentQaError = "No se pudo copiar el link del tender en este navegador.";
+            renderDetailView(detail);
+          }
         });
         document.getElementById("doc-question-input")?.addEventListener("input", (event) => {
           const selectedDocumentId = productState.selectedDocumentId;

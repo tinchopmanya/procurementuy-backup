@@ -312,6 +312,15 @@ def test_product_tender_detail_contract_is_stable_and_document_focused() -> None
         "link_confidence": 0.99,
         "evidence_status": "award_supplier_tax_id",
     }
+    assert payload["decision_summary"]["recommendation"] in {"Seguir", "Revisar", "Descartar"}
+    assert payload["decision_summary"]["summary"]
+    assert payload["coverage_summary"]["documents_total"] == 2
+    assert payload["coverage_summary"]["documents_parsed"] == 1
+    assert payload["coverage_summary"]["documents_pending"] == 1
+    assert payload["coverage_summary"]["important_gaps"]
+    assert payload["supplier_snapshot"]["awards_count"] == 2
+    assert payload["supplier_snapshot"]["top_orgs"] == ["ASSE"]
+    assert {item["kind"] for item in payload["next_steps"]} >= {"graph", "documents", "evidence", "supplier"}
     first_document = payload["documents"][0]
     assert {"id", "filename", "pages", "parsed", "title", "document_type"} <= set(first_document.keys())
 

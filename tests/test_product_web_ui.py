@@ -64,6 +64,12 @@ def test_product_ui_v2_is_served_from_api_with_demo_toggle_off_by_default() -> N
     assert "ENABLE_DEMO_DATA = false" in response.text
     assert "/api/v1/product/tenders" in response.text
     assert "/api/v1/product/filters/options" in response.text
+    assert "Tender dossier / decision workspace" in response.text
+    assert "Decision y cobertura" in response.text
+    assert "Dossier evidence-first" in response.text
+    assert "Contexto de proveedor / histórico" in response.text
+    assert "Siguiente acción sugerida" in response.text
+    assert "Copiar link" in response.text
     assert response.headers["cache-control"] == "no-store, no-cache, must-revalidate"
     assert response.headers["pragma"] == "no-cache"
     assert response.headers["expires"] == "0"
