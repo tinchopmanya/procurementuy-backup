@@ -171,6 +171,8 @@ def test_graph_v1_surface_contract_and_demo_scaffold_exist() -> None:
     assert 'id="graph-loading"' in graph_index
     assert 'id="header-scope"' in graph_index
     assert 'id="header-active-filters"' in graph_index
+    assert 'id="demo-banner"' in graph_index
+    assert 'id="demo-mode-banner"' in graph_index
     assert 'id="node-search"' in graph_index
     assert 'id="fit-graph"' in graph_index
     assert 'id="zoom-in"' in graph_index
@@ -192,6 +194,9 @@ def test_graph_v1_surface_contract_and_demo_scaffold_exist() -> None:
     assert "function buildVisEdge(edge, options = {})" in graph_index
     assert "function deselectAndFitGraph()" in graph_index
     assert 'network.on("click", ({ nodes: selected }) => {' in graph_index
+    assert 'network.on("dragStart", ({ nodes: dragged }) => {' in graph_index
+    assert 'network.on("dragEnd", ({ nodes: dragged }) => {' in graph_index
+    assert 'data-demo-banner="true"' in graph_index
     assert "navigator.clipboard.writeText" in graph_index
     assert 'window.history.pushState({}, "", nextUrl);' in graph_index
     assert "window.GraphV1Adapters" in graph_adapters
