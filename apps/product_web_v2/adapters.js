@@ -101,6 +101,18 @@
       evidence_count: Math.max(0, number(raw?.evidence_count, 0)),
       segment_count: Math.max(0, number(raw?.segment_count, 0)),
       snippet_available: Boolean(raw?.snippet_available),
+      best_evidence: raw?.best_evidence
+        ? {
+            snippet: nullableText(raw?.best_evidence?.snippet),
+            evidence_type: nullableText(raw?.best_evidence?.evidence_type),
+            page_from: raw?.best_evidence?.page_from ?? null,
+            page_to: raw?.best_evidence?.page_to ?? null,
+            confidence: raw?.best_evidence?.confidence ?? null,
+            section_label: nullableText(raw?.best_evidence?.section_label),
+            segment_source: nullableText(raw?.best_evidence?.segment_source),
+            insufficient_reason: nullableText(raw?.best_evidence?.insufficient_reason),
+          }
+        : null,
     };
   }
 

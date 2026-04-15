@@ -74,6 +74,9 @@ def test_product_ui_v2_is_served_from_api_with_demo_toggle_off_by_default() -> N
     assert "data-key-document-focus" in response.text
     assert "data-key-document-evidence" in response.text
     assert "Top corto de documentos priorizados" in response.text
+    assert "Abrir mejor evidencia" in response.text
+    assert "Mejor evidencia priorizada" in response.text
+    assert "evidence=best" in response.text
     assert response.headers["cache-control"] == "no-store, no-cache, must-revalidate"
     assert response.headers["pragma"] == "no-cache"
     assert response.headers["expires"] == "0"

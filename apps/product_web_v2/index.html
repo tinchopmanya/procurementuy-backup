@@ -718,6 +718,7 @@
         documentLoadingSummaryId: "",
         documentAskingId: "",
         documentQaError: "",
+        focusedEvidenceDocumentId: "",
       };
 
       const appEl = document.getElementById("product-app");
@@ -804,6 +805,12 @@
         return `UYU ${parsed.toLocaleString("es-UY")}`;
       }
 
+      function bestEvidenceFallbackLabel(reason) {
+        if (reason === "document_not_parsed") return "Sin evidencia priorizada: el documento todavía no fue parseado.";
+        if (reason === "parsed_without_navigable_evidence") return "Sin evidencia priorizada: hay texto parseado, pero no apareció un snippet navegable con confianza suficiente.";
+        return "Sin evidencia priorizada para este documento.";
+      }
+
       function renderNextStepCards(detail) {
         if (!detail.next_steps?.length) {
           return '<div class="empty">Todavia no hay siguiente accion priorizada para este tender.</div>';
@@ -840,6 +847,12 @@
                   </span>
                 </div>
                 <p class="helper">${escapeHtml(document.priority_reason)}</p>
+                ${document.best_evidence?.snippet ? `
+                  <div class="document-item" style="padding: 10px 12px;">
+                    <strong>Mejor evidencia disponible</strong>
+                    <p class="helper" style="margin-top:6px;">${escapeHtml(document.best_evidence.snippet)}</p>
+                  </div>
+                ` : `<div class="helper">${escapeHtml(bestEvidenceFallbackLabel(document.best_evidence?.insufficient_reason))}</div>`}
                 <div class="meta">
                   ${document.document_type ? `<span class="chip">${escapeHtml(document.document_type)}</span>` : ""}
                   <span class="chip">${escapeHtml(`${document.pages} páginas`)}</span>
@@ -847,11 +860,13 @@
                   ${document.evidence_count ? `<span class="chip brand">${escapeHtml(`${document.evidence_count} evidencia(s)`)}</span>` : ""}
                   ${document.segment_count ? `<span class="chip">${escapeHtml(`${document.segment_count} segmento(s)`)}</span>` : ""}
                   ${document.snippet_available ? `<span class="chip accent">snippet disponible</span>` : ""}
+                  ${document.best_evidence?.evidence_type ? `<span class="chip">${escapeHtml(document.best_evidence.evidence_type)}</span>` : ""}
+                  ${document.best_evidence?.page_from ? `<span class="chip">Página ${escapeHtml(document.best_evidence.page_from)}${document.best_evidence.page_to > document.best_evidence.page_from ? `-${escapeHtml(document.best_evidence.page_to)}` : ""}</span>` : ""}
                 </div>
                 ${document.signals.length ? `<div class="helper">Señales: <strong>${escapeHtml(document.signals.join(", "))}</strong></div>` : ""}
                 <div class="document-actions">
                   <button type="button" data-key-document-focus="${escapeHtml(document.id)}">Abrir documento</button>
-                  <button type="button" data-key-document-evidence="${escapeHtml(document.id)}">Ir a evidencia</button>
+                  <button type="button" data-key-document-evidence="${escapeHtml(document.id)}">${document.best_evidence?.snippet ? "Abrir mejor evidencia" : "Sin evidencia priorizada"}</button>
                   <a class="text-link" href="/graph-v1/?tender_id=${encodeURIComponent(detail.id)}" target="_blank" rel="noreferrer">Ver en grafo ↗</a>
                 </div>
               </div>
@@ -922,6 +937,15 @@
                 evidence_count: 3,
                 segment_count: 5,
                 snippet_available: true,
+                best_evidence: {
+                  snippet: "Proveedor adjudicatario: Proveedor Demo. Entrega en 10 dias.",
+                  evidence_type: "fact",
+                  page_from: 2,
+                  page_to: 2,
+                  confidence: 0.94,
+                  section_label: "Proveedor adjudicatario",
+                  segment_source: "extracted_fact",
+                },
               },
             ],
             next_steps: [
@@ -975,6 +999,9 @@
               evidence_count: 0,
               segment_count: 0,
               snippet_available: false,
+              best_evidence: {
+                insufficient_reason: "document_not_parsed",
+              },
             });
             baseDetail.coverage_summary.documents_total = 2;
             baseDetail.coverage_summary.documents_parsed = 1;
@@ -1550,14 +1577,35 @@
         `;
       }
 
-      function applyDetailSectionFocus(route, detail) {
+      async function applyDetailSectionFocus(route, detail) {
         const section = route.params.get("section");
+        const documentId = route.params.get("document_id") || route.params.get("document");
+        const evidenceMode = route.params.get("evidence");
+        productState.focusedEvidenceDocumentId = "";
+        if (documentId && detail.documents.some((item) => item.id === documentId)) {
+          productState.selectedDocumentId = documentId;
+        }
+        if (evidenceMode === "best" && productState.selectedDocumentId) {
+          productState.focusedEvidenceDocumentId = productState.selectedDocumentId;
+          if (!productState.documentSummaryCache.has(productState.selectedDocumentId)) {
+            try {
+              await loadDocumentSummary(productState.selectedDocumentId);
+              renderDetailView(detail);
+            } catch (error) {
+              productState.documentQaError = error.message || String(error);
+              renderDetailView(detail);
+            }
+          }
+        }
         if (!section) return;
-        const allowed = new Set(["summary", "evidence", "documents", "items"]);
+        const allowed = new Set(["summary", "evidence", "documents", "items", "coverage"]);
         if (!allowed.has(section)) return;
         setTimeout(() => {
           const target = document.getElementById(`detail-${section}`);
           if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+          if (evidenceMode === "best") {
+            document.getElementById("doc-summary-state")?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
         }, 0);
       }
 
@@ -1584,6 +1632,8 @@
         const insufficientAnswer = answer?.answer === "No hay evidencia suficiente en este documento para responder esa pregunta.";
         const parsedDocuments = documents.filter((item) => item.parsed).length;
         const hasPartialExtraction = parsedDocuments > 0 && parsedDocuments < documents.length;
+        const focusedKeyDocument = (detail.key_documents || []).find((item) => item.id === selectedDocument.id);
+        const bestEvidence = focusedKeyDocument?.best_evidence || null;
 
         return `
           <section class="panel">
@@ -1609,10 +1659,18 @@
                 `).join("")}
               </div>
 
-              <div class="document-item" style="margin-top: 16px;">
-                <strong>${escapeHtml(selectedDocument.title || selectedDocument.filename)}</strong>
-                <p class="helper" style="margin-top: 8px;">Pregunta simple sobre un documento. Siempre devuelve snippets y paginas trazables.</p>
-                <div id="doc-summary-state">
+                <div class="document-item" style="margin-top: 16px;">
+                  <strong>${escapeHtml(selectedDocument.title || selectedDocument.filename)}</strong>
+                  <p class="helper" style="margin-top: 8px;">Pregunta simple sobre un documento. Siempre devuelve snippets y paginas trazables.</p>
+                  ${productState.focusedEvidenceDocumentId === selectedDocument.id ? `
+                    <div class="document-item" style="margin: 12px 0 0; border-style: dashed;">
+                      <strong>Mejor evidencia priorizada</strong>
+                      <p class="helper" style="margin-top: 8px;">
+                        ${bestEvidence?.snippet ? escapeHtml(bestEvidence.snippet) : escapeHtml(bestEvidenceFallbackLabel(bestEvidence?.insufficient_reason))}
+                      </p>
+                    </div>
+                  ` : ""}
+                  <div id="doc-summary-state">
                   ${isLoadingSummary ? '<div class="loading">Cargando summary del documento...</div>' : summary ? `
                     <p class="helper"><strong>Summary:</strong> ${escapeHtml(summary.summary)}</p>
                     ${summary.insufficient_evidence_reason ? `<div class="empty">Motivo de evidencia insuficiente: ${escapeHtml(summary.insufficient_evidence_reason)}</div>` : ""}
@@ -1929,6 +1987,7 @@
             const documentId = button.dataset.keyDocumentFocus || "";
             if (!documentId) return;
             productState.selectedDocumentId = documentId;
+            productState.focusedEvidenceDocumentId = "";
             productState.documentQaError = "";
             renderDetailView(detail);
             document.getElementById("detail-documents")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1939,7 +1998,18 @@
             const documentId = button.dataset.keyDocumentEvidence || "";
             if (!documentId) return;
             try {
+              const selectedKeyDocument = (detail.key_documents || []).find((item) => item.id === documentId);
+              if (!selectedKeyDocument?.best_evidence?.snippet) {
+                productState.selectedDocumentId = documentId;
+                productState.focusedEvidenceDocumentId = documentId;
+                productState.documentQaError = "No hay evidencia priorizada navegable para este documento.";
+                renderDetailView(detail);
+                document.getElementById("detail-documents")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                return;
+              }
+              window.location.hash = `#/tender/${encodeURIComponent(detail.id)}?section=documents&document_id=${encodeURIComponent(documentId)}&evidence=best`;
               productState.selectedDocumentId = documentId;
+              productState.focusedEvidenceDocumentId = documentId;
               productState.documentQaError = "";
               renderDetailView(detail);
               await loadDocumentSummary(documentId);

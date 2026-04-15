@@ -95,6 +95,18 @@ class ProductTenderKeyDocumentItem(BaseModel):
     evidence_count: int = 0
     segment_count: int = 0
     snippet_available: bool = False
+    best_evidence: "ProductTenderKeyDocumentEvidence | None" = None
+
+
+class ProductTenderKeyDocumentEvidence(BaseModel):
+    snippet: str | None = None
+    evidence_type: str | None = None
+    page_from: int | None = None
+    page_to: int | None = None
+    confidence: float | None = None
+    section_label: str | None = None
+    segment_source: str | None = None
+    insufficient_reason: str | None = None
 
 
 class ProductTenderDetailResponse(BaseModel):

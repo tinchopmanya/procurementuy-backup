@@ -28,6 +28,7 @@ from app.schemas.product import (
     ProductTenderDecisionSummary,
     ProductTenderDetailResponse,
     ProductTenderDocumentItem,
+    ProductTenderKeyDocumentEvidence,
     ProductTenderKeyDocumentItem,
     ProductTenderListItem,
     ProductTenderListQuery,
@@ -288,6 +289,7 @@ class ProductTenderQueryService:
             )
             next_steps = self._build_tender_next_steps(tender, documents, supplier_summary, coverage_summary)
             key_documents = self._build_tender_key_documents(
+                session=session,
                 documents=documents,
                 page_counts=page_counts,
                 fact_stats=fact_stats,
@@ -1427,6 +1429,7 @@ class ProductTenderQueryService:
     def _build_tender_key_documents(
         self,
         *,
+        session,
         documents: list[Document],
         page_counts: dict[uuid.UUID, int],
         fact_stats: dict[uuid.UUID, dict[str, int | bool]],
@@ -1489,6 +1492,12 @@ class ProductTenderQueryService:
             else:
                 confidence = "baja"
 
+            best_evidence = self._build_key_document_best_evidence(
+                session=session,
+                document=document,
+                parsed=parsed,
+            )
+
             ranked_documents.append(
                 (
                     score,
@@ -1504,6 +1513,7 @@ class ProductTenderQueryService:
                         evidence_count=evidence_count,
                         segment_count=segment_count,
                         snippet_available=snippet_available,
+                        best_evidence=best_evidence,
                     ),
                 )
             )
@@ -1519,6 +1529,49 @@ class ProductTenderQueryService:
             reverse=True,
         )
         return [item for _, item in ranked_documents[:3]]
+
+    def _build_key_document_best_evidence(
+        self,
+        *,
+        session,
+        document: Document,
+        parsed: bool,
+    ) -> ProductTenderKeyDocumentEvidence | None:
+        candidates = self._load_document_evidence_candidates(session, document.id)
+        ranked = self._rank_summary_candidates(candidates)
+        if ranked:
+            top = ranked[0]
+            return ProductTenderKeyDocumentEvidence(
+                snippet=self._compact_page_snippet(top.snippet, limit=220),
+                evidence_type=top.evidence_type,
+                page_from=top.page,
+                page_to=top.page_to or top.page,
+                confidence=round(top.confidence, 3),
+                section_label=top.section_label,
+                segment_source=top.segment_source,
+                insufficient_reason=None,
+            )
+        if parsed:
+            return ProductTenderKeyDocumentEvidence(
+                snippet=None,
+                evidence_type=None,
+                page_from=None,
+                page_to=None,
+                confidence=None,
+                section_label=None,
+                segment_source=None,
+                insufficient_reason="parsed_without_navigable_evidence",
+            )
+        return ProductTenderKeyDocumentEvidence(
+            snippet=None,
+            evidence_type=None,
+            page_from=None,
+            page_to=None,
+            confidence=None,
+            section_label=None,
+            segment_source=None,
+            insufficient_reason="document_not_parsed",
+        )
 
     def _build_supplier_evidence_summary(self, supplier) -> ProductSupplierEvidenceSummary:
         notes: list[str] = []

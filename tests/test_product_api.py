@@ -325,6 +325,8 @@ def test_product_tender_detail_contract_is_stable_and_document_focused() -> None
     assert payload["key_documents"][0]["signals"]
     assert payload["key_documents"][0]["evidence_count"] >= 1
     assert payload["key_documents"][0]["snippet_available"] is True
+    assert payload["key_documents"][0]["best_evidence"]["snippet"]
+    assert payload["key_documents"][0]["best_evidence"]["evidence_type"] in {"fact", "section_heading", "page_segment", "page_excerpt"}
     assert {item["kind"] for item in payload["next_steps"]} >= {"graph", "documents", "evidence", "supplier"}
     first_document = payload["documents"][0]
     assert {"id", "filename", "pages", "parsed", "title", "document_type"} <= set(first_document.keys())
@@ -341,6 +343,21 @@ def test_product_tender_detail_key_documents_degrades_honestly_when_only_weak_do
     payload = response.json()
     assert payload["key_documents"] == []
     assert payload["coverage_summary"]["documents_total"] == 0
+
+
+def test_product_tender_detail_key_document_best_evidence_degrades_honestly_for_unparsed_document() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/tenders/arce-current-calls:product-1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    pending_docs = [item for item in payload["key_documents"] if item["parsed"] is False]
+    if pending_docs:
+        assert pending_docs[0]["best_evidence"]["snippet"] is None
+        assert pending_docs[0]["best_evidence"]["insufficient_reason"] == "document_not_parsed"
 
 
 def test_product_tender_detail_limits_key_documents_to_top_three() -> None:
