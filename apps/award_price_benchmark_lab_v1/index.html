@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ProcurementUY · award_price_benchmark_lab_v1</title>
+    <style>
+      :root {
+        --bg: #060c15;
+        --panel: #101b2e;
+        --panel-soft: #16263f;
+        --line: #2f4464;
+        --text: #e9f1ff;
+        --muted: #9eb2d3;
+        --brand: #6ed9ff;
+        --ok: #89e9bc;
+        --watch: #ffd391;
+        --risk: #ffafb8;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: "Segoe UI", system-ui, sans-serif;
+        color: var(--text);
+        background: radial-gradient(circle at 17% -10%, rgba(71,139,255,.25), transparent 30%), linear-gradient(180deg, #060c15 0%, #0b1524 100%);
+      }
+      .page { min-height: 100vh; padding: 22px; }
+      .shell { max-width: 1180px; margin: 0 auto; display: grid; gap: 14px; }
+      .panel { border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(165deg, rgba(17,28,45,.97), rgba(10,18,31,.98)); }
+      .panel-body { padding: 16px; }
+      .kicker { color: var(--brand); text-transform: uppercase; letter-spacing: .1em; font-size: .74rem; font-weight: 700; }
+      h1,h2,h3 { margin: 0; }
+      .helper { color: var(--muted); margin: 8px 0 0; line-height: 1.45; }
+      .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+      select,button { border: 1px solid var(--line); border-radius: 11px; padding: 8px 10px; background: #102036; color: var(--text); font: inherit; }
+      button { cursor: pointer; }
+      button.primary { background: #17395a; border-color: #4b80b9; }
+      .grid-2, .grid-3, .grid-4 { display: grid; gap: 10px; }
+      .grid-2 { grid-template-columns: repeat(2, minmax(0,1fr)); }
+      .grid-3 { grid-template-columns: repeat(3, minmax(0,1fr)); }
+      .grid-4 { grid-template-columns: repeat(4, minmax(0,1fr)); }
+      .card,.metric,.row { border: 1px solid var(--line); border-radius: 12px; background: var(--panel-soft); }
+      .card { padding: 12px; }
+      .metric { padding: 10px 12px; }
+      .metric small { display: block; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; font-size: .72rem; }
+      .metric strong { font-size: 1.08rem; }
+      .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+      .chip { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 6px 10px; font-size: .81rem; }
+      .chip.ok { background: #1f4337; color: #c2ffe0; border-color: #2f6b58; }
+      .chip.watch { background: #47371f; color: #ffe3b8; border-color: #7c6031; }
+      .chip.risk { background: #4a2329; color: #ffd0d8; border-color: #8f414b; }
+      .band {
+        position: relative;
+        height: 36px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: linear-gradient(90deg, #295066 0%, #2f695b 50%, #6f5131 100%);
+        margin-top: 10px;
+      }
+      .marker {
+        position: absolute;
+        top: -4px;
+        width: 12px;
+        height: 44px;
+        border-radius: 999px;
+        background: #fff;
+        box-shadow: 0 0 0 2px rgba(0,0,0,.35);
+      }
+      .list { display: grid; gap: 10px; margin-top: 10px; }
+      .row { padding: 10px 12px; }
+      .row-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+      .empty,.loading,.error { border: 1px dashed var(--line); border-radius: 12px; padding: 14px; color: var(--muted); }
+      .error { color: var(--risk); }
+      a { color: var(--brand); text-decoration: none; font-weight: 600; }
+      @media (max-width: 980px) { .grid-2,.grid-3,.grid-4 { grid-template-columns: 1fr; } }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <main class="shell">
+        <section class="panel">
+          <div class="panel-body">
+            <div class="kicker">Award price benchmark lab</div>
+            <h1>award_price_benchmark_lab_v1 · prototipo aislado</h1>
+            <p class="helper">Laboratorio standalone de benchmark histórico de precios adjudicados. No es pricing engine definitivo ni predicción exacta.</p>
+            <div class="toolbar">
+              <label>Modo
+                <select id="mode-select">
+                  <option value="demo">demo</option>
+                  <option value="live_not_implemented">live_not_implemented</option>
+                </select>
+              </label>
+              <button id="reload-btn" class="primary" type="button">Actualizar benchmark</button>
+            </div>
+            <div id="status" class="helper">Estado: listo</div>
+          </div>
+        </section>
+
+        <div id="app"></div>
+      </main>
+    </div>
+
+    <script src="./mock_data.js"></script>
+    <script src="./data_provider.js"></script>
+    <script src="./adapters.js"></script>
+    <script>
+      (function bootstrapAwardPriceBenchmarkV1() {
+        const appEl = document.getElementById("app");
+        const statusEl = document.getElementById("status");
+
+        function escapeHtml(value) {
+          return String(value ?? "")
+            .replaceAll("&", "&amp;")
+            .replaceAll("<", "&lt;")
+            .replaceAll(">", "&gt;")
+            .replaceAll('"', "&quot;")
+            .replaceAll("'", "&#39;");
+        }
+
+        function money(value, currency) {
+          const n = Number(value);
+          if (!Number.isFinite(n)) return "Sin dato";
+          return new Intl.NumberFormat("es-UY", { style: "currency", currency, maximumFractionDigits: 0 }).format(n);
+        }
+
+        function pct(value) {
+          const n = Number(value);
+          if (!Number.isFinite(n)) return "Sin dato";
+          return `${(n * 100).toFixed(1)}%`;
+        }
+
+        function toneClass(tone) {
+          if (tone === "ok") return "ok";
+          if (tone === "risk") return "risk";
+          return "watch";
+        }
+
+        function renderModel(model) {
+          appEl.innerHTML = `
+            <section class="panel">
+              <div class="panel-body grid-2">
+                <article class="card">
+                  <div class="kicker">Resumen de benchmark</div>
+                  <h2>${escapeHtml(model.meta.category)}</h2>
+                  <p class="helper">Periodo: ${escapeHtml(model.meta.period)} · Alcance: ${escapeHtml(model.meta.organization_scope)}</p>
+                  <div class="chips">
+                    <span class="chip ${toneClass(model.summary.data_quality_tone)}">Calidad ${escapeHtml(model.summary.data_quality)}</span>
+                    <span class="chip watch">Referencia ${escapeHtml(model.summary.reference_organization)}</span>
+                  </div>
+                  <div class="grid-4" style="margin-top: 10px;">
+                    <div class="metric"><small>Mín</small><strong>${escapeHtml(money(model.summary.min_price, model.meta.currency))}</strong></div>
+                    <div class="metric"><small>Mediana</small><strong>${escapeHtml(money(model.summary.median_price, model.meta.currency))}</strong></div>
+                    <div class="metric"><small>Referencia</small><strong>${escapeHtml(money(model.summary.reference_award_price, model.meta.currency))}</strong></div>
+                    <div class="metric"><small>Máx</small><strong>${escapeHtml(money(model.summary.max_price, model.meta.currency))}</strong></div>
+                  </div>
+                  <div class="band"><div class="marker" style="left: calc(${escapeHtml(model.summary.position_in_band_pct)}% - 6px);"></div></div>
+                </article>
+
+                <article class="card">
+                  <div class="kicker">Uso comercial</div>
+                  <h3>Precio objetivo vs benchmark</h3>
+                  <div class="grid-3" style="margin-top:10px;">
+                    <div class="metric"><small>Objetivo</small><strong>${escapeHtml(money(model.commercial.target_price, model.meta.currency))}</strong></div>
+                    <div class="metric"><small>Benchmark</small><strong>${escapeHtml(money(model.commercial.benchmark_price, model.meta.currency))}</strong></div>
+                    <div class="metric"><small>Score</small><strong>${escapeHtml(model.commercial.score)} · ${escapeHtml(model.commercial.status)}</strong></div>
+                  </div>
+                  <div class="chips"><span class="chip ${toneClass(model.commercial.status_tone)}">${escapeHtml(model.commercial.status)}</span></div>
+                  <p class="helper">${escapeHtml(model.commercial.recommendation)}</p>
+                </article>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-body grid-2">
+                <article class="card">
+                  <div class="kicker">Histórico resumido</div>
+                  ${model.series.flags.empty ? `<div class="empty">Sin adjudicaciones comparables en la muestra.</div>` : `
+                    <div class="list">
+                      ${model.series.items.map((row) => `
+                        <div class="row">
+                          <div class="row-head">
+                            <strong>${escapeHtml(row.date)}</strong>
+                            <span>${escapeHtml(money(row.award_price, model.meta.currency))}</span>
+                          </div>
+                          <div class="helper">${escapeHtml(row.organization)} · ${escapeHtml(row.supplier)}</div>
+                        </div>
+                      `).join("")}
+                    </div>
+                  `}
+                </article>
+
+                <article class="card">
+                  <div class="kicker">Lectura de precio</div>
+                  <h3>Estabilidad, dispersión y variación</h3>
+                  <div class="chips">
+                    <span class="chip watch">Estabilidad: ${escapeHtml(model.interpretation.stability_signal)}</span>
+                    <span class="chip watch">Dispersión: ${escapeHtml(pct(model.interpretation.spread_pct))}</span>
+                    <span class="chip watch">Variación reciente: ${escapeHtml(pct(model.interpretation.variation_recent_pct))}</span>
+                  </div>
+                  <p class="helper">${escapeHtml(model.interpretation.narrative)}</p>
+                  <p class="helper">Interpretación prudente: benchmark histórico observado + comparabilidad disponible; no es verdad absoluta ni predicción exacta.</p>
+                </article>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-body">
+                <div class="kicker">Calidad de dato</div>
+                ${model.quality_warnings.length ? `<div class="list">${model.quality_warnings.map((w) => `<div class="row helper">${escapeHtml(w)}</div>`).join("")}</div>` : `<div class="empty">Sin warnings adicionales.</div>`}
+                <div class="chips" style="margin-top: 10px;">
+                  <span class="chip ${model.flags.low_sample ? 'risk' : 'watch'}">Muestra ${model.flags.low_sample ? 'insuficiente' : 'suficiente'}</span>
+                  <span class="chip ${model.flags.partial_comparability ? 'watch' : 'ok'}">Comparabilidad ${model.flags.partial_comparability ? 'parcial' : 'fuerte'}</span>
+                </div>
+                <div class="list" style="margin-top: 10px;">${model.disclaimers.map((d) => `<div class="row helper">${escapeHtml(d)}</div>`).join("")}</div>
+                <div class="helper" style="margin-top: 8px;"><a href="${escapeHtml(model.actions.product_v2_href)}" target="_blank" rel="noreferrer">Ir a product-v2 (conceptual)</a> · <a href="${escapeHtml(model.actions.graph_v1_href)}" target="_blank" rel="noreferrer">Ir a graph-v1 (conceptual)</a></div>
+              </div>
+            </section>
+          `;
+        }
+
+        function renderError(error) {
+          appEl.innerHTML = `<section class="panel"><div class="panel-body"><div class="error">${escapeHtml(error.message || error)}</div></div></section>`;
+        }
+
+        async function load() {
+          const mode = document.getElementById("mode-select").value;
+          statusEl.textContent = `Estado: cargando (${mode})`;
+          appEl.innerHTML = `<section class="panel"><div class="panel-body"><div class="loading">Cargando award price benchmark lab...</div></div></section>`;
+          try {
+            const raw = await window.AwardPriceBenchmarkV1DataProvider.getAwardPriceBenchmarkData({ mode });
+            const model = window.AwardPriceBenchmarkV1Adapters.adaptAwardPriceBenchmark(raw);
+            renderModel(model);
+            statusEl.textContent = `Estado: render ok (${mode})`;
+          } catch (error) {
+            renderError(error);
+            statusEl.textContent = `Estado: error controlado (${mode})`;
+          }
+        }
+
+        document.getElementById("reload-btn").addEventListener("click", () => load());
+        document.getElementById("mode-select").addEventListener("change", () => load());
+        load();
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ProcurementUY · Supplier v2 (isolated prototype)</title>
+    <style>
+      :root {
+        --bg: #060b14;
+        --panel: #101a2b;
+        --panel-soft: #16243b;
+        --line: #2a4163;
+        --text: #e8f1ff;
+        --muted: #9db1d5;
+        --brand: #67daff;
+        --ok: #79e9b8;
+        --watch: #ffd28b;
+        --risk: #ffb2b9;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        color: var(--text);
+        font-family: "Segoe UI", system-ui, sans-serif;
+        background: radial-gradient(circle at 15% -10%, rgba(72,130,255,.28), transparent 30%), linear-gradient(180deg, #050911 0%, #0a1423 100%);
+      }
+      .page { min-height: 100vh; padding: 24px; }
+      .shell { max-width: 1180px; margin: 0 auto; display: grid; gap: 14px; }
+      .panel { border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(160deg, rgba(16,26,43,.95), rgba(10,19,34,.98)); }
+      .panel-body { padding: 16px; }
+      .kicker { color: var(--brand); text-transform: uppercase; letter-spacing: .1em; font-size: .74rem; font-weight: 700; }
+      h1,h2,h3 { margin: 0; }
+      .subtitle,.helper { margin: 8px 0 0; color: var(--muted); line-height: 1.45; }
+      .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+      select, input, button { border-radius: 12px; border: 1px solid var(--line); padding: 9px 10px; background: #0f1d31; color: var(--text); }
+      button { cursor: pointer; }
+      button.primary { background: #163a56; border-color: #4b7eb3; }
+      .fold-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; }
+      .meta-strip, .metrics-grid, .grid-2 { display: grid; gap: 10px; }
+      .meta-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 10px; }
+      .metric, .card, .row { border: 1px solid var(--line); border-radius: 12px; background: var(--panel-soft); }
+      .metric { padding: 10px 12px; }
+      .metric small { display: block; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; font-size: .72rem; }
+      .metric strong { font-size: 1.1rem; }
+      .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+      .chip { padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line); background: #12243d; font-size: .82rem; }
+      .chip.ok { background: #1e4438; color: #c4ffe5; border-color: #2d6f5a; }
+      .chip.watch { background: #45371f; color: #ffe1b6; border-color: #7c5f2f; }
+      .chip.risk { background: #4a2328; color: #ffd1d6; border-color: #8f414c; }
+      .card { padding: 12px; }
+      .list { display: grid; gap: 10px; margin-top: 10px; }
+      .row { padding: 10px 12px; }
+      .row-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+      .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+      .badge { display: inline-flex; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line); font-size: .8rem; }
+      .badge.ok { background: #1e4438; color: #c4ffe5; border-color: #2d6f5a; }
+      .badge.watch { background: #45371f; color: #ffe1b6; border-color: #7c5f2f; }
+      .badge.risk { background: #4a2328; color: #ffd1d6; border-color: #8f414c; }
+      a { color: var(--brand); text-decoration: none; font-weight: 600; }
+      .empty, .error, .loading { border: 1px dashed var(--line); border-radius: 12px; padding: 14px; color: var(--muted); }
+      .error { color: var(--risk); }
+      @media (max-width: 980px) {
+        .fold-grid, .meta-strip, .grid-2 { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <main class="shell">
+        <section class="panel">
+          <div class="panel-body">
+            <div class="kicker">Supplier intelligence</div>
+            <h1>supplier-v2 · prototipo aislado</h1>
+            <p class="subtitle">Análisis comercial standalone de proveedor para decidir rápido: actividad, compradores, adjudicaciones y señales de riesgo.</p>
+            <div class="toolbar">
+              <label>Modo
+                <select id="mode-select">
+                  <option value="demo">demo</option>
+                  <option value="live_not_implemented">live_not_implemented</option>
+                </select>
+              </label>
+              <label>RUT demo
+                <input id="taxid-input" value="219999990019" />
+              </label>
+              <button class="primary" id="reload-btn" type="button">Cargar supplier-v2</button>
+            </div>
+            <div id="status" class="helper">Estado: listo</div>
+          </div>
+        </section>
+
+        <div id="app"></div>
+      </main>
+    </div>
+
+    <script src="./mock_data.js"></script>
+    <script src="./data_provider.js"></script>
+    <script src="./adapters.js"></script>
+    <script>
+      (function bootstrapSupplierV2() {
+        const appEl = document.getElementById("app");
+        const statusEl = document.getElementById("status");
+
+        function escapeHtml(value) {
+          return String(value ?? "")
+            .replaceAll("&", "&amp;")
+            .replaceAll("<", "&lt;")
+            .replaceAll(">", "&gt;")
+            .replaceAll('"', "&quot;")
+            .replaceAll("'", "&#39;");
+        }
+
+        function formatDate(value) {
+          if (!value) return "Sin dato";
+          const date = new Date(value);
+          return Number.isNaN(date.getTime()) ? "Sin dato" : date.toLocaleDateString("es-UY");
+        }
+
+        function formatMoneyUyu(value) {
+          if (value === null || value === undefined) return "Sin dato";
+          return new Intl.NumberFormat("es-UY", { style: "currency", currency: "UYU", maximumFractionDigits: 0 }).format(value);
+        }
+
+        function toneClass(tone) {
+          if (tone === "ok" || tone === "positive") return "ok";
+          if (tone === "watch") return "watch";
+          if (tone === "risk") return "risk";
+          return "";
+        }
+
+        function activityText(activity) {
+          if (activity.days_since === null) return activity.label;
+          return `${activity.label} · hace ${activity.days_since} día(s)`;
+        }
+
+        function renderList(items, emptyCopy, renderer) {
+          if (!items.length) return `<div class="empty">${escapeHtml(emptyCopy)}</div>`;
+          return `<div class="list">${items.map(renderer).join("")}</div>`;
+        }
+
+        function renderModel(model) {
+          appEl.innerHTML = `
+            <section class="panel">
+              <div class="panel-body fold-grid">
+                <article class="card">
+                  <div class="kicker">Cabecera del proveedor</div>
+                  <h2>${escapeHtml(model.header.supplier_name)}</h2>
+                  <div class="chips">
+                    <span class="chip">RUT ${escapeHtml(model.header.tax_id)}</span>
+                    <span class="chip ${toneClass(model.header.rupe.tone)}">RUPE ${escapeHtml(model.header.rupe.label)}</span>
+                    <span class="chip ${toneClass(model.header.dgi.tone)}">DGI ${escapeHtml(model.header.dgi.label)}</span>
+                    <span class="chip ${toneClass(model.header.activity.tone)}">${escapeHtml(activityText(model.header.activity))}</span>
+                  </div>
+                  <p class="helper">${escapeHtml(model.header.executive_summary)}</p>
+                </article>
+                <article class="card">
+                  <div class="kicker">Primer fold</div>
+                  <h3>¿Por qué importa?</h3>
+                  <p class="helper">${escapeHtml(model.snapshot.concentration)}</p>
+                  <div class="helper" style="margin-top: 8px;">Último check RUPE: ${escapeHtml(formatDate(model.header.rupe.checked_at))}</div>
+                  <div class="helper">Último check DGI: ${escapeHtml(formatDate(model.header.dgi.checked_at))}</div>
+                </article>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-body">
+                <div class="kicker">Snapshot comercial</div>
+                <div class="meta-strip">
+                  <div class="metric"><small>Awards</small><strong>${escapeHtml(model.snapshot.awards_count)}</strong></div>
+                  <div class="metric"><small>Monto histórico</small><strong>${escapeHtml(formatMoneyUyu(model.snapshot.historical_amount_uyu))}</strong></div>
+                  <div class="metric"><small>Última actividad</small><strong>${escapeHtml(formatDate(model.snapshot.last_activity_at))}</strong></div>
+                  <div class="metric"><small>Recencia adjudicaciones</small><strong>${escapeHtml(formatDate(model.related_awards.recent_award_at))}</strong></div>
+                </div>
+                ${model.snapshot.flags.low_coverage ? `<div class="empty" style="margin-top: 10px;">Cobertura comercial baja: sin adjudicaciones suficientes para inferencias robustas.</div>` : ""}
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-body grid-2">
+                <article class="card">
+                  <div class="kicker">Compradores frecuentes</div>
+                  <h3>Con quién opera</h3>
+                  ${renderList(
+                    model.snapshot.top_buyers,
+                    "Sin compradores frecuentes con evidencia suficiente.",
+                    (buyer) => `
+                      <div class="row">
+                        <div class="row-head">
+                          <strong>${escapeHtml(buyer.name)}</strong>
+                          <span>${escapeHtml(buyer.count)} adjudicaciones</span>
+                        </div>
+                        <div class="helper">Monto estimado: ${escapeHtml(formatMoneyUyu(buyer.amount_uyu))}</div>
+                      </div>
+                    `
+                  )}
+                </article>
+
+                <article class="card">
+                  <div class="kicker">Mix de categorías</div>
+                  <h3>En qué compite</h3>
+                  ${renderList(
+                    model.snapshot.top_categories,
+                    "Sin rubros/categorías consistentes en la cobertura actual.",
+                    (category) => `
+                      <div class="row">
+                        <div class="row-head">
+                          <strong>${escapeHtml(category.name)}</strong>
+                          <span>${escapeHtml(category.count)} apariciones</span>
+                        </div>
+                        <div class="helper">Monto estimado: ${escapeHtml(formatMoneyUyu(category.amount_uyu))}</div>
+                      </div>
+                    `
+                  )}
+                </article>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-body grid-2">
+                <article class="card">
+                  <div class="kicker">Adjudicaciones relevantes</div>
+                  <h3>Recencia y tamaño</h3>
+                  ${renderList(
+                    model.related_awards.items,
+                    "Sin adjudicaciones relacionadas con calidad suficiente.",
+                    (award) => `
+                      <div class="row">
+                        <div class="row-head">
+                          <strong>${escapeHtml(award.tender_title)}</strong>
+                          <span>${escapeHtml(formatMoneyUyu(award.amount_uyu))}</span>
+                        </div>
+                        <div class="helper">${escapeHtml(award.tender_id)} · ${escapeHtml(award.buyer_name || "Organismo no identificado")} · ${escapeHtml(formatDate(award.published_at))}</div>
+                      </div>
+                    `
+                  )}
+                </article>
+
+                <article class="card">
+                  <div class="kicker">Señales y riesgos</div>
+                  <h3>Lectura comercial</h3>
+                  <div class="list">
+                    ${model.commercial_signals.map((signal) => `
+                      <div class="row">
+                        <div class="row-head">
+                          <strong>${escapeHtml(signal.title)}</strong>
+                          <span class="badge ${toneClass(signal.tone)}">${escapeHtml(signal.tone)}</span>
+                        </div>
+                        <div class="helper">${escapeHtml(signal.detail)}</div>
+                      </div>
+                    `).join("")}
+                    ${model.risk_comments.map((risk) => `
+                      <div class="row">
+                        <div class="row-head">
+                          <strong>${escapeHtml(risk.title)}</strong>
+                          <span class="badge ${toneClass(risk.level === "alto" ? "risk" : risk.level === "medio" ? "watch" : "ok")}">riesgo ${escapeHtml(risk.level)}</span>
+                        </div>
+                        <div class="helper">${escapeHtml(risk.detail)}</div>
+                      </div>
+                    `).join("")}
+                  </div>
+                </article>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-body">
+                <div class="kicker">Siguientes acciones</div>
+                <h3>Navegación conceptual</h3>
+                <div class="links">
+                  <a href="${escapeHtml(model.action_links.graph_v1_href)}" target="_blank" rel="noreferrer">Abrir en graph-v1</a>
+                  <a href="${escapeHtml(model.action_links.product_v2_href)}" target="_blank" rel="noreferrer">Abrir búsqueda en product-v2</a>
+                </div>
+                <p class="helper">${escapeHtml(model.action_links.notes.join(" "))}</p>
+              </div>
+            </section>
+          `;
+        }
+
+        function renderError(error) {
+          appEl.innerHTML = `<section class="panel"><div class="panel-body"><div class="error">${escapeHtml(error.message || error)}</div></div></section>`;
+        }
+
+        async function load() {
+          const mode = document.getElementById("mode-select").value;
+          const supplierTaxId = document.getElementById("taxid-input").value.trim() || "219999990019";
+          statusEl.textContent = `Estado: cargando (${mode})`;
+          appEl.innerHTML = `<section class="panel"><div class="panel-body"><div class="loading">Cargando supplier-v2...</div></div></section>`;
+          try {
+            const raw = await window.SupplierV2DataProvider.getSupplierV2Data({ mode, supplierTaxId });
+            const model = window.SupplierV2Adapters.adaptSupplierV2(raw);
+            renderModel(model);
+            statusEl.textContent = `Estado: render ok (${mode})`;
+          } catch (error) {
+            renderError(error);
+            statusEl.textContent = `Estado: error controlado (${mode})`;
+          }
+        }
+
+        document.getElementById("reload-btn").addEventListener("click", () => {
+          load();
+        });
+
+        load();
+      })();
+    </script>
+  </body>
+</html>
