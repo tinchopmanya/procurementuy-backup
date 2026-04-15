@@ -5,7 +5,7 @@ from datetime import datetime, time
 import re
 import uuid
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 
 from app.schemas.product import (
     ProductCodeLabelOption,
@@ -28,6 +28,7 @@ from app.schemas.product import (
     ProductTenderDecisionSummary,
     ProductTenderDetailResponse,
     ProductTenderDocumentItem,
+    ProductTenderKeyDocumentItem,
     ProductTenderListItem,
     ProductTenderListQuery,
     ProductTenderListResponse,
@@ -231,6 +232,42 @@ class ProductTenderQueryService:
                     .group_by(DocumentPageText.document_id)
                 ).all()
             }
+            fact_stats = {
+                document_id: {
+                    "evidence_count": int(evidence_count or 0),
+                    "snippet_available": bool(snippet_available),
+                }
+                for document_id, evidence_count, snippet_available in session.execute(
+                    select(
+                        ExtractedFact.document_id,
+                        func.count(ExtractedFact.id),
+                        func.max(
+                            case(
+                                (
+                                    and_(
+                                        ExtractedFact.source_snippet.is_not(None),
+                                        ExtractedFact.source_snippet != "",
+                                    ),
+                                    1,
+                                ),
+                                else_=0,
+                            )
+                        ),
+                    )
+                    .join(Document, Document.id == ExtractedFact.document_id)
+                    .where(Document.tender_id == tender.id)
+                    .group_by(ExtractedFact.document_id)
+                ).all()
+            }
+            segment_counts = {
+                document_id: int(segment_count or 0)
+                for document_id, segment_count in session.execute(
+                    select(DocumentSegment.document_id, func.count(DocumentSegment.id))
+                    .join(Document, Document.id == DocumentSegment.document_id)
+                    .where(Document.tender_id == tender.id)
+                    .group_by(DocumentSegment.document_id)
+                ).all()
+            }
             documents = session.scalars(
                 select(Document)
                 .where(Document.tender_id == tender.id)
@@ -250,6 +287,12 @@ class ProductTenderQueryService:
                 supplier_summary=supplier_summary,
             )
             next_steps = self._build_tender_next_steps(tender, documents, supplier_summary, coverage_summary)
+            key_documents = self._build_tender_key_documents(
+                documents=documents,
+                page_counts=page_counts,
+                fact_stats=fact_stats,
+                segment_counts=segment_counts,
+            )
 
         return ProductTenderDetailResponse(
             id=tender.external_id,
@@ -281,6 +324,7 @@ class ProductTenderQueryService:
             decision_summary=decision_summary,
             coverage_summary=coverage_summary,
             supplier_snapshot=supplier_snapshot,
+            key_documents=key_documents,
             next_steps=next_steps,
         )
 
@@ -1379,6 +1423,102 @@ class ProductTenderQueryService:
                 )
             )
         return next_steps[:4]
+
+    def _build_tender_key_documents(
+        self,
+        *,
+        documents: list[Document],
+        page_counts: dict[uuid.UUID, int],
+        fact_stats: dict[uuid.UUID, dict[str, int | bool]],
+        segment_counts: dict[uuid.UUID, int],
+    ) -> list[ProductTenderKeyDocumentItem]:
+        ranked_documents: list[tuple[float, ProductTenderKeyDocumentItem]] = []
+        for document in documents:
+            evidence_count = int((fact_stats.get(document.id) or {}).get("evidence_count") or 0)
+            snippet_available = bool((fact_stats.get(document.id) or {}).get("snippet_available"))
+            segment_count = int(segment_counts.get(document.id, 0) or 0)
+            parsed = document.text_extraction_status in {"completed", "completed_partial"}
+            document_type = (document.document_type or "").lower()
+            pages = int(page_counts.get(document.id, 0) or 0)
+
+            score = 0.0
+            if parsed:
+                score += 3.0
+            if evidence_count:
+                score += 3.5
+            if snippet_available:
+                score += 1.5
+            if segment_count:
+                score += 2.0
+            if document_type in {"pliego", "pliego_base", "bases", "bases_y_condiciones"}:
+                score += 2.0
+            elif document_type in {"aclaracion", "anexo", "addenda"}:
+                score += 1.0
+            if pages:
+                score += min(pages, 12) / 12
+
+            signals: list[str] = []
+            if evidence_count:
+                signals.append("evidencia encontrada")
+            if snippet_available:
+                signals.append("snippet disponible")
+            if segment_count:
+                signals.append("segmentos persistidos")
+            if parsed:
+                signals.append("parseado")
+            else:
+                signals.append("pendiente de parseo")
+            if document_type in {"pliego", "pliego_base", "bases", "bases_y_condiciones"}:
+                signals.append("documento base")
+
+            if evidence_count and snippet_available:
+                reason = "Tiene evidencia trazable y snippets útiles para decidir rápido."
+            elif evidence_count:
+                reason = "Tiene facts extraídos que aceleran la revisión evidence-first."
+            elif parsed and segment_count:
+                reason = "Está parseado y tiene segmentos reutilizables para summary y Q&A."
+            elif document_type in {"pliego", "pliego_base", "bases", "bases_y_condiciones"}:
+                reason = "Es el documento base del llamado, aunque la señal extraída todavía es limitada."
+            else:
+                reason = "Se prioriza por disponibilidad documental, pero con señal limitada."
+
+            if score >= 8:
+                confidence = "alta"
+            elif score >= 4.5:
+                confidence = "media"
+            else:
+                confidence = "baja"
+
+            ranked_documents.append(
+                (
+                    score,
+                    ProductTenderKeyDocumentItem(
+                        id=str(document.id),
+                        title=document.title or document.file_name,
+                        document_type=document.document_type,
+                        pages=pages,
+                        parsed=parsed,
+                        priority_reason=reason,
+                        priority_confidence=confidence,
+                        signals=signals[:5],
+                        evidence_count=evidence_count,
+                        segment_count=segment_count,
+                        snippet_available=snippet_available,
+                    ),
+                )
+            )
+
+        ranked_documents.sort(
+            key=lambda item: (
+                item[0],
+                item[1].evidence_count,
+                item[1].segment_count,
+                item[1].parsed,
+                item[1].pages,
+            ),
+            reverse=True,
+        )
+        return [item for _, item in ranked_documents[:3]]
 
     def _build_supplier_evidence_summary(self, supplier) -> ProductSupplierEvidenceSummary:
         notes: list[str] = []

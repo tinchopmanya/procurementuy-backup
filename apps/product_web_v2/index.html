@@ -433,6 +433,20 @@
         margin: 0;
       }
 
+      .key-documents-grid {
+        display: grid;
+        gap: 12px;
+      }
+
+      .key-document-card {
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 14px;
+        background: rgba(255, 253, 250, 0.05);
+        display: grid;
+        gap: 10px;
+      }
+
       .document-list {
         display: grid;
         gap: 10px;
@@ -807,6 +821,45 @@
         `;
       }
 
+      function renderKeyDocumentCards(detail) {
+        const keyDocuments = Array.isArray(detail.key_documents) ? detail.key_documents.slice(0, 3) : [];
+        if (!keyDocuments.length) {
+          return '<div class="empty">Todavia no hay suficiente señal para priorizar documentos con confianza. Se muestran solo las fuentes disponibles.</div>';
+        }
+        return `
+          <div class="key-documents-grid">
+            ${keyDocuments.map((document, index) => `
+              <div class="key-document-card">
+                <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap;">
+                  <div>
+                    <strong>${escapeHtml(document.title)}</strong>
+                    <div class="helper" style="margin-top:4px;">Documento clave ${index + 1}</div>
+                  </div>
+                  <span class="chip ${document.priority_confidence === "alta" ? "success" : document.priority_confidence === "media" ? "accent" : ""}">
+                    Prioridad ${escapeHtml(document.priority_confidence)}
+                  </span>
+                </div>
+                <p class="helper">${escapeHtml(document.priority_reason)}</p>
+                <div class="meta">
+                  ${document.document_type ? `<span class="chip">${escapeHtml(document.document_type)}</span>` : ""}
+                  <span class="chip">${escapeHtml(`${document.pages} páginas`)}</span>
+                  <span class="chip ${document.parsed ? "success" : ""}">${escapeHtml(document.parsed ? "Parseado" : "Pendiente de parseo")}</span>
+                  ${document.evidence_count ? `<span class="chip brand">${escapeHtml(`${document.evidence_count} evidencia(s)`)}</span>` : ""}
+                  ${document.segment_count ? `<span class="chip">${escapeHtml(`${document.segment_count} segmento(s)`)}</span>` : ""}
+                  ${document.snippet_available ? `<span class="chip accent">snippet disponible</span>` : ""}
+                </div>
+                ${document.signals.length ? `<div class="helper">Señales: <strong>${escapeHtml(document.signals.join(", "))}</strong></div>` : ""}
+                <div class="document-actions">
+                  <button type="button" data-key-document-focus="${escapeHtml(document.id)}">Abrir documento</button>
+                  <button type="button" data-key-document-evidence="${escapeHtml(document.id)}">Ir a evidencia</button>
+                  <a class="text-link" href="/graph-v1/?tender_id=${encodeURIComponent(detail.id)}" target="_blank" rel="noreferrer">Ver en grafo ↗</a>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        `;
+      }
+
       function renderDemoScenarioBanner() {
         if (!DEMO_MODE_ACTIVE) {
           demoBannerEl.style.display = "none";
@@ -856,6 +909,21 @@
               historical_amount_uyu: 250000,
               last_activity_at: "2026-04-01T12:00:00Z",
             },
+            key_documents: [
+              {
+                id: "doc-demo-1",
+                title: "Pliego demo",
+                document_type: "pliego",
+                pages: 12,
+                parsed: true,
+                priority_reason: "Tiene evidencia trazable y snippets útiles para decidir rápido.",
+                priority_confidence: "alta",
+                signals: ["evidencia encontrada", "snippet disponible", "segmentos persistidos", "parseado", "documento base"],
+                evidence_count: 3,
+                segment_count: 5,
+                snippet_available: true,
+              },
+            ],
             next_steps: [
               { label: "Ver en grafo", href: "/graph-v1/?tender_id=demo-product-001", kind: "graph" },
               { label: "Abrir documentos clave", href: "#/tender/demo-product-001?section=documents", kind: "documents" },
@@ -880,6 +948,7 @@
           if (scenario === "empty") listItems.length = 0;
           if (scenario === "no-documents") {
             baseDetail.documents = [];
+            baseDetail.key_documents = [];
             baseDetail.coverage_summary.documents_total = 0;
             baseDetail.coverage_summary.documents_parsed = 0;
             baseDetail.coverage_summary.extraction_completeness = "none";
@@ -894,6 +963,19 @@
           if (scenario === "no-evidence") answer.evidence = [];
           if (scenario === "partial-extraction") {
             baseDetail.documents.push({ id: "doc-demo-2", title: "Anexo sin parseo", filename: "anexo.pdf", document_type: "anexo", pages: 8, parsed: false });
+            baseDetail.key_documents.push({
+              id: "doc-demo-2",
+              title: "Anexo sin parseo",
+              document_type: "anexo",
+              pages: 8,
+              parsed: false,
+              priority_reason: "Se prioriza por disponibilidad documental, pero con señal limitada.",
+              priority_confidence: "baja",
+              signals: ["pendiente de parseo"],
+              evidence_count: 0,
+              segment_count: 0,
+              snippet_available: false,
+            });
             baseDetail.coverage_summary.documents_total = 2;
             baseDetail.coverage_summary.documents_parsed = 1;
             baseDetail.coverage_summary.documents_pending = 1;
@@ -1692,6 +1774,14 @@
                   ` : `<div class="empty">No hay faltantes criticos visibles en el contrato actual.</div>`}
                 </div>
               </section>
+
+              <section class="panel" id="detail-key-documents">
+                <div class="panel-body">
+                  <h3>Documentos clave para decidir</h3>
+                  <p class="helper">Top corto de documentos priorizados por evidencia extraída, snippets útiles, segmentos persistidos, parseo y tipo documental.</p>
+                  ${renderKeyDocumentCards(detail)}
+                </div>
+              </section>
             <section class="panel" id="detail-evidence">
               <div class="panel-body">
                   <h3>Dossier evidence-first</h3>
@@ -1833,6 +1923,33 @@
             productState.documentQaError = "No se pudo copiar el link del tender en este navegador.";
             renderDetailView(detail);
           }
+        });
+        appEl.querySelectorAll("[data-key-document-focus]").forEach((button) => {
+          button.addEventListener("click", () => {
+            const documentId = button.dataset.keyDocumentFocus || "";
+            if (!documentId) return;
+            productState.selectedDocumentId = documentId;
+            productState.documentQaError = "";
+            renderDetailView(detail);
+            document.getElementById("detail-documents")?.scrollIntoView({ behavior: "smooth", block: "start" });
+          });
+        });
+        appEl.querySelectorAll("[data-key-document-evidence]").forEach((button) => {
+          button.addEventListener("click", async () => {
+            const documentId = button.dataset.keyDocumentEvidence || "";
+            if (!documentId) return;
+            try {
+              productState.selectedDocumentId = documentId;
+              productState.documentQaError = "";
+              renderDetailView(detail);
+              await loadDocumentSummary(documentId);
+              renderDetailView(detail);
+              document.getElementById("doc-summary-state")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            } catch (error) {
+              productState.documentQaError = error.message || String(error);
+              renderDetailView(detail);
+            }
+          });
         });
         document.getElementById("doc-question-input")?.addEventListener("input", (event) => {
           const selectedDocumentId = productState.selectedDocumentId;

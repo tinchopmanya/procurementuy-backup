@@ -83,6 +83,20 @@ class ProductTenderNextStep(BaseModel):
     kind: str
 
 
+class ProductTenderKeyDocumentItem(BaseModel):
+    id: str
+    title: str
+    document_type: str | None = None
+    pages: int = 0
+    parsed: bool = False
+    priority_reason: str
+    priority_confidence: str
+    signals: list[str] = Field(default_factory=list)
+    evidence_count: int = 0
+    segment_count: int = 0
+    snippet_available: bool = False
+
+
 class ProductTenderDetailResponse(BaseModel):
     id: str
     title: str
@@ -100,6 +114,7 @@ class ProductTenderDetailResponse(BaseModel):
     decision_summary: ProductTenderDecisionSummary
     coverage_summary: ProductTenderCoverageSummary
     supplier_snapshot: ProductTenderSupplierSnapshot | None = None
+    key_documents: list[ProductTenderKeyDocumentItem] = Field(default_factory=list)
     next_steps: list[ProductTenderNextStep] = Field(default_factory=list)
 
 

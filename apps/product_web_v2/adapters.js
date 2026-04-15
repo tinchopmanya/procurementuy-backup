@@ -88,6 +88,22 @@
     };
   }
 
+  function adaptKeyDocumentItem(raw) {
+    return {
+      id: text(raw?.id, "sin-document-id"),
+      title: text(raw?.title, "Documento sin titulo"),
+      document_type: nullableText(raw?.document_type),
+      pages: Math.max(0, number(raw?.pages, 0)),
+      parsed: Boolean(raw?.parsed),
+      priority_reason: text(raw?.priority_reason, "Priorizacion sin detalle disponible."),
+      priority_confidence: text(raw?.priority_confidence, "baja"),
+      signals: asArray(raw?.signals).map((item) => text(item, "")).filter(Boolean),
+      evidence_count: Math.max(0, number(raw?.evidence_count, 0)),
+      segment_count: Math.max(0, number(raw?.segment_count, 0)),
+      snippet_available: Boolean(raw?.snippet_available),
+    };
+  }
+
   function adaptEvidenceItem(raw) {
     return {
       snippet: text(raw?.snippet, "Sin snippet"),
@@ -130,6 +146,7 @@
       decision_summary: adaptDecisionSummary(raw?.decision_summary),
       coverage_summary: adaptCoverageSummary(raw?.coverage_summary),
       supplier_snapshot: adaptSupplierSnapshot(raw?.supplier_snapshot),
+      key_documents: asArray(raw?.key_documents).map(adaptKeyDocumentItem),
       next_steps: asArray(raw?.next_steps).map(adaptNextStep),
       documents: asArray(raw?.documents).map(adaptDocumentItem),
       items: asArray(raw?.items).map((item) => ({

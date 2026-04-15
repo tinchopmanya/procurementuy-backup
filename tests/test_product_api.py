@@ -320,9 +320,73 @@ def test_product_tender_detail_contract_is_stable_and_document_focused() -> None
     assert payload["coverage_summary"]["important_gaps"]
     assert payload["supplier_snapshot"]["awards_count"] == 2
     assert payload["supplier_snapshot"]["top_orgs"] == ["ASSE"]
+    assert 1 <= len(payload["key_documents"]) <= 3
+    assert payload["key_documents"][0]["priority_reason"]
+    assert payload["key_documents"][0]["signals"]
+    assert payload["key_documents"][0]["evidence_count"] >= 1
+    assert payload["key_documents"][0]["snippet_available"] is True
     assert {item["kind"] for item in payload["next_steps"]} >= {"graph", "documents", "evidence", "supplier"}
     first_document = payload["documents"][0]
     assert {"id", "filename", "pages", "parsed", "title", "document_type"} <= set(first_document.keys())
+
+
+def test_product_tender_detail_key_documents_degrades_honestly_when_only_weak_document_signal_exists() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/tenders/arce-current-calls:product-2")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["key_documents"] == []
+    assert payload["coverage_summary"]["documents_total"] == 0
+
+
+def test_product_tender_detail_limits_key_documents_to_top_three() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    with session_manager.session() as session:
+        tender = session.scalar(select(Tender).where(Tender.external_id == "arce-current-calls:product-1"))
+        assert tender is not None
+        session.add_all(
+            [
+                Document(
+                    tender_id=tender.id,
+                    document_type="anexo",
+                    file_name="extra_1.pdf",
+                    title="Extra 1",
+                    source_url="https://example.test/extra_1.pdf",
+                    storage_path="docs/extra_1.pdf",
+                    sha256="3" * 64,
+                    mime_type="application/pdf",
+                    downloaded_at=datetime(2026, 4, 12, 12, 15, tzinfo=UTC),
+                    text_extraction_status="completed",
+                ),
+                Document(
+                    tender_id=tender.id,
+                    document_type="anexo",
+                    file_name="extra_2.pdf",
+                    title="Extra 2",
+                    source_url="https://example.test/extra_2.pdf",
+                    storage_path="docs/extra_2.pdf",
+                    sha256="4" * 64,
+                    mime_type="application/pdf",
+                    downloaded_at=datetime(2026, 4, 12, 12, 16, tzinfo=UTC),
+                    text_extraction_status="pending",
+                ),
+            ]
+        )
+        session.commit()
+
+    response = client.get("/api/v1/product/tenders/arce-current-calls:product-1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert len(payload["documents"]) == 4
+    assert len(payload["key_documents"]) == 3
 
 
 def test_product_document_summary_is_evidence_first_and_traceable() -> None:
