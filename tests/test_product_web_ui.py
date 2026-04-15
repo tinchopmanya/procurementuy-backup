@@ -67,6 +67,7 @@ def test_product_ui_v2_is_served_from_api_with_demo_toggle_off_by_default() -> N
     assert "Tender dossier / decision workspace" in response.text
     assert "Decision y cobertura" in response.text
     assert "Documentos clave para decidir" in response.text
+    assert "Hallazgos clave" in response.text
     assert "Dossier evidence-first" in response.text
     assert "Contexto de proveedor / histórico" in response.text
     assert "Siguiente acción sugerida" in response.text
@@ -75,7 +76,10 @@ def test_product_ui_v2_is_served_from_api_with_demo_toggle_off_by_default() -> N
     assert "data-key-document-evidence" in response.text
     assert "Top corto de documentos priorizados" in response.text
     assert "Abrir mejor evidencia" in response.text
+    assert "Ver evidencia" in response.text
     assert "Mejor evidencia priorizada" in response.text
+    assert "Top corto de señales documentales" in response.text
+    assert "data-key-fact-open" in response.text
     assert "evidence=best" in response.text
     assert response.headers["cache-control"] == "no-store, no-cache, must-revalidate"
     assert response.headers["pragma"] == "no-cache"

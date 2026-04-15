@@ -805,6 +805,13 @@
         return `UYU ${parsed.toLocaleString("es-UY")}`;
       }
 
+      function formatFactConfidence(value) {
+        if (value === null || value === undefined || value === "") return "Sin confianza";
+        const parsed = Number(value);
+        if (!Number.isFinite(parsed)) return "Sin confianza";
+        return `confianza ${Math.round(parsed * 100)}%`;
+      }
+
       function bestEvidenceFallbackLabel(reason) {
         if (reason === "document_not_parsed") return "Sin evidencia priorizada: el documento todavía no fue parseado.";
         if (reason === "parsed_without_navigable_evidence") return "Sin evidencia priorizada: hay texto parseado, pero no apareció un snippet navegable con confianza suficiente.";
@@ -868,6 +875,44 @@
                   <button type="button" data-key-document-focus="${escapeHtml(document.id)}">Abrir documento</button>
                   <button type="button" data-key-document-evidence="${escapeHtml(document.id)}">${document.best_evidence?.snippet ? "Abrir mejor evidencia" : "Sin evidencia priorizada"}</button>
                   <a class="text-link" href="/graph-v1/?tender_id=${encodeURIComponent(detail.id)}" target="_blank" rel="noreferrer">Ver en grafo ↗</a>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        `;
+      }
+
+      function renderKeyFacts(detail) {
+        const keyFacts = Array.isArray(detail.key_facts) ? detail.key_facts.slice(0, 3) : [];
+        if (!keyFacts.length) {
+          return '<div class="empty">Sin hallazgos documentales fuertes todavia. Conviene abrir los documentos clave para confirmar si aparece evidencia mas accionable.</div>';
+        }
+        return `
+          <div class="key-documents-grid">
+            ${keyFacts.map((fact, index) => `
+              <div class="key-document-card">
+                <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap;">
+                  <div>
+                    <strong>${escapeHtml(fact.title)}</strong>
+                    <div class="helper" style="margin-top:4px;">Hallazgo clave ${index + 1}</div>
+                  </div>
+                  <span class="chip ${fact.signal_label === "Señal alta" ? "success" : fact.signal_label === "Señal media" ? "accent" : ""}">
+                    ${escapeHtml(fact.signal_label)}
+                  </span>
+                </div>
+                <p class="helper">${escapeHtml(fact.snippet)}</p>
+                <div class="meta">
+                  ${fact.fact_type ? `<span class="chip">${escapeHtml(fact.fact_type)}</span>` : ""}
+                  <span class="chip brand">${escapeHtml(fact.document_title)}</span>
+                  ${fact.section_label ? `<span class="chip">${escapeHtml(fact.section_label)}</span>` : ""}
+                  ${fact.page_from ? `<span class="chip">PÃ¡gina ${escapeHtml(fact.page_from)}${fact.page_to > fact.page_from ? `-${escapeHtml(fact.page_to)}` : ""}</span>` : ""}
+                  ${fact.segment_source ? `<span class="chip">${escapeHtml(fact.segment_source)}</span>` : ""}
+                  ${fact.confidence !== null && fact.confidence !== undefined ? `<span class="chip accent">${escapeHtml(formatFactConfidence(fact.confidence))}</span>` : ""}
+                </div>
+                <div class="helper">Trazabilidad: <strong>${escapeHtml(fact.document_title)}</strong>${fact.page_from ? ` · pÃ¡gina ${escapeHtml(fact.page_from)}${fact.page_to > fact.page_from ? `-${escapeHtml(fact.page_to)}` : ""}` : ""}</div>
+                <div class="document-actions">
+                  <button type="button" data-key-fact-open="${escapeHtml(fact.document_id)}">Ver evidencia</button>
+                  <button type="button" data-key-document-focus="${escapeHtml(fact.document_id)}">Ir a documento</button>
                 </div>
               </div>
             `).join("")}
@@ -948,6 +993,22 @@
                 },
               },
             ],
+            key_facts: [
+              {
+                title: "Proveedor adjudicatario detectado",
+                fact_type: "award_supplier_name",
+                signal_label: "Señal alta",
+                confidence: 0.94,
+                snippet: "Proveedor adjudicatario: Proveedor Demo. Entrega en 10 dias.",
+                document_id: "doc-demo-1",
+                document_title: "Pliego demo",
+                page_from: 2,
+                page_to: 2,
+                section_label: "Proveedor adjudicatario",
+                segment_source: "extracted_fact",
+                action_ref: "#/tender/demo-product-001?section=documents&document_id=doc-demo-1&evidence=best",
+              },
+            ],
             next_steps: [
               { label: "Ver en grafo", href: "/graph-v1/?tender_id=demo-product-001", kind: "graph" },
               { label: "Abrir documentos clave", href: "#/tender/demo-product-001?section=documents", kind: "documents" },
@@ -973,6 +1034,7 @@
           if (scenario === "no-documents") {
             baseDetail.documents = [];
             baseDetail.key_documents = [];
+            baseDetail.key_facts = [];
             baseDetail.coverage_summary.documents_total = 0;
             baseDetail.coverage_summary.documents_parsed = 0;
             baseDetail.coverage_summary.extraction_completeness = "none";
@@ -1013,6 +1075,22 @@
               summary: "Hay valor comercial, pero la cobertura documental sigue parcial y conviene validar faltantes.",
               confidence_label: "Media",
             };
+            baseDetail.key_facts = [
+              {
+                title: "Documento clave todavia sin parsear",
+                fact_type: "document_gap",
+                signal_label: "Señal exploratoria",
+                confidence: 0.42,
+                snippet: "La cobertura sigue parcial: hay un anexo pendiente de parseo y la evidencia puede quedar incompleta.",
+                document_id: "doc-demo-2",
+                document_title: "Anexo sin parseo",
+                page_from: null,
+                page_to: null,
+                section_label: null,
+                segment_source: "document_inventory",
+                action_ref: "#/tender/demo-product-001?section=documents&document_id=doc-demo-2&evidence=best",
+              },
+            ];
           }
         return {
           detail: ADAPTERS.adaptTenderDetail(baseDetail),
@@ -1797,6 +1875,11 @@
                   <strong>${escapeHtml(String(coverage.important_gaps.length))}</strong>
                 </div>
               </div>
+            <div style="margin-top:14px;">
+              <div class="section-kicker">Hallazgos clave</div>
+              <p class="helper">Top corto de señales documentales para entender en segundos quÃ© pesa mÃ¡s en la decisiÃ³n.</p>
+              ${renderKeyFacts(detail)}
+            </div>
             <div class="actions">
                 <a class="text-link" href="#/tender/${encodeURIComponent(detail.id)}?section=documents">Abrir documentos</a>
                 <a class="text-link" href="#/tender/${encodeURIComponent(detail.id)}?section=evidence">Ir a evidencia</a>
@@ -2019,6 +2102,25 @@
               productState.documentQaError = error.message || String(error);
               renderDetailView(detail);
             }
+          });
+        });
+        appEl.querySelectorAll("[data-key-fact-open]").forEach((button) => {
+          button.addEventListener("click", async () => {
+            const documentId = button.dataset.keyFactOpen || "";
+            if (!documentId) return;
+            window.location.hash = `#/tender/${encodeURIComponent(detail.id)}?section=documents&document_id=${encodeURIComponent(documentId)}&evidence=best`;
+            productState.selectedDocumentId = documentId;
+            productState.focusedEvidenceDocumentId = documentId;
+            productState.documentQaError = "";
+            renderDetailView(detail);
+            try {
+              await loadDocumentSummary(documentId);
+              renderDetailView(detail);
+            } catch (error) {
+              productState.documentQaError = error.message || String(error);
+              renderDetailView(detail);
+            }
+            document.getElementById("doc-summary-state")?.scrollIntoView({ behavior: "smooth", block: "start" });
           });
         });
         document.getElementById("doc-question-input")?.addEventListener("input", (event) => {

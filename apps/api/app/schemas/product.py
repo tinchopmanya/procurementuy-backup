@@ -109,6 +109,21 @@ class ProductTenderKeyDocumentEvidence(BaseModel):
     insufficient_reason: str | None = None
 
 
+class ProductTenderKeyFactItem(BaseModel):
+    title: str
+    fact_type: str | None = None
+    signal_label: str
+    confidence: float | None = None
+    snippet: str
+    document_id: str
+    document_title: str
+    page_from: int | None = None
+    page_to: int | None = None
+    section_label: str | None = None
+    segment_source: str | None = None
+    action_ref: str | None = None
+
+
 class ProductTenderDetailResponse(BaseModel):
     id: str
     title: str
@@ -126,6 +141,7 @@ class ProductTenderDetailResponse(BaseModel):
     decision_summary: ProductTenderDecisionSummary
     coverage_summary: ProductTenderCoverageSummary
     supplier_snapshot: ProductTenderSupplierSnapshot | None = None
+    key_facts: list[ProductTenderKeyFactItem] = Field(default_factory=list)
     key_documents: list[ProductTenderKeyDocumentItem] = Field(default_factory=list)
     next_steps: list[ProductTenderNextStep] = Field(default_factory=list)
 

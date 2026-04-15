@@ -116,6 +116,23 @@
     };
   }
 
+  function adaptKeyFactItem(raw) {
+    return {
+      title: text(raw?.title, "Hallazgo sin titulo"),
+      fact_type: nullableText(raw?.fact_type),
+      signal_label: text(raw?.signal_label, "Señal exploratoria"),
+      confidence: raw?.confidence ?? null,
+      snippet: text(raw?.snippet, "Sin snippet"),
+      document_id: text(raw?.document_id, "sin-document-id"),
+      document_title: text(raw?.document_title, "Documento sin titulo"),
+      page_from: raw?.page_from ?? null,
+      page_to: raw?.page_to ?? null,
+      section_label: nullableText(raw?.section_label),
+      segment_source: nullableText(raw?.segment_source),
+      action_ref: nullableText(raw?.action_ref),
+    };
+  }
+
   function adaptEvidenceItem(raw) {
     return {
       snippet: text(raw?.snippet, "Sin snippet"),
@@ -158,6 +175,7 @@
       decision_summary: adaptDecisionSummary(raw?.decision_summary),
       coverage_summary: adaptCoverageSummary(raw?.coverage_summary),
       supplier_snapshot: adaptSupplierSnapshot(raw?.supplier_snapshot),
+      key_facts: asArray(raw?.key_facts).map(adaptKeyFactItem),
       key_documents: asArray(raw?.key_documents).map(adaptKeyDocumentItem),
       next_steps: asArray(raw?.next_steps).map(adaptNextStep),
       documents: asArray(raw?.documents).map(adaptDocumentItem),

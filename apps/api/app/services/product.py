@@ -30,6 +30,7 @@ from app.schemas.product import (
     ProductTenderDocumentItem,
     ProductTenderKeyDocumentEvidence,
     ProductTenderKeyDocumentItem,
+    ProductTenderKeyFactItem,
     ProductTenderListItem,
     ProductTenderListQuery,
     ProductTenderListResponse,
@@ -52,6 +53,11 @@ SUMMARY_FACT_LABELS = {
     "amount_reference": "Monto referenciado",
     "opening_date": "Fecha relevante",
     "deadline": "Fecha relevante",
+    "guarantee_amount": "Garantia requerida",
+    "guarantee_type": "Garantia requerida",
+    "penalty_clause": "Multa o penalidad",
+    "payment_term": "Condicion de pago",
+    "evaluation_criterion": "Criterio relevante",
 }
 
 QUESTION_STOP_WORDS = {
@@ -295,6 +301,11 @@ class ProductTenderQueryService:
                 fact_stats=fact_stats,
                 segment_counts=segment_counts,
             )
+            key_facts = self._build_tender_key_facts(
+                session=session,
+                documents=documents,
+                tender_external_id=tender.external_id,
+            )
 
         return ProductTenderDetailResponse(
             id=tender.external_id,
@@ -326,6 +337,7 @@ class ProductTenderQueryService:
             decision_summary=decision_summary,
             coverage_summary=coverage_summary,
             supplier_snapshot=supplier_snapshot,
+            key_facts=key_facts,
             key_documents=key_documents,
             next_steps=next_steps,
         )
@@ -1530,6 +1542,74 @@ class ProductTenderQueryService:
         )
         return [item for _, item in ranked_documents[:3]]
 
+    def _build_tender_key_facts(
+        self,
+        *,
+        session,
+        documents: list[Document],
+        tender_external_id: str,
+    ) -> list[ProductTenderKeyFactItem]:
+        ranked_facts: list[tuple[float, ProductTenderKeyFactItem]] = []
+        seen: set[tuple[str, str, int | None]] = set()
+        for document in documents:
+            parsed = document.text_extraction_status in {"completed", "completed_partial"}
+            candidates = self._rank_summary_candidates(self._load_document_evidence_candidates(session, document.id))
+            if not candidates:
+                continue
+            top = next(
+                (candidate for candidate in candidates if self._is_useful_key_fact_candidate(candidate, document)),
+                None,
+            )
+            if top is None:
+                continue
+            snippet = self._compact_page_snippet(top.snippet, limit=180)
+            signature = (
+                (top.fact_name or top.section_label or top.evidence_type or "hallazgo").lower(),
+                snippet.lower(),
+                top.page,
+            )
+            if signature in seen:
+                continue
+            seen.add(signature)
+            score = float(top.confidence) + float(top.retrieval_score or 0.0)
+            title = self._key_fact_title(top)
+            signal_label = self._key_fact_signal_label(score=score, confidence=top.confidence)
+            if parsed:
+                score += 0.15
+            if top.fact_name and any(term in top.fact_name.lower() for term in ("deadline", "guarante", "penalty", "award", "supplier", "amount", "payment", "evaluation")):
+                score += 0.4
+            combined = " ".join(filter(None, [top.fact_name, top.section_label, top.heading_hint, top.snippet])).lower()
+            if any(term in combined for term in ("plazo", "garantia", "garant", "multa", "penal", "criterio", "oferta", "proveedor", "adjudicat", "precio", "pago", "entrega", "exclu")):
+                score += 0.35
+            ranked_facts.append(
+                (
+                    score,
+                    ProductTenderKeyFactItem(
+                        title=title,
+                        fact_type=top.fact_name or top.evidence_type or top.segment_type,
+                        signal_label=signal_label,
+                        confidence=round(top.confidence, 3),
+                        snippet=snippet,
+                        document_id=str(document.id),
+                        document_title=document.title or document.file_name,
+                        page_from=top.page,
+                        page_to=top.page_to or top.page,
+                        section_label=top.section_label,
+                        segment_source=top.segment_source,
+                        action_ref=f"#/tender/{tender_external_id}?section=documents&document_id={document.id}&evidence=best",
+                    ),
+                )
+            )
+        ranked_facts.sort(
+            key=lambda item: (
+                item[0],
+                item[1].confidence or 0.0,
+                item[1].page_from or 0,
+            ),
+            reverse=True,
+        )
+        return [item for _, item in ranked_facts[:3]]
+
     def _build_key_document_best_evidence(
         self,
         *,
@@ -1572,6 +1652,45 @@ class ProductTenderQueryService:
             segment_source=None,
             insufficient_reason="document_not_parsed",
         )
+
+    def _key_fact_title(self, candidate: _DocumentEvidenceCandidate) -> str:
+        label = self._key_fact_label(candidate)
+        value = (candidate.fact_value or "").strip()
+        snippet = (candidate.snippet or "").strip()
+        section_label = (candidate.section_label or "").strip()
+        if value and len(value) <= 80:
+            return f"{label}: {value}"
+        if section_label and len(section_label) <= 72 and section_label.lower() not in {"pliego principal", "pliego", "anexo"}:
+            return section_label
+        if snippet:
+            compact = self._compact_page_snippet(snippet, limit=88)
+            return compact[:-3] if compact.endswith("...") else compact
+        return label
+
+    def _key_fact_signal_label(self, *, score: float, confidence: float) -> str:
+        if score >= 3.0 or confidence >= 0.9:
+            return "Señal alta"
+        if score >= 1.8 or confidence >= 0.75:
+            return "Señal media"
+        return "Señal exploratoria"
+
+    def _is_useful_key_fact_candidate(self, candidate: _DocumentEvidenceCandidate, document: Document) -> bool:
+        snippet = (candidate.snippet or "").strip()
+        section_label = (candidate.section_label or "").strip().lower()
+        document_title = (document.title or document.file_name or "").strip().lower()
+        if candidate.fact_name:
+            return True
+        if candidate.evidence_type == "section_heading" and section_label in {
+            "",
+            "pliego principal",
+            "pliego",
+            "anexo",
+            document_title,
+        }:
+            return False
+        if len(snippet) < 28 and not section_label:
+            return False
+        return candidate.confidence >= 0.55 or bool(section_label)
 
     def _build_supplier_evidence_summary(self, supplier) -> ProductSupplierEvidenceSummary:
         notes: list[str] = []

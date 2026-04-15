@@ -320,6 +320,12 @@ def test_product_tender_detail_contract_is_stable_and_document_focused() -> None
     assert payload["coverage_summary"]["important_gaps"]
     assert payload["supplier_snapshot"]["awards_count"] == 2
     assert payload["supplier_snapshot"]["top_orgs"] == ["ASSE"]
+    assert 1 <= len(payload["key_facts"]) <= 3
+    assert payload["key_facts"][0]["title"]
+    assert payload["key_facts"][0]["snippet"]
+    assert payload["key_facts"][0]["document_id"]
+    assert payload["key_facts"][0]["document_title"]
+    assert payload["key_facts"][0]["action_ref"].endswith("&evidence=best")
     assert 1 <= len(payload["key_documents"]) <= 3
     assert payload["key_documents"][0]["priority_reason"]
     assert payload["key_documents"][0]["signals"]
@@ -342,6 +348,7 @@ def test_product_tender_detail_key_documents_degrades_honestly_when_only_weak_do
     assert response.status_code == 200
     payload = response.json()
     assert payload["key_documents"] == []
+    assert payload["key_facts"] == []
     assert payload["coverage_summary"]["documents_total"] == 0
 
 
@@ -404,6 +411,7 @@ def test_product_tender_detail_limits_key_documents_to_top_three() -> None:
     payload = response.json()
     assert len(payload["documents"]) == 4
     assert len(payload["key_documents"]) == 3
+    assert len(payload["key_facts"]) <= 3
 
 
 def test_product_document_summary_is_evidence_first_and_traceable() -> None:
