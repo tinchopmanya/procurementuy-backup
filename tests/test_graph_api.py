@@ -3,6 +3,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
+from sqlalchemy import select
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -11,6 +12,7 @@ from app.services.graph import GraphQueryService
 from procurement_db.base import Base
 from procurement_db.models import (
     Document,
+    DocumentSegment,
     ExtractedFact,
     ExtractionRun,
     Organization,
@@ -109,6 +111,19 @@ def seed_graph_fixture(session_manager: StubSessionManager) -> None:
         )
         session.add_all([doc_1, doc_2])
         session.flush()
+
+        session.add(
+            DocumentSegment(
+                document_id=doc_1.id,
+                page_from=2,
+                page_to=2,
+                segment_order=1,
+                segment_type="section",
+                section_label="Garantias",
+                text_content="Garantia de mantenimiento 2% para la oferta presentada.",
+                metadata_json={"implemented": True},
+            )
+        )
 
         session.add_all(
             [
@@ -253,3 +268,35 @@ def test_graph_service_handles_missing_labels_with_defaults() -> None:
     assert "pliego_1.pdf" in document_labels  # title None -> fallback file_name
     assert "216684990015" in supplier_labels  # supplier_name None -> fallback tax id
     assert "recorded" in award_statuses  # award_status None -> fallback
+
+
+def test_graph_service_supports_focus_node_expansion_and_provenance() -> None:
+    session_manager = build_session_manager()
+    seed_graph_fixture(session_manager)
+    service = GraphQueryService(session_manager)
+
+    document_id = None
+    with session_manager.session() as session:
+        document_id = session.scalars(
+            select(Document.id).where(Document.file_name == "pliego_1.pdf")
+        ).first()
+
+    payload = service.get_procurement_graph(
+        focus_node_id=f"document:{document_id}",
+        radius=2,
+        limit=10,
+        depth=1,
+    )
+
+    assert payload.meta.filters["focus_node_id"] == f"document:{document_id}"
+    assert payload.meta.filters["radius"] == 2
+    assert payload.meta.filters["depth"] == 2
+
+    document_node = next(node for node in payload.nodes if node.id == f"document:{document_id}")
+    assert document_node.meta["section_label"] == "Garantias"
+    assert document_node.meta["snippet"].startswith("Garantia de mantenimiento")
+
+    evidence_node = next(node for node in payload.nodes if node.type in {"Rule", "Evidence"})
+    assert evidence_node.meta["source_snippet"]
+    assert evidence_node.meta["document_title"] == "pliego_1.pdf"
+    assert evidence_node.meta["confidence"] is not None

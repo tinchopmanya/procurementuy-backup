@@ -1,17 +1,133 @@
 from __future__ import annotations
 
+import uuid
 from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import String, cast, select
 
 from app.schemas.graph import GraphEdge, GraphNode, GraphResponseMeta, ProcurementGraphResponse
-from procurement_db.models import Document, ExtractedFact, Organization, SupplierAwardHistory, Tender, TenderScore
+from procurement_db.models import Document, DocumentSegment, ExtractedFact, Organization, SupplierAwardHistory, Tender, TenderScore
 
 
 class GraphQueryService:
     def __init__(self, session_manager) -> None:
         self._session_manager = session_manager
+
+    @staticmethod
+    def _parse_uuid(value: str) -> uuid.UUID | None:
+        try:
+            return uuid.UUID(str(value))
+        except (TypeError, ValueError, AttributeError):
+            return None
+
+    def _resolve_focus_context(self, session, focus_node_id: str | None) -> dict[str, Any]:
+        if not focus_node_id or ":" not in focus_node_id:
+            return {}
+
+        prefix, raw_value = focus_node_id.split(":", 1)
+        node_type = prefix.lower()
+
+        if node_type == "tender":
+            parsed_uuid = self._parse_uuid(raw_value)
+            if parsed_uuid:
+                tender = session.scalar(select(Tender).where(Tender.id == parsed_uuid))
+                if tender:
+                    return {"node_type": node_type, "tender_ids": [tender.id], "focus_node_id": focus_node_id}
+            tender = session.scalar(select(Tender).where((Tender.external_id == raw_value) | (Tender.source_record_id == raw_value)))
+            if tender:
+                return {"node_type": node_type, "tender_ids": [tender.id], "focus_node_id": f"tender:{tender.id}"}
+
+        if node_type == "org":
+            parsed_uuid = self._parse_uuid(raw_value)
+            if parsed_uuid:
+                return {"node_type": node_type, "org_id": str(parsed_uuid), "focus_node_id": focus_node_id}
+
+        if node_type == "supplier":
+            return {"node_type": node_type, "supplier_rut": raw_value, "focus_node_id": focus_node_id}
+
+        if node_type == "document":
+            parsed_uuid = self._parse_uuid(raw_value)
+            if parsed_uuid:
+                document = session.scalar(select(Document).where(Document.id == parsed_uuid))
+                if document:
+                    return {
+                        "node_type": node_type,
+                        "tender_ids": [document.tender_id],
+                        "document_ids": [document.id],
+                        "focus_node_id": focus_node_id,
+                    }
+
+        if node_type == "fact":
+            parsed_uuid = self._parse_uuid(raw_value)
+            if parsed_uuid:
+                fact = session.scalar(select(ExtractedFact).where(ExtractedFact.id == parsed_uuid))
+                if fact:
+                    document = session.scalar(select(Document).where(Document.id == fact.document_id))
+                    if document:
+                        return {
+                            "node_type": node_type,
+                            "tender_ids": [document.tender_id],
+                            "document_ids": [document.id],
+                            "fact_ids": [fact.id],
+                            "focus_node_id": focus_node_id,
+                        }
+
+        if node_type == "award":
+            parsed_uuid = self._parse_uuid(raw_value)
+            if parsed_uuid:
+                award = session.scalar(select(SupplierAwardHistory).where(SupplierAwardHistory.id == parsed_uuid))
+                if award:
+                    tender = session.scalar(select(Tender).where(Tender.external_id == award.ocid))
+                    if tender:
+                        return {
+                            "node_type": node_type,
+                            "tender_ids": [tender.id],
+                            "supplier_rut": award.supplier_tax_id,
+                            "award_ids": [award.id],
+                            "focus_node_id": focus_node_id,
+                        }
+
+        if node_type == "evidence" and raw_value.startswith("award-doc:"):
+            parsed_uuid = self._parse_uuid(raw_value.split("award-doc:", 1)[1])
+            if parsed_uuid:
+                award = session.scalar(select(SupplierAwardHistory).where(SupplierAwardHistory.id == parsed_uuid))
+                if award:
+                    tender = session.scalar(select(Tender).where(Tender.external_id == award.ocid))
+                    if tender:
+                        return {
+                            "node_type": node_type,
+                            "tender_ids": [tender.id],
+                            "supplier_rut": award.supplier_tax_id,
+                            "award_ids": [award.id],
+                            "focus_node_id": focus_node_id,
+                        }
+
+        return {}
+
+    @staticmethod
+    def _segment_preview(segment: DocumentSegment | None) -> str | None:
+        if not segment or not segment.text_content:
+            return None
+        text = " ".join(segment.text_content.split())
+        return text[:220] if len(text) <= 220 else f"{text[:217]}..."
+
+    @staticmethod
+    def _match_segment_for_fact(segments: list[DocumentSegment], fact: ExtractedFact) -> DocumentSegment | None:
+        overlapping = [
+            segment
+            for segment in segments
+            if segment.page_from <= fact.page_to and segment.page_to >= fact.page_from
+        ]
+        if not overlapping:
+            return None
+
+        fact_name = (fact.fact_name or "").lower()
+        for segment in overlapping:
+            blob = f"{segment.section_label or ''} {segment.text_content or ''}".lower()
+            if fact_name and fact_name.replace("_", " ")[:18] in blob:
+                return segment
+        return overlapping[0]
 
     def get_procurement_graph(
         self,
@@ -20,23 +136,43 @@ class GraphQueryService:
         tender_id: str | None = None,
         supplier_rut: str | None = None,
         org_id: str | None = None,
+        focus_node_id: str | None = None,
         limit: int = 30,
         depth: int = 1,
+        radius: int = 1,
     ) -> ProcurementGraphResponse:
         limit = max(1, min(limit, 100))
         depth = max(1, min(depth, 2))
+        radius = max(1, min(radius, 2))
 
         filters: dict[str, Any] = {
             "ocid": ocid,
             "tender_id": tender_id,
             "supplier_rut": supplier_rut,
             "org_id": org_id,
+            "focus_node_id": focus_node_id,
             "limit": limit,
             "depth": depth,
+            "radius": radius,
         }
 
         with self._session_manager.session() as session:
+            focus_context = self._resolve_focus_context(session, focus_node_id)
+            supplier_rut = focus_context.get("supplier_rut") or supplier_rut
+            org_id = focus_context.get("org_id") or org_id
+
+            if focus_context.get("node_type") in {"document", "fact", "award", "evidence"}:
+                depth = 2
+            else:
+                depth = max(depth, radius)
+            filters["supplier_rut"] = supplier_rut
+            filters["org_id"] = org_id
+            filters["depth"] = depth
+
             tender_query = select(Tender).order_by(Tender.published_at.desc().nullslast(), Tender.created_at.desc())
+            focus_tender_ids = focus_context.get("tender_ids") or []
+            if focus_tender_ids:
+                tender_query = tender_query.where(Tender.id.in_(focus_tender_ids))
             if tender_id:
                 tender_query = tender_query.where((Tender.external_id == tender_id) | (cast(Tender.id, String) == tender_id))
             if ocid:
@@ -72,6 +208,17 @@ class GraphQueryService:
             documents_by_tender: dict[Any, list[Document]] = {}
             for doc in documents:
                 documents_by_tender.setdefault(doc.tender_id, []).append(doc)
+            document_ids = [document.id for document in documents]
+
+            segments = session.scalars(
+                select(DocumentSegment)
+                .where(DocumentSegment.document_id.in_(document_ids))
+                .order_by(DocumentSegment.page_from.asc(), DocumentSegment.segment_order.asc())
+                .limit(limit * 16)
+            ).all() if document_ids else []
+            segments_by_document: dict[Any, list[DocumentSegment]] = {}
+            for segment in segments:
+                segments_by_document.setdefault(segment.document_id, []).append(segment)
 
             facts = session.scalars(
                 select(ExtractedFact)
@@ -161,7 +308,17 @@ class GraphQueryService:
                         label=document.title or document.file_name,
                         status=document.text_extraction_status,
                         source_ref=document.source_url,
-                        meta={"document_type": document.document_type, "mime_type": document.mime_type},
+                        meta={
+                            "document_type": document.document_type,
+                            "mime_type": document.mime_type,
+                            "document_title": document.title or document.file_name,
+                            "document_id": str(document.id),
+                            "segment_count": len(segments_by_document.get(document.id, [])),
+                            "section_label": next((segment.section_label for segment in segments_by_document.get(document.id, []) if segment.section_label), None),
+                            "page_from": segments_by_document.get(document.id, [None])[0].page_from if segments_by_document.get(document.id) else None,
+                            "page_to": segments_by_document.get(document.id, [None])[0].page_to if segments_by_document.get(document.id) else None,
+                            "snippet": self._segment_preview(segments_by_document.get(document.id, [None])[0] if segments_by_document.get(document.id) else None),
+                        },
                     )
                 )
                 ensure_edge(
@@ -180,6 +337,7 @@ class GraphQueryService:
 
                 item_counter = 0
                 for fact in facts_by_document.get(document.id, [])[:8]:
+                    matched_segment = self._match_segment_for_fact(segments_by_document.get(document.id, []), fact)
                     fact_name = (fact.fact_name or "").lower()
                     if any(token in fact_name for token in ("item", "rubro", "cpv")):
                         item_counter += 1
@@ -192,7 +350,16 @@ class GraphQueryService:
                                 status="extracted",
                                 score=fact.confidence * 100,
                                 source_ref=str(document.id),
-                                meta={"fact_name": fact.fact_name},
+                                meta={
+                                    "fact_name": fact.fact_name,
+                                    "document_title": document.title or document.file_name,
+                                    "document_id": str(document.id),
+                                    "page_from": fact.page_from,
+                                    "page_to": fact.page_to,
+                                    "confidence": fact.confidence,
+                                    "source_snippet": fact.source_snippet,
+                                    "section_label": matched_segment.section_label if matched_segment else None,
+                                },
                             )
                         )
                         ensure_edge(
@@ -225,7 +392,17 @@ class GraphQueryService:
                             status="extracted",
                             score=fact.confidence * 100,
                             source_ref=f"document:{document.id}",
-                            meta={"fact_name": fact.fact_name, "page_from": fact.page_from, "page_to": fact.page_to},
+                            meta={
+                                "fact_name": fact.fact_name,
+                                "page_from": fact.page_from,
+                                "page_to": fact.page_to,
+                                "confidence": fact.confidence,
+                                "source_snippet": fact.source_snippet,
+                                "document_title": document.title or document.file_name,
+                                "document_id": str(document.id),
+                                "section_label": matched_segment.section_label if matched_segment else None,
+                                "segment_type": matched_segment.segment_type if matched_segment else None,
+                            },
                         )
                     )
                     ensure_edge(
@@ -258,15 +435,22 @@ class GraphQueryService:
                 )
             )
             ensure_node(
-                GraphNode(
-                    id=award_key,
-                    type="Award",
-                    label=award.award_title or f"Award {award.award_id}",
-                    status=award.award_status or "recorded",
-                    source_ref=award.ocid,
-                    meta={"amount": award.amount, "amount_currency": award.amount_currency, "award_date": award.award_date.isoformat() if award.award_date else None},
+                    GraphNode(
+                        id=award_key,
+                        type="Award",
+                        label=award.award_title or f"Award {award.award_id}",
+                        status=award.award_status or "recorded",
+                        source_ref=award.ocid,
+                        meta={
+                            "amount": award.amount,
+                            "amount_currency": award.amount_currency,
+                            "award_date": award.award_date.isoformat() if award.award_date else None,
+                            "award_id": award.award_id,
+                            "supplier_tax_id": award.supplier_tax_id,
+                            "award_document_url": award.award_document_url,
+                        },
+                    )
                 )
-            )
             ensure_edge(
                 GraphEdge(
                     id=f"bid_by:{tender_match.id}:{award.supplier_tax_id}",
@@ -296,7 +480,12 @@ class GraphQueryService:
                         label="Award document",
                         status="linked",
                         source_ref=award.award_document_url,
-                        meta={},
+                        meta={
+                            "document_title": award.award_title or "Award document",
+                            "document_id": str(award.id),
+                            "source_url": award.award_document_url,
+                            "confidence": None,
+                        },
                     )
                 )
                 ensure_edge(

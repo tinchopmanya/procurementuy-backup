@@ -16,6 +16,7 @@
       .left-rail .btn{min-height:25px;padding:5px 7px;font-size:.72rem}.left-rail .action-grid .btn{width:100%;justify-content:center}.left-rail #reset-query{min-height:25px}.left-rail input{padding:5px 7px;min-height:27px;font-size:.75rem}.left-rail .section-badge{padding:2px 5px}.left-rail .tiny{font-size:.68rem}.left-rail .chips{gap:6px}
       .stage{position:relative;min-height:calc(100vh - 95px);background:radial-gradient(circle at 30% 20%,rgba(44,98,188,.16),transparent 18%),radial-gradient(circle at 74% 76%,rgba(56,173,187,.11),transparent 18%),linear-gradient(180deg,rgba(5,12,21,.98),rgba(8,14,24,.98));padding:12px}#graph-canvas{height:calc(100vh - 119px);border:1px solid rgba(223,233,248,.22);border-radius:22px;background:linear-gradient(180deg,rgba(5,12,21,.48),rgba(7,14,25,.22));box-shadow:inset 0 0 0 1px rgba(255,255,255,.03)}.canvas-controls{position:absolute;top:30px;right:30px;display:grid;gap:10px;z-index:10}.control-card,.canvas-tip,.demo-banner{display:grid;gap:10px;padding:12px;border-radius:18px;border:1px solid rgba(124,154,198,.22);background:rgba(10,18,32,.86);backdrop-filter:blur(14px);box-shadow:var(--shadow)}.canvas-tip{position:absolute;left:30px;bottom:30px;max-width:320px;border-color:rgba(124,154,198,.18);background:rgba(8,16,28,.84)}.demo-banner{position:absolute;left:30px;top:30px;z-index:10;max-width:300px;border-color:rgba(255,195,104,.4);background:linear-gradient(180deg,rgba(76,50,17,.88),rgba(45,29,10,.78));display:none}.demo-banner.is-active{display:grid}.zoom-stack{display:grid;gap:8px}.zoom-stack .btn{min-width:40px;min-height:40px;padding:0;font-size:.92rem}
       .detail-header{display:grid;gap:7px;padding-bottom:9px;border-bottom:1px solid rgba(132,164,208,.16)}.detail-title-row{display:flex;align-items:flex-start;gap:10px}.detail-color-dot{flex:none;width:14px;height:14px;margin-top:4px;border-radius:999px;box-shadow:0 0 0 4px rgba(255,255,255,.04)}.detail-title-row h2{margin:0;font-size:.92rem;line-height:1.28;word-break:break-word;color:#62d98a}.detail-subtitle{color:var(--muted);font-size:.77rem}
+      .investigation-summary,.summary-grid,.detail-actions,.summary-strip{display:grid;gap:8px}.summary-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.summary-stat{display:grid;gap:4px;padding:8px 9px;border-radius:11px;background:rgba(7,15,26,.62);border:1px solid rgba(123,156,205,.08)}.summary-stat strong{font-size:1rem;color:#f2fbff}.summary-stat span{font-size:.69rem;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}.summary-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.detail-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.detail-actions .btn,.detail-links .btn{width:100%;justify-content:center}.detail-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
       .property-grid-hybrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.property-card{display:grid;gap:5px;padding:8px 9px;border-radius:11px;background:rgba(7,15,26,.62);border:1px solid rgba(123,156,205,.08);min-width:0}.property-card.span-2{grid-column:1/-1}.property-card.compact{gap:4px;padding:7px 8px}.property-head{display:flex;align-items:center;gap:6px;min-width:0}.property-key{color:#f3c86f;font-size:.69rem;text-transform:uppercase;letter-spacing:.08em}.help-dot{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border:none;border-radius:999px;background:rgba(243,200,111,.14);color:#f3c86f;font-size:.68rem;line-height:1;cursor:pointer;padding:0}.help-dot:hover{background:rgba(243,200,111,.24)}.help-copy{display:none;padding:6px 7px;border-radius:8px;background:rgba(39,28,8,.7);border:1px solid rgba(243,200,111,.16);color:#e7d1a0;font-size:.7rem;line-height:1.35}.help-copy.is-open{display:block}.property-value{color:var(--text);font-size:.8rem;line-height:1.4;min-width:0;word-break:break-word}.property-value.mono{color:#bbe2ff}.label-card .property-value{font-size:.85rem;line-height:1.46}.dot{width:10px;height:10px;border-radius:999px}
       @media (max-width:1580px){.workspace{grid-template-columns:390px minmax(0,1fr) 500px}}@media (max-width:1380px){.workspace{grid-template-columns:360px minmax(0,1fr) 420px}}@media (max-width:1180px){.workspace{grid-template-columns:1fr}.left-rail,.detail-rail{min-height:auto;border:none}.left-rail{border-bottom:1px solid var(--line)}.detail-rail{border-top:1px solid var(--line)}.stage{min-height:60vh}.stage,#graph-canvas{height:60vh}}@media (max-width:760px){.topbar{padding:16px;flex-direction:column;align-items:stretch}.topbar-actions{justify-content:stretch}.topbar-actions .btn{flex:1 1 auto}.field-grid,.action-grid,.segmented-actions,.toggle-grid,.property-grid-hybrid{grid-template-columns:1fr}.canvas-controls{top:auto;right:24px;bottom:24px}.canvas-tip,.demo-banner{left:24px;right:24px;max-width:none;bottom:24px}.demo-banner{top:24px;bottom:auto}}
     </style>
@@ -155,6 +156,12 @@
       let fullGraph = { nodes: [], edges: [] };
       const TYPE_BASE_SIZE = { Tender: 28, Org: 25, Document: 18, Rule: 17, Supplier: 23, Award: 20, Evidence: 18, Item: 18 };
       const EDGE_COLORS = { PUBLISHED: "rgba(112,157,255,.34)", HAS_DOCUMENT: "rgba(255,190,98,.34)", YIELDS_RULE: "rgba(255,128,174,.30)", HAS_ITEM: "rgba(76,199,190,.30)", BID_BY: "rgba(100,224,157,.34)", AWARDED_TO: "rgba(241,201,101,.34)", EVIDENCE_FROM: "rgba(103,224,255,.34)", SIMILAR_TO: "rgba(174,185,206,.25)" };
+      const RELATION_GROUPS = {
+        all: null,
+        evidence: new Set(["HAS_DOCUMENT", "YIELDS_RULE", "EVIDENCE_FROM"]),
+        commercial: new Set(["BID_BY", "AWARDED_TO"]),
+        structure: new Set(["PUBLISHED", "HAS_ITEM"]),
+      };
       const FIELD_HELP = {
         Type: "Indica la categoria del nodo dentro del grafo y ayuda a interpretar su color y rol.",
         Label: "Es el nombre visible del nodo. Se muestra completo aqui aunque el canvas lo trunque.",
@@ -173,6 +180,9 @@
       let physicsEnabled = true;
       let activeMode = "live";
       let selectedNodeId = null;
+      let activeRelationGroup = "all";
+      let selectionIsolation = false;
+      let selectionIsolationHops = 1;
 
       function buildApiUrl(path) {
         const base = window.location.origin;
@@ -204,6 +214,16 @@
         return filters;
       }
 
+      function readGraphRouteState() {
+        const query = new URLSearchParams(window.location.search);
+        const relationGroup = query.get("relation_group") || "all";
+        return {
+          focusNodeId: (query.get("focus_node_id") || "").trim(),
+          radius: Number(query.get("radius") || "1") || 1,
+          relationGroup: RELATION_GROUPS[relationGroup] ? relationGroup : "all",
+        };
+      }
+
       function buildGraphSearch(filters, options = {}) {
         const query = new URLSearchParams(window.location.search);
         ["ocid", "tender_id", "supplier_rut", "org_id", "limit", "depth"].forEach((key) => {
@@ -216,6 +236,12 @@
         } else {
           query.delete("demo");
         }
+        query.delete("focus_node_id");
+        query.delete("radius");
+        query.delete("relation_group");
+        if (options.focusNodeId) query.set("focus_node_id", options.focusNodeId);
+        if (Number(options.radius) > 1) query.set("radius", String(options.radius));
+        if (options.relationGroup && options.relationGroup !== "all") query.set("relation_group", options.relationGroup);
         return query.toString();
       }
 
@@ -251,6 +277,11 @@
         const root = document.getElementById("header-scope");
         const orderedKeys = ["ocid", "tender_id", "supplier_rut", "org_id"];
         const firstKey = orderedKeys.find((key) => filters[key]);
+        const routeState = readGraphRouteState();
+        if (routeState.focusNodeId) {
+          root.innerHTML = `<strong>focus</strong> ${escapeHtml(shortValue(routeState.focusNodeId, 26))}`;
+          return;
+        }
         root.innerHTML = firstKey ? `<strong>${firstKey}</strong> ${escapeHtml(shortValue(filters[firstKey], 26))}` : "<strong>scope</strong> base";
       }
 
@@ -280,7 +311,11 @@
       function renderActiveFilters(filters) {
         const root = document.getElementById("active-filters");
         const headerRoot = document.getElementById("header-active-filters");
+        const routeState = readGraphRouteState();
         const entries = Object.entries(filters);
+        if (routeState.focusNodeId) entries.push(["focus_node_id", routeState.focusNodeId]);
+        if (routeState.radius > 1) entries.push(["radius", routeState.radius]);
+        if (routeState.relationGroup !== "all") entries.push(["relation_group", routeState.relationGroup]);
         if (!entries.length) {
           root.innerHTML = '<span class="chip"><strong>scope</strong> grafo amplio</span>';
           headerRoot.innerHTML = "";
@@ -294,7 +329,8 @@
       }
 
       async function loadGraphLive() {
-        const params = new URLSearchParams(readGraphQueryFromUrl());
+        const params = new URLSearchParams(window.location.search);
+        params.delete("relation_group");
         const path = params.toString() ? `/api/v1/graph/procurement?${params.toString()}` : "/api/v1/graph/procurement";
         const response = await fetch(buildApiUrl(path), { headers: { Accept: "application/json" } });
         if (!response.ok) throw new Error(`Graph live request failed (${response.status})`);
@@ -310,7 +346,7 @@
       }
 
       async function applyFocusFilters() {
-        updateLocationSearch(readFocusFormValues(), { mode: activeMode });
+        updateLocationSearch(readFocusFormValues(), { mode: activeMode, focusNodeId: "", radius: 1, relationGroup: activeRelationGroup });
         await boot(activeMode);
       }
 
@@ -321,7 +357,9 @@
         document.getElementById("focus-org-id").value = "";
         document.getElementById("focus-limit").value = "";
         document.getElementById("focus-depth").value = "";
-        updateLocationSearch({}, { mode: "live" });
+        activeRelationGroup = "all";
+        selectionIsolation = false;
+        updateLocationSearch({}, { mode: "live", focusNodeId: "", radius: 1, relationGroup: "all" });
         await boot("live");
       }
 
@@ -359,7 +397,70 @@
         return degrees;
       }
 
+      function relationGroupForEdgeType(type) {
+        if (RELATION_GROUPS.evidence.has(type)) return "evidence";
+        if (RELATION_GROUPS.commercial.has(type)) return "commercial";
+        if (RELATION_GROUPS.structure.has(type)) return "structure";
+        return "all";
+      }
+
+      function graphForRelationGroup(graph, relationGroup) {
+        if (!RELATION_GROUPS[relationGroup]) return graph;
+        const allowed = RELATION_GROUPS[relationGroup];
+        const edges = graph.edges.filter((edge) => allowed.has(edge.type));
+        const nodeIds = new Set(edges.flatMap((edge) => [edge.source, edge.target]));
+        const nodes = graph.nodes.filter((node) => nodeIds.has(node.id));
+        return { nodes, edges };
+      }
+
+      function isolateGraphAroundNode(graph, nodeId, hops = 1) {
+        if (!nodeId) return graph;
+        const adjacency = new Map();
+        graph.edges.forEach((edge) => {
+          adjacency.set(edge.source, [...(adjacency.get(edge.source) || []), edge.target]);
+          adjacency.set(edge.target, [...(adjacency.get(edge.target) || []), edge.source]);
+        });
+        const visited = new Set([nodeId]);
+        let frontier = new Set([nodeId]);
+        for (let step = 0; step < hops; step += 1) {
+          const next = new Set();
+          frontier.forEach((current) => {
+            (adjacency.get(current) || []).forEach((neighbor) => {
+              if (!visited.has(neighbor)) {
+                visited.add(neighbor);
+                next.add(neighbor);
+              }
+            });
+          });
+          frontier = next;
+        }
+        return {
+          nodes: graph.nodes.filter((node) => visited.has(node.id)),
+          edges: graph.edges.filter((edge) => visited.has(edge.source) && visited.has(edge.target)),
+        };
+      }
+
+      function getGraphForCurrentView() {
+        let nextGraph = { nodes: [...fullGraph.nodes], edges: [...fullGraph.edges] };
+        if (activeRelationGroup !== "all") {
+          nextGraph = graphForRelationGroup(nextGraph, activeRelationGroup);
+        }
+        if (selectionIsolation && selectedNodeId) {
+          nextGraph = isolateGraphAroundNode(nextGraph, selectedNodeId, selectionIsolationHops);
+        }
+        const nodeTypes = new Set([...document.querySelectorAll("[data-node-type]:checked")].map((node) => node.getAttribute("data-node-type")));
+        const edgeTypes = new Set([...document.querySelectorAll("[data-edge-type]:checked")].map((node) => node.getAttribute("data-edge-type")));
+        const nodes = nextGraph.nodes.filter((node) => nodeTypes.has(node.type));
+        const nodeSet = new Set(nodes.map((node) => node.id));
+        const edges = nextGraph.edges.filter((edge) => edgeTypes.has(edge.type) && nodeSet.has(edge.source) && nodeSet.has(edge.target));
+        return { nodes, edges };
+      }
+
       function resolveFocusNodeId(graph, filters, degrees) {
+        if (filters.focus_node_id) {
+          const direct = graph.nodes.find((node) => node.id === filters.focus_node_id);
+          if (direct) return direct.id;
+        }
         if (filters.tender_id) {
           const match = graph.nodes.find((node) => node.id === `tender:${filters.tender_id}`);
           if (match) return match.id;
@@ -472,6 +573,61 @@
         return links.join("");
       }
 
+      function getConnectedContext(nodeId, graph = fullGraph) {
+        const relatedEdges = graph.edges.filter((edge) => edge.source === nodeId || edge.target === nodeId);
+        const neighborIds = new Set(relatedEdges.map((edge) => (edge.source === nodeId ? edge.target : edge.source)));
+        const neighbors = graph.nodes.filter((node) => neighborIds.has(node.id));
+        const countsByType = neighbors.reduce((accumulator, neighbor) => {
+          accumulator[neighbor.type] = (accumulator[neighbor.type] || 0) + 1;
+          return accumulator;
+        }, {});
+        const countsByGroup = relatedEdges.reduce((accumulator, edge) => {
+          const key = relationGroupForEdgeType(edge.type);
+          accumulator[key] = (accumulator[key] || 0) + 1;
+          return accumulator;
+        }, {});
+        return { relatedEdges, neighbors, countsByType, countsByGroup };
+      }
+
+      function buildResearchSummary(node, context) {
+        const docCount = context.countsByType.Document || 0;
+        const ruleCount = context.countsByType.Rule || 0;
+        const evidenceCount = context.countsByType.Evidence || 0;
+        const supplierCount = context.countsByType.Supplier || 0;
+        const awardCount = context.countsByType.Award || 0;
+        const itemCount = context.countsByType.Item || 0;
+
+        if (node.type === "Tender") {
+          return `Tender con ${docCount} documentos, ${supplierCount} proveedores, ${awardCount} adjudicaciones y ${itemCount} items visibles.`;
+        }
+        if (node.type === "Document") {
+          return `Documento conectado al tender y con ${ruleCount} reglas, ${evidenceCount} evidencias e ${itemCount} items visibles en este subgrafo.`;
+        }
+        if (node.type === "Supplier") {
+          return `Proveedor conectado a ${awardCount} adjudicaciones y ${context.relatedEdges.length} relaciones visibles dentro del alcance actual.`;
+        }
+        if (node.type === "Award") {
+          return `Adjudicacion conectada a proveedor, tender y evidencia documental cuando esta disponible.`;
+        }
+        if (node.type === "Rule" || node.type === "Evidence") {
+          return `Hallazgo evidence-first con soporte documental y paginas de referencia cuando existen en backend.`;
+        }
+        return `Nodo con ${context.relatedEdges.length} relaciones visibles y ${context.neighbors.length} vecinos directos dentro del subgrafo actual.`;
+      }
+
+      function buildProvenanceRows(node) {
+        const meta = node.meta || {};
+        const rows = [];
+        if (meta.document_title) rows.push({ key: "Document title", value: meta.document_title, span: 2 });
+        if (meta.source_snippet || meta.snippet) rows.push({ key: "Snippet", value: meta.source_snippet || meta.snippet, span: 2 });
+        if (meta.page_from != null || meta.page_to != null) rows.push({ key: "Pages", value: `${meta.page_from ?? "?"} - ${meta.page_to ?? meta.page_from ?? "?"}` });
+        if (meta.confidence != null) rows.push({ key: "Confidence", value: String(meta.confidence) });
+        if (meta.section_label) rows.push({ key: "Section", value: meta.section_label });
+        if (meta.segment_type) rows.push({ key: "Segment", value: meta.segment_type });
+        if (meta.document_id) rows.push({ key: "Document ID", value: String(meta.document_id), mono: true, span: 2 });
+        return rows;
+      }
+
       function renderNodeDetail(nodeId) {
         const node = currentGraph.nodes.find((item) => item.id === nodeId);
         const container = document.getElementById("node-detail");
@@ -479,11 +635,12 @@
           container.innerHTML = `<div class="detail-empty"><strong>Sin seleccion</strong><div class="tiny">Selecciona un nodo para inspeccionar propiedades, metadata y quick links. El label completo siempre queda visible aqui aunque el canvas lo trunque.</div></div>`;
           return;
         }
-        const relatedEdges = currentGraph.edges.filter((edge) => edge.source === node.id || edge.target === node.id);
-        const edgeSummary = relatedEdges.reduce((accumulator, edge) => {
+        const context = getConnectedContext(node.id, fullGraph);
+        const edgeSummary = context.relatedEdges.reduce((accumulator, edge) => {
           accumulator[edge.type] = (accumulator[edge.type] || 0) + 1;
           return accumulator;
         }, {});
+        const provenanceRows = buildProvenanceRows(node);
         const labelRows = [
           { key: "Label", value: node.label, span: 2, className: "label-card" },
         ];
@@ -496,7 +653,7 @@
         ];
         const relationRows = [
           { key: "Degree", value: currentDegrees[node.id] || 0 },
-          { key: "Edges", value: relatedEdges.length },
+          { key: "Edges", value: context.relatedEdges.length },
           { key: "Relations", value: Object.entries(edgeSummary).map(([type, count]) => `${type}:${count}`).join(" | ") || "sin relaciones visibles", mono: true, span: 2 },
         ];
         const metaRows = Object.entries(node.meta || {}).slice(0, 14).map(([key, value]) => ({
@@ -517,7 +674,30 @@
             <div class="detail-tags">
               <span class="detail-tag">source: ${escapeHtml(activeMode)}</span>
               <span class="detail-tag">degree: ${currentDegrees[node.id] || 0}</span>
+              <span class="detail-tag">scope: ${selectionIsolation ? "aislado" : "base"}</span>
               ${node.score != null ? `<span class="detail-tag">score: ${escapeHtml(node.score)}</span>` : ""}
+            </div>
+          </div>
+          <div class="investigation-summary">
+            <div class="property-card span-2">
+              <div class="property-head"><div class="property-key">Resumen</div></div>
+              <div class="property-value">${escapeHtml(buildResearchSummary(node, context))}</div>
+            </div>
+            <div class="summary-grid">
+              <div class="summary-stat"><strong>${context.countsByType.Document || 0}</strong><span>Documentos</span></div>
+              <div class="summary-stat"><strong>${(context.countsByType.Rule || 0) + (context.countsByType.Evidence || 0)}</strong><span>Reglas / evidencia</span></div>
+              <div class="summary-stat"><strong>${context.countsByType.Supplier || 0}</strong><span>Proveedores</span></div>
+              <div class="summary-stat"><strong>${context.countsByType.Award || 0}</strong><span>Awards</span></div>
+              <div class="summary-stat"><strong>${context.countsByType.Item || 0}</strong><span>Items</span></div>
+              <div class="summary-stat"><strong>${context.relatedEdges.length}</strong><span>Relaciones</span></div>
+            </div>
+            <div class="detail-actions">
+              <button class="btn btn-primary" type="button" data-investigation-action="expand-1">Expandir vecinos</button>
+              <button class="btn btn-tonal" type="button" data-investigation-action="isolate">Aislar seleccion</button>
+              <button class="btn btn-ghost" type="button" data-investigation-action="evidence">Solo evidencia</button>
+              <button class="btn btn-ghost" type="button" data-investigation-action="commercial">Solo comercial</button>
+              <button class="btn btn-ghost" type="button" data-investigation-action="structure">Solo estructura</button>
+              <button class="btn btn-ghost" type="button" data-investigation-action="reset-scope">Volver al scope base</button>
             </div>
           </div>
           <div class="property-block">
@@ -531,6 +711,10 @@
           <div class="property-block">
             <div class="section-head"><div class="section-title">Relations</div><span class="section-badge">context</span></div>
             <div class="property-grid-hybrid">${renderPropertyCards(relationRows, { compact: true })}</div>
+          </div>
+          <div class="property-block">
+            <div class="section-head"><div class="section-title">Provenance</div><span class="section-badge">${provenanceRows.length ? "evidence-first" : "n/a"}</span></div>
+            <div class="property-grid-hybrid">${provenanceRows.length ? renderPropertyCards(provenanceRows, { compact: true }) : '<div class="property-card compact span-2"><div class="property-head"><div class="property-key">Provenance</div></div><div class="property-value">No hay metadata adicional de trazabilidad para este nodo en el backend actual.</div></div>'}</div>
           </div>
           <div class="property-block">
             <div class="section-head"><div class="section-title">Metadata</div><span class="section-badge">${metaRows.length ? `${metaRows.length} rows` : "empty"}</span></div>
@@ -576,18 +760,15 @@
       }
 
       function applyGraphFilters() {
-        const nodeTypes = new Set([...document.querySelectorAll("[data-node-type]:checked")].map((node) => node.getAttribute("data-node-type")));
-        const edgeTypes = new Set([...document.querySelectorAll("[data-edge-type]:checked")].map((node) => node.getAttribute("data-edge-type")));
-        const nodes = fullGraph.nodes.filter((node) => nodeTypes.has(node.type));
-        const nodeSet = new Set(nodes.map((node) => node.id));
-        const edges = fullGraph.edges.filter((edge) => edgeTypes.has(edge.type) && nodeSet.has(edge.source) && nodeSet.has(edge.target));
-        drawGraph({ nodes, edges });
+        drawGraph(getGraphForCurrentView());
       }
 
       function drawGraph(graph) {
         currentGraph = graph;
         currentDegrees = computeDegrees(graph);
-        currentFocusNodeId = resolveFocusNodeId(graph, readGraphQueryFromUrl(), currentDegrees);
+        currentFocusNodeId = selectedNodeId && graph.nodes.some((node) => node.id === selectedNodeId)
+          ? selectedNodeId
+          : resolveFocusNodeId(graph, { ...readGraphQueryFromUrl(), focus_node_id: readGraphRouteState().focusNodeId }, currentDegrees);
         buildLegend(graph.nodes);
         setGraphUiStatus({ mode: activeMode, loading: "ready", filters: readGraphQueryFromUrl(), graph });
         const nodes = new vis.DataSet(graph.nodes.map((node) => buildVisNode(node)));
@@ -660,6 +841,9 @@
       async function boot(mode = "live") {
         try {
           activeMode = mode;
+          const routeState = readGraphRouteState();
+          activeRelationGroup = routeState.relationGroup;
+          selectionIsolation = false;
           syncFocusFormFromUrl();
           setGraphUiStatus({ mode, loading: "loading", filters: readGraphQueryFromUrl(), graph: currentGraph });
           fullGraph = mode === "demo" ? loadGraphDemo() : await loadGraphLive();
@@ -709,12 +893,47 @@
       document.getElementById("copy-link").addEventListener("click", copyCurrentLink);
       document.getElementById("node-detail").addEventListener("click", (event) => {
         const trigger = event.target.closest("[data-help-trigger]");
-        if (!trigger) return;
-        const card = trigger.closest(".property-card");
-        const help = card?.querySelector(".help-copy");
-        if (!help) return;
-        const isOpen = help.classList.toggle("is-open");
-        trigger.setAttribute("aria-expanded", isOpen ? "true" : "false");
+        if (trigger) {
+          const card = trigger.closest(".property-card");
+          const help = card?.querySelector(".help-copy");
+          if (!help) return;
+          const isOpen = help.classList.toggle("is-open");
+          trigger.setAttribute("aria-expanded", isOpen ? "true" : "false");
+          return;
+        }
+        const action = event.target.closest("[data-investigation-action]");
+        if (!action || !selectedNodeId) return;
+        const kind = action.getAttribute("data-investigation-action");
+        if (kind === "isolate") {
+          selectionIsolation = true;
+          selectionIsolationHops = 1;
+          applyGraphFilters();
+          return;
+        }
+        if (kind === "evidence" || kind === "commercial" || kind === "structure") {
+          activeRelationGroup = kind;
+          updateLocationSearch(readFocusFormValues(), { mode: activeMode, focusNodeId: readGraphRouteState().focusNodeId, radius: readGraphRouteState().radius, relationGroup: kind });
+          applyGraphFilters();
+          return;
+        }
+        if (kind === "reset-scope") {
+          activeRelationGroup = "all";
+          selectionIsolation = false;
+          updateLocationSearch(readFocusFormValues(), { mode: activeMode, focusNodeId: "", radius: 1, relationGroup: "all" });
+          boot(activeMode);
+          return;
+        }
+        if (kind === "expand-1") {
+          if (activeMode === "demo") {
+            selectionIsolation = false;
+            selectionIsolationHops = 1;
+            activeRelationGroup = "all";
+            applyGraphFilters();
+            return;
+          }
+          updateLocationSearch(readFocusFormValues(), { mode: activeMode, focusNodeId: selectedNodeId, radius: 1, relationGroup: activeRelationGroup });
+          boot(activeMode);
+        }
       });
       window.addEventListener("popstate", () => {
         reloadGraphWithCurrentState();

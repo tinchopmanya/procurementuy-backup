@@ -193,7 +193,17 @@ def test_graph_v1_surface_contract_and_demo_scaffold_exist() -> None:
     assert "function buildVisNode(node, options = {})" in graph_index
     assert "function buildVisEdge(edge, options = {})" in graph_index
     assert "const FIELD_HELP = {" in graph_index
+    assert "const RELATION_GROUPS = {" in graph_index
     assert "function renderPropertyCards(rows, { compact = false } = {})" in graph_index
+    assert "function getConnectedContext(nodeId, graph = fullGraph)" in graph_index
+    assert "function buildResearchSummary(node, context)" in graph_index
+    assert "function buildProvenanceRows(node)" in graph_index
+    assert 'data-investigation-action="expand-1"' in graph_index
+    assert 'data-investigation-action="isolate"' in graph_index
+    assert 'data-investigation-action="evidence"' in graph_index
+    assert 'data-investigation-action="commercial"' in graph_index
+    assert 'data-investigation-action="structure"' in graph_index
+    assert 'data-investigation-action="reset-scope"' in graph_index
     assert 'data-help-trigger' in graph_index
     assert 'property-grid-hybrid' in graph_index
     assert 'label-card' in graph_index
