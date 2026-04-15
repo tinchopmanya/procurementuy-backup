@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ProcurementUY · risk-radar-v2 (isolated prototype)</title>
+    <style>
+      :root {
+        --bg: #07101c;
+        --panel: #0f1b2e;
+        --panel-soft: #15263f;
+        --line: #2e4465;
+        --text: #e7efff;
+        --muted: #a2b4d1;
+        --brand: #72dcff;
+        --warn: #ffbe8b;
+        --danger: #ff8f98;
+        --ok: #88e7bc;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: "Segoe UI", system-ui, sans-serif;
+        color: var(--text);
+        background: radial-gradient(circle at 18% -8%, rgba(70,140,255,.25), transparent 30%), linear-gradient(180deg, #06101b 0%, #0a1526 100%);
+      }
+      .page { min-height: 100vh; padding: 22px; }
+      .shell { max-width: 1220px; margin: 0 auto; display: grid; gap: 14px; }
+      .panel { border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(165deg, rgba(16,28,48,.96), rgba(10,18,32,.98)); }
+      .panel-body { padding: 16px; }
+      .kicker { color: var(--brand); text-transform: uppercase; letter-spacing: .1em; font-size: .74rem; font-weight: 700; }
+      h1,h2,h3 { margin: 0; }
+      .helper { color: var(--muted); margin: 8px 0 0; line-height: 1.45; }
+      .toolbar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+      label { font-size: .82rem; color: var(--muted); display: grid; gap: 6px; }
+      select,input,button { border-radius: 12px; border: 1px solid var(--line); padding: 8px 10px; background: #0f1d33; color: var(--text); font: inherit; }
+      button { cursor: pointer; }
+      button.primary { background: #17395a; border-color: #4880ba; }
+      .meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+      .chip { border: 1px solid var(--line); border-radius: 999px; padding: 6px 10px; font-size: .8rem; background: #13243b; }
+      .chip.high { background: #3b2028; color: #ffd0d4; border-color: #7a3a46; }
+      .chip.medium { background: #342b19; color: #ffd7a8; border-color: #73522d; }
+      .chip.low { background: #1a342a; color: #b7f7d5; border-color: #2f6a53; }
+      .cards { display: grid; gap: 12px; margin-top: 12px; }
+      .card { border: 1px solid var(--line); border-radius: 14px; background: var(--panel-soft); padding: 12px; }
+      .card-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+      .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+      a { color: var(--brand); text-decoration: none; font-weight: 600; }
+      .empty,.error,.loading { border: 1px dashed var(--line); border-radius: 14px; padding: 14px; color: var(--muted); }
+      .error { color: var(--danger); }
+      .trace { margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: rgba(16, 35, 58, .65); }
+      .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 10px; margin-top: 10px; }
+      .metric { border: 1px solid var(--line); border-radius: 12px; background: #13243b; padding: 10px; }
+      .metric small { display: block; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+      .metric strong { font-size: 1.15rem; }
+      @media (max-width: 1080px) {
+        .toolbar, .grid-4 { grid-template-columns: 1fr 1fr; }
+      }
+      @media (max-width: 700px) {
+        .toolbar, .grid-4 { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <main class="shell">
+        <section class="panel">
+          <div class="panel-body">
+            <div class="kicker">Operational risk intelligence</div>
+            <h1>risk-radar-v2 · prototipo aislado</h1>
+            <p class="helper">Radar de riesgos documentales/comerciales con trazabilidad y siguientes acciones conceptuales.</p>
+            <div class="toolbar">
+              <label>Modo
+                <select id="mode-select">
+                  <option value="demo">demo</option>
+                  <option value="live_not_implemented">live_not_implemented</option>
+                </select>
+              </label>
+              <label>Severidad
+                <select id="filter-severity"><option value="">Todas</option></select>
+              </label>
+              <label>Tipo riesgo
+                <select id="filter-risk-type"><option value="">Todos</option></select>
+              </label>
+              <label>Organismo
+                <select id="filter-org"><option value="">Todos</option></select>
+              </label>
+              <label>Cobertura
+                <select id="filter-coverage"><option value="">Todas</option></select>
+              </label>
+              <label>Desde
+                <input id="filter-date-from" type="date" />
+              </label>
+              <label>Hasta
+                <input id="filter-date-to" type="date" />
+              </label>
+            </div>
+            <div class="actions" style="margin-top: 12px;">
+              <button class="primary" id="apply-filters" type="button">Aplicar filtros</button>
+              <button id="reset-filters" type="button">Reset</button>
+              <button id="reload-data" type="button">Recargar</button>
+            </div>
+            <div id="status" class="helper">Estado: listo</div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-body" id="metrics"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-body" id="results"></div>
+        </section>
+      </main>
+    </div>
+
+    <script src="./mock_data.js"></script>
+    <script src="./data_provider.js"></script>
+    <script src="./adapters.js"></script>
+    <script>
+      (function bootstrapRiskRadarV2() {
+        const state = {
+          raw: null,
+          model: null,
+          filters: {
+            severity: "",
+            risk_type: "",
+            org_name: "",
+            coverage_status: "",
+            date_from: "",
+            date_to: "",
+          },
+        };
+
+        const statusEl = document.getElementById("status");
+        const metricsEl = document.getElementById("metrics");
+        const resultsEl = document.getElementById("results");
+
+        function escapeHtml(value) {
+          return String(value ?? "")
+            .replaceAll("&", "&amp;")
+            .replaceAll("<", "&lt;")
+            .replaceAll(">", "&gt;")
+            .replaceAll('"', "&quot;")
+            .replaceAll("'", "&#39;");
+        }
+
+        function formatDate(value) {
+          if (!value) return "Sin dato";
+          const date = new Date(value);
+          return Number.isNaN(date.getTime()) ? "Sin dato" : date.toLocaleDateString("es-UY");
+        }
+
+        function severityClass(value) {
+          if (value === "alta") return "high";
+          if (value === "media") return "medium";
+          return "low";
+        }
+
+        function renderMetrics(model) {
+          const high = model.items.filter((item) => item.severity === "alta").length;
+          const partialOrIncomplete = model.items.filter((item) => item.coverage_status !== "suficiente").length;
+          metricsEl.innerHTML = `
+            <div class="kicker">Vista ejecutiva</div>
+            <div class="grid-4">
+              <div class="metric"><small>Total radar</small><strong>${escapeHtml(model.totals.all)}</strong></div>
+              <div class="metric"><small>Total filtrado</small><strong>${escapeHtml(model.totals.filtered)}</strong></div>
+              <div class="metric"><small>Alta severidad</small><strong>${escapeHtml(high)}</strong></div>
+              <div class="metric"><small>Cobertura no plena</small><strong>${escapeHtml(partialOrIncomplete)}</strong></div>
+            </div>
+            <p class="helper">Actualizado: ${escapeHtml(formatDate(model.fetched_at))}</p>
+          `;
+        }
+
+        function renderResults(model) {
+          if (model.flags.empty) {
+            resultsEl.innerHTML = `<div class="empty">No hay riesgos para esta combinación de filtros. Si falta evidencia, el radar no inventa señales.</div>`;
+            return;
+          }
+
+          resultsEl.innerHTML = `
+            <div class="kicker">Listado priorizado</div>
+            <h2>Riesgos detectados</h2>
+            <div class="cards">
+              ${model.items.map((item) => `
+                <article class="card">
+                  <div class="card-head">
+                    <div>
+                      <h3>${escapeHtml(item.tender_title)}</h3>
+                      <p class="helper">${escapeHtml(item.org_name)} · Publicado ${escapeHtml(formatDate(item.published_at))} · Cierre ${escapeHtml(formatDate(item.deadline_at))}</p>
+                    </div>
+                    <div class="meta">
+                      <span class="chip ${severityClass(item.severity)}">Severidad ${escapeHtml(item.severity)}</span>
+                      <span class="chip">Riesgo ${escapeHtml(item.risk_score)}</span>
+                    </div>
+                  </div>
+
+                  <div class="meta">
+                    <span class="chip">Tipo ${escapeHtml(item.primary_risk_type)}</span>
+                    <span class="chip">Cobertura ${escapeHtml(item.coverage_status)}</span>
+                    ${item.flags.incomplete_coverage ? `<span class="chip">Evidencia parcial</span>` : `<span class="chip">Evidencia suficiente</span>`}
+                  </div>
+
+                  <div class="trace">
+                    <strong>Trazabilidad</strong>
+                    <p class="helper">Motivos: ${escapeHtml(item.traceability.reason_codes.join(", "))}</p>
+                    <p class="helper">Fuente: ${escapeHtml(item.traceability.source_label || "Sin fuente explícita")}${item.traceability.page_from ? ` · página ${escapeHtml(item.traceability.page_from)}` : ""}</p>
+                    <p class="helper">${escapeHtml(item.traceability.best_snippet || "Sin snippet suficiente; revisar documentos base.")}</p>
+                  </div>
+
+                  <div class="actions">
+                    <a href="${escapeHtml(item.actions.dossier_href)}" target="_blank" rel="noreferrer">Ver dossier</a>
+                    <a href="${escapeHtml(item.actions.evidence_href)}" target="_blank" rel="noreferrer">Abrir mejor evidencia</a>
+                    <a href="${escapeHtml(item.actions.graph_href)}" target="_blank" rel="noreferrer">Ver en grafo</a>
+                  </div>
+                </article>
+              `).join("")}
+            </div>
+          `;
+        }
+
+        function setFilterOptions(model) {
+          const mappings = [
+            ["filter-severity", model.filter_options.severities],
+            ["filter-risk-type", model.filter_options.risk_types],
+            ["filter-org", model.filter_options.orgs],
+            ["filter-coverage", model.filter_options.coverages],
+          ];
+
+          mappings.forEach(([id, values]) => {
+            const select = document.getElementById(id);
+            const previousValue = state.filters[
+              id === "filter-severity" ? "severity" :
+              id === "filter-risk-type" ? "risk_type" :
+              id === "filter-org" ? "org_name" : "coverage_status"
+            ];
+            select.innerHTML = `<option value="">Todos</option>${values.map((item) => `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`).join("")}`;
+            select.value = previousValue || "";
+          });
+        }
+
+        function readFilters() {
+          return {
+            severity: document.getElementById("filter-severity").value,
+            risk_type: document.getElementById("filter-risk-type").value,
+            org_name: document.getElementById("filter-org").value,
+            coverage_status: document.getElementById("filter-coverage").value,
+            date_from: document.getElementById("filter-date-from").value,
+            date_to: document.getElementById("filter-date-to").value,
+          };
+        }
+
+        function resetFilters() {
+          state.filters = {
+            severity: "",
+            risk_type: "",
+            org_name: "",
+            coverage_status: "",
+            date_from: "",
+            date_to: "",
+          };
+          document.getElementById("filter-date-from").value = "";
+          document.getElementById("filter-date-to").value = "";
+        }
+
+        function renderError(error) {
+          metricsEl.innerHTML = "";
+          resultsEl.innerHTML = `<div class="error">${escapeHtml(error.message || error)}</div>`;
+        }
+
+        async function refresh({ reloadRaw = false } = {}) {
+          const mode = document.getElementById("mode-select").value;
+          statusEl.textContent = `Estado: cargando (${mode})`;
+
+          try {
+            if (reloadRaw || !state.raw) {
+              state.raw = await window.RiskRadarV2DataProvider.getRiskRadarV2Data({ mode });
+            }
+            state.model = window.RiskRadarV2Adapters.adaptRiskRadarV2(state.raw, state.filters);
+            setFilterOptions(state.model);
+            renderMetrics(state.model);
+            renderResults(state.model);
+            statusEl.textContent = `Estado: render ok (${mode})`;
+          } catch (error) {
+            renderError(error);
+            statusEl.textContent = `Estado: error controlado (${mode})`;
+          }
+        }
+
+        document.getElementById("apply-filters").addEventListener("click", async () => {
+          state.filters = readFilters();
+          await refresh({ reloadRaw: false });
+        });
+
+        document.getElementById("reset-filters").addEventListener("click", async () => {
+          resetFilters();
+          await refresh({ reloadRaw: false });
+        });
+
+        document.getElementById("reload-data").addEventListener("click", async () => {
+          state.filters = readFilters();
+          await refresh({ reloadRaw: true });
+        });
+
+        document.getElementById("mode-select").addEventListener("change", async () => {
+          state.raw = null;
+          await refresh({ reloadRaw: true });
+        });
+
+        refresh({ reloadRaw: true });
+      })();
+    </script>
+  </body>
+</html>
