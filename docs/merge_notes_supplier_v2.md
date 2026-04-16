@@ -1,7 +1,7 @@
 # merge_notes_supplier_v2
 
-## Objetivo de esta entrega
-Evolucionar la surface aislada `supplier-v2` para que entregue una lectura comercial más fuerte en el primer fold, manteniendo el enfoque additive-only y sin tocar backend ni surfaces existentes.
+## Objetivo actual del slice
+Convertir `supplier-v2` en una V1 real y acotada, montada sobre el contrato existente `GET /api/v1/product/suppliers/{rut}/profile`, sin inventar bloques que hoy no tienen respaldo product-grade.
 
 ## Archivos del slice actual
 - `apps/supplier_web_v2/index.html`
@@ -10,50 +10,62 @@ Evolucionar la surface aislada `supplier-v2` para que entregue una lectura comer
 - `apps/supplier_web_v2/adapters.js`
 - `docs/merge_notes_supplier_v2.md`
 
-## Mejoras realizadas en esta sesión
-1. **Primer fold más fuerte**
-   - Cabecera con nombre, RUT, estados RUPE/DGI y badge de recencia de actividad.
-   - Panel de lectura rápida “¿Por qué importa?” con concentración comercial y checks recientes.
-2. **Snapshot comercial ampliado**
-   - Awards, monto histórico, última actividad y recencia de adjudicaciones.
-   - Degradación honesta cuando la cobertura es baja.
-3. **Bloques de análisis mejorados**
-   - Compradores frecuentes con volumen y monto estimado.
-   - Mix de categorías con conteo y monto.
-   - Adjudicaciones relevantes ordenadas por recencia.
-   - Señales comerciales + riesgos/comentarios con nivel/tone.
-   - Links conceptuales a `graph-v1` y `product-v2`.
-4. **Adapter/view-model mejorado**
-   - Normaliza header, snapshot, adjudicaciones, señales, riesgos y acciones.
-   - Deriva `activityBadge`, concentración y estados vacíos/incompletos.
-5. **Mock data enriquecida**
-   - Añade montos por comprador/categoría, señales comerciales y comentarios de riesgo.
+## Qué implementa esta V1
+1. **Header registral**
+   - Nombre
+   - RUT
+   - estado RUPE
+   - estado DGI
+   - badge de actividad derivado de `last_activity_at`
+2. **Snapshot comercial**
+   - `awards_count`
+   - `historical_amount_uyu`
+   - `last_activity_at`
+   - `recent_award_at`
+3. **Top organismos**
+   - derivado de `top_orgs`
+4. **Recent awards**
+   - derivado de `recent_awards`
+5. **Evidence summary**
+   - `coverage`
+   - `notes`
+   - `sources`
+6. **Entrada por RUT**
+   - query param `?rut=<digits>`
+   - query param `?mode=live|demo`
 
-## Cómo abrir manualmente la surface
-1. Levantar el repo como archivos estáticos (flujo local habitual del equipo).
-2. Abrir `apps/supplier_web_v2/index.html`.
-3. En la toolbar:
-   - `demo`: carga fixtures enriquecidos.
-   - `live_not_implemented`: muestra degradación con error controlado.
+## Qué se dejó fuera a propósito
+- `executive_summary`
+- `top_categories`
+- `commercial_signals`
+- `risk_comments`
+- BCU supplier-grade
 
-## Provider aislado
+## Provider real
 API expuesta:
 - `window.SupplierV2DataProvider.getSupplierV2Data({ mode, supplierTaxId })`
 
 Modos:
-- `demo`: devuelve fixture local.
-- `live_not_implemented`: `throw new Error("Live supplier endpoint not wired yet")`.
+- `live`: consume `/api/v1/product/suppliers/{rut}/profile`
+- `demo`: usa fixture alineado al contrato real
 
-## Qué falta para integrar de verdad en desktop
-1. Definir endpoint live de supplier intelligence (ejemplo):
-   - `GET /api/v1/product/suppliers/{rut}/intelligence`
-2. Acordar contrato final del payload (signals/risks/snapshot) con backend.
-3. Integrar navegación real desde surfaces desktop existentes (fuera del alcance de esta sesión).
+## Degradación honesta
+- Si no hay awards visibles:
+  - se mantiene header registral
+  - snapshot con `awards_count = 0`
+  - empty states en organismos y adjudicaciones
+- Si RUPE o DGI no tienen evidencia utilizable:
+  - se muestra el estado visible y su nota
+  - no se infiere una señal positiva
+- Si la cobertura es limitada:
+  - `evidence_summary` queda visible
+  - no se inventan bloques editoriales
 
-## Archivos existentes que se tocarían luego (fuera de esta sesión)
-- Shell/navegación desktop para exponer `supplier-v2`.
-- Context links desde `product-v2` u otras vistas operativas.
-- Routing visible para apertura integrada.
+## Entry / navegación del slice
+- Vista standalone accesible por `rut`
+- link a `graph-v1` reutilizando `supplier_rut`
+- no se tocó navegación global en esta sesión
 
 ## Confirmación explícita
-En esta sesión no se tocaron archivos fuera del slice permitido (`apps/supplier_web_v2/*` y este documento).
+En esta sesión no se tocaron `/app/`, `/product/`, `graph-v1` ni backend existente.
+Los cambios quedaron acotados al slice `supplier_web_v2` y su documentación local.
