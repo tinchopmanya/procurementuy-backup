@@ -2,11 +2,11 @@
 
 Fecha de auditoría: 2026-04-16
 
-Base de evidencia usada en esta auditoría:
+Base de evidencia de esta auditoría:
 
 - inspección directa del repo local
 - validación runtime sobre `http://localhost:8000`
-- lectura de endpoints, servicios, tests y docs vigentes
+- lectura de endpoints, servicios, schemas, modelos y docs vigentes
 - ejecución real de checks y tests no destructivos
 
 Convenciones de estado usadas en este documento:
@@ -14,60 +14,55 @@ Convenciones de estado usadas en este documento:
 - `integrado`: existe y fue verificado en runtime o test relevante
 - `parcial`: existe y fue verificado, pero con cobertura incompleta o comportamiento desigual
 - `prototipo aislado`: existe en el repo pero no está integrado como surface o flujo real
-- `no verificado`: aparece en código/docs, pero no se confirmó en esta auditoría
+- `no verificado`: aparece en código o docs, pero no se confirmó en esta auditoría
 
 ## Capítulo 1. Qué es ProcurementUY (Licitaciones / Vertical)
 
-Como vertical de licitaciones, ProcurementUY es una herramienta para ayudar a empresas y operadores a entender llamados públicos, documentos, adjudicaciones y proveedores de forma más rápida y trazable que una búsqueda manual en portales oficiales.
+Como vertical de licitaciones, ProcurementUY es un producto para ayudar a empresas a descubrir, entender y priorizar oportunidades de compra pública con menos fricción y más trazabilidad que una revisión manual de portales y documentos.
 
-El problema que busca resolver es doble:
+Explicado para alguien no técnico: no se limita a listar llamados. Intenta unir el llamado, los documentos del proceso, la evidencia extraída, el historial de adjudicaciones y el contexto del proveedor en un mismo flujo de lectura.
 
-- descubrir oportunidades relevantes
-- reducir incertidumbre documental y comercial antes de decidir si vale la pena licitar
+El flujo de usuario que hoy propone y que sí se observa en el repo es:
 
-El flujo de usuario que hoy se ve en el repo y en runtime es este:
+1. explorar llamados
+2. filtrar y priorizar oportunidades
+3. abrir el detalle de un tender
+4. revisar documentos, cobertura y evidencia
+5. abrir el perfil del proveedor cuando existe un RUT útil
+6. complementar con una vista tipo graph cuando se busca contexto relacional
 
-1. explorar llamados y filtros
-2. abrir detalle de un tender
-3. revisar documentos y evidencia
-4. consultar supplier profile por RUT
-5. complementar con vista de graph cuando haga sentido
+Sirve sobre todo para:
 
-Ese flujo existe `integrado` en varias piezas, aunque no toda la vertical está igualmente madura.
+- empresas que ya venden al Estado
+- empresas que quieren entrar al canal público y necesitan contexto
+- analistas comerciales o consultores que hacen triage de oportunidades
 
 ## Capítulo 2. Propuesta de valor
 
-Para un cliente o inversor, la propuesta de valor real hoy no es “automatizar toda la decisión de licitar”, sino dar una base más usable y evidence-first para analizar oportunidades públicas.
+La propuesta de valor real hoy es acelerar el análisis de una oportunidad pública sin pedirle al usuario que lea todo desde cero ni que confíe ciegamente en una caja negra.
 
-Valor actual visible:
+Por qué es útil para una empresa que licita o quiere empezar:
 
-- centraliza tenders y documentos en una surface más operable
-- baja fricción para entender un llamado sin leer todo a mano
-- permite ver supplier activity y adjudicaciones históricas en una vista dedicada
-- incorpora criterio conservador: cuando falta evidencia, la UI puede degradar en vez de inventar
+- concentra información que normalmente está dispersa
+- baja el tiempo para entender si un llamado amerita atención
+- muestra contexto del proveedor y adjudicaciones previas
+- permite una lectura evidence-first: si falta evidencia, la UI puede degradar en vez de inventar
 
-Por qué es útil para empresas que ya licitan o quieren empezar:
+Por qué no es solo “buscar llamados”:
 
-- mejora velocidad de triage
-- reduce dependencia de lectura manual dispersa
-- aporta contexto de proveedor y adjudicaciones
-- habilita saved searches, watches y alert profiles en el boundary de producto
+- hay detalle de tender con documentos y cobertura
+- hay Q&A y summary documental
+- hay supplier profile por RUT
+- hay graph para lectura relacional
+- existe una base para alerts, watches y triage más continuo
 
-La promesa comercial hoy debe mantenerse acotada: la vertical es `integrada` en lo esencial, pero todavía tiene cobertura desigual en graph, QA documental profundo y labs analíticos.
+El valor visible hoy es real, pero todavía acotado. La vertical está mejor posicionada para “decidir mejor y más rápido” que para “automatizar la decisión completa de licitar”.
 
 ## Capítulo 3. Arquitectura y tecnologías
 
-### Implementado y verificado hoy
+### Implementado
 
-Surfaces `integradas`:
-
-- `/product/`
-- `/product-v2/`
-- `/graph-v1/`
-- `/supplier-v2/`
-- `/app/` y `/app-v2/` como surfaces operativas complementarias
-
-APIs `integradas` y verificadas:
+Backend y contratos:
 
 - `GET /api/v1/product/tenders`
 - `GET /api/v1/product/tenders/{id}`
@@ -80,30 +75,38 @@ APIs `integradas` y verificadas:
 - `GET /api/v1/suppliers/{tax_id}`
 - `GET /api/v1/suppliers/{tax_id}/awards`
 
-Capas técnicas observadas:
+Surfaces:
 
-- read model en PostgreSQL
-- servicios de `product`, `supplier`, `graph`, `document`, `alert`, `task`
-- extracción documental deterministic-first
-- jobs de ingestión, extracción, scoring y sincronización de evidencias externas
-- surfaces estáticas desacopladas del backend por contratos HTTP
+- `/product/`
+- `/product-v2/`
+- `/graph-v1/`
+- `/supplier-v2/`
+- `/app/` y `/app-v2/` como soporte operativo
 
-### Implementado pero con cobertura parcial
+Capas de datos usadas por esta vertical:
 
-- graph de procurement `parcial`
-  - endpoint y surface vivos
-  - subgrafo por un `supplier_rut` real consultado devolvió vacío
-- QA documental `parcial`
-  - `summary` y `ask` responden
-  - la muestra auditada devolvió poco grounding útil
-- supplier enrichment externo `parcial`
-  - RUPE aparece fuerte
-  - DGI en el supplier auditado llegó como `not_available`
-  - rubros frecuentes llegaron vacíos en la muestra consultada
+- tenders en PostgreSQL
+- documentos descargados y persistidos
+- `document_page_text`
+- `document_segments`
+- `extracted_facts`
+- `suppliers`
+- `supplier_award_history`
+- scoring y decisiones sugeridas
 
-### Prototipo o no integrado
+### Integrado
 
-Estas piezas existen en repo, con intención de producto, pero hoy son `prototipo aislado`:
+Integrado de forma verificable hoy:
+
+- browsing de tenders
+- tender detail
+- summary y ask documental
+- supplier profile v2
+- graph v1 como surface real
+
+### Prototipo o lab
+
+Todavía no integrados a esta vertical, aunque existen en repo:
 
 - `award_price_benchmark_lab_v1`
 - `bid_viability_simulator_v1`
@@ -113,55 +116,56 @@ Estas piezas existen en repo, con intención de producto, pero hoy son `prototip
 - `risk_radar_web_v2`
 - `marketing_landing_v1`
 
+Estas piezas deben tratarse como `prototipo aislado`, no como parte ya integrada del producto de licitaciones.
+
 ## Capítulo 4. Riesgos técnicos
 
 ### Qué funciona
 
 - tender list y tender detail
-- product boundary estable
+- contracts `product/*`
 - supplier profile live por RUT
-- shells y surfaces v1/v2 principales
-- graph endpoint general
-- document summary/ask en contrato real
+- graph surface y endpoint general
+- summary/ask documental en contrato real
 
 ### Qué falta
 
-- mejor cobertura y consistencia de graph sobre entidades reales
-- mayor robustez en enrichment derivado
-- integración gradual de labs solo donde ya exista contrato live confiable
-- pruebas explícitas para surfaces nuevas como `/supplier-v2/`
+- mejor correlación entre supplier, tenders, awards y graph
+- más consistencia en taxonomías y rubros
+- validación de surfaces nuevas con pruebas específicas
+- promoción selectiva de labs según contrato live disponible
 
 ### Qué puede fallar
 
-- calidad desigual de datos upstream
-- links incompletos entre tender, supplier, awards y graph
-- respuestas documentales demasiado escuetas en casos con poco grounding
-- bloques de UI que serían tentadores comercialmente pero aún no tienen soporte fuerte
+- datos upstream incompletos
+- joins débiles cuando no hay identificador fuerte
+- respuestas documentales cortas o insuficientes
+- filtros o labels ruidosos
 
 ### Cobertura fuerte vs parcial
 
-Cobertura fuerte:
+Fuerte:
 
-- tender browsing y product contracts básicos
-- supplier profile con awards, top organismos y snapshot comercial
-- surfaces principales accesibles por URL local
+- llamados y documentos persistidos
+- supplier profile cuando hay RUT y historial de awards
+- product browsing básico
 
-Cobertura parcial:
+Parcial:
 
-- graph orientado a supplier específico
-- taxonomías/rubros
-- señales o insights compuestos
-- QA documental profunda en muestras variables
+- graph centrado en supplier específico
+- QA documental profunda
+- rubros/categorías
+- enriquecimientos externos como DGI
 
-### Riesgo de confianza del dato
+### Riesgos de integración y de confianza del dato
 
-El mayor riesgo no es técnico puro sino de sobrepromesa. Hoy el sistema ya puede mostrar evidencia útil, pero no conviene vender como “inteligencia completa” lo que todavía depende de cobertura parcial, heurísticas o enlaces incompletos entre modelos.
+El riesgo más importante hoy es de confianza del dato, no de “caída” del sistema. ProcurementUY ya puede mostrar cosas útiles, pero si se integran demasiado rápido módulos compuestos de pricing, riesgo o viabilidad, la experiencia puede sobreprometer respecto a la calidad real de los joins disponibles.
 
 ## Capítulo 5. Estado actual
 
 ### Qué está hecho y verificado hoy
 
-Surfaces con `200` verificado en esta auditoría:
+Surfaces verificadas con `200`:
 
 - `/app/`
 - `/app-v2/`
@@ -186,112 +190,106 @@ Endpoints verificados:
 - `GET /api/v1/product/documents/{id}/summary`
 - `POST /api/v1/product/documents/{id}/ask`
 
-### Qué partes están integradas y cuáles siguen como lab
+### Qué partes están integradas
 
-`integrado`
+- browsing y filtros básicos de producto
+- tender detail
+- summary/ask documental
+- graph v1
+- supplier-v2
 
-- tender/product browsing
-- supplier profile V2 montado como surface real
-- graph v1 como surface y endpoint
-- document summary/ask dentro de `/product/`
-
-`prototipo aislado`
+### Cuáles siguen como lab aislado
 
 - benchmark de adjudicación
-- viabilidad de oferta
-- concentración competitiva
-- estimador de costo importado
 - pricing intelligence
+- análisis de competencia
+- import cost estimator
+- bid viability simulator
 - risk radar
 - marketing landing
 
-### Qué se verificó en datos reales
+### Qué verificaciones se corrieron realmente
+
+- `pytest tests/test_health.py tests/test_graph_api.py tests/test_product_api.py tests/test_v2_shell_static_contracts.py -q`
+- resultado: `42 passed`
+
+### Hallazgos de runtime con datos reales
 
 Para `RUT 210231300018`:
 
-- supplier profile devolvió nombre real, awards, monto histórico, top organismos y awards recientes
+- supplier profile devolvió nombre real, awards, top organismos y monto histórico
 - `evidence_summary.coverage` llegó como `high`
 - `top_rubros` llegó vacío
 - DGI llegó como `not_available`
 
 Para graph:
 
-- sin filtro de supplier devolvió nodos y aristas
-- con `supplier_rut=210231300018` devolvió vacío
+- el endpoint general respondió con nodos y aristas
+- el filtro por ese supplier real devolvió vacío
 
-Para documento de un tender muestreado:
+Para un tender muestreado:
 
 - `summary` respondió `200`
 - `ask` respondió `200`
-- la evidencia fue escasa en la muestra auditada
-
-### Tests y verificaciones realmente corridos
-
-- `pytest tests/test_health.py tests/test_graph_api.py tests/test_product_api.py tests/test_v2_shell_static_contracts.py -q`
-- resultado: `42 passed`
-
-Nota importante:
-
-- `tests/test_v2_shell_static_contracts.py` cubre shells v2 y `graph-v1`, pero en la lectura hecha no incluye todavía una aserción específica para `/supplier-v2/`
+- la evidencia devuelta fue escasa en esa muestra
 
 ## Capítulo 6. Cómo seguir (técnico)
 
-Prioridad sugerida de integración:
+Prioridad sugerida:
 
-1. consolidar `supplier-v2` como feature live ya montada
-2. mejorar calidad de joins y cobertura entre tender, supplier y graph
-3. endurecer QA documental evidence-first sobre casos reales
-4. luego promover el siguiente slice con menor riesgo y mayor valor
+1. consolidar `supplier-v2`
+2. mejorar joins entre tender, supplier, award y graph
+3. endurecer QA documental sobre casos reales
+4. recién después integrar el siguiente lab de alto valor
 
 Orden recomendado de trabajo:
 
-- pruebas y observabilidad de surfaces ya montadas
-- data quality de filtros, organizaciones y supplier mappings
-- mejoras incrementales del graph real
-- recién después integración selectiva de labs
+- pruebas y observabilidad de surfaces vivas
+- data quality de filtros y joins
+- mejor cobertura de graph
+- luego integración selectiva de labs
 
 Qué no conviene hacer todavía:
 
-- integrar varios labs analíticos a la vez
-- vender señales compuestas sin soporte de datos fuerte
-- introducir bloques como `risk_comments`, `executive_summary` o insights sintéticos débiles
-- romper surfaces estables para perseguir una UX nueva sin contrato más fuerte
+- integrar varios labs a la vez
+- introducir bloques sintéticos débiles
+- convertir pricing/risk/viability en promesa central antes de consolidar supplier + graph + product
 
 ## Capítulo 7. Cómo seguir (negocio)
 
 Clientes objetivo más claros hoy:
 
-- empresas que ya venden al Estado
-- empresas que quieren empezar a licitar y necesitan inteligencia básica confiable
-- consultoras comerciales o partners que acompañan procesos de licitación
+- empresas que ya licitan
+- empresas que quieren empezar a licitar
+- consultoras o analistas comerciales
 
-Propuesta comercial más defendible hoy:
+Propuesta comercial defendible hoy:
 
-- discovery y triage de oportunidades
+- discovery y triage de llamados
 - lectura documental evidence-first
-- supplier intelligence básica por RUT
+- contexto del proveedor por RUT
 
-Oportunidades de producto cercanas, pero no listas para integrar todas juntas:
+Verticales cercanas u oportunidades:
 
-- pricing/benchmarking
-- análisis de competencia
+- pricing y benchmarking
+- competencia y concentración
 - importadores y estimación de costo
 - viabilidad de oferta
 
-Estas líneas son prometedoras, pero hoy conviene tratarlas como portafolio de labs y no como feature set plenamente integrado.
+Estas oportunidades son interesantes, pero hoy deben presentarse como pipeline de producto o portafolio de labs, no como capabilities plenamente integradas.
 
 ## Capítulo 8. Dashboard / qué se puede ver hoy
 
-### Pantallas existentes hoy
+### Qué pantallas existen hoy
 
 `integrado`
 
-- dashboard operativo `/app/`
-- dashboard operativo paralelo `/app-v2/`
-- product surface `/product/`
-- product surface paralela `/product-v2/`
-- procurement graph `/graph-v1/`
-- supplier profile `/supplier-v2/`
+- `/app/`
+- `/app-v2/`
+- `/product/`
+- `/product-v2/`
+- `/graph-v1/`
+- `/supplier-v2/`
 
 `prototipo aislado`
 
@@ -303,24 +301,100 @@ Estas líneas son prometedoras, pero hoy conviene tratarlas como portafolio de l
 - `risk_radar_web_v2`
 - `marketing_landing_v1`
 
-### Qué se puede mostrar hoy en una demo real
+### Qué puede ver hoy un cliente en un dashboard razonable
 
-Se puede mostrar hoy, con respaldo técnico razonable:
+Un cliente podría ver hoy, con base real:
 
-- exploración de tenders
-- detalle de tender
-- summary y ask documental con postura conservadora
-- graph general
-- supplier-v2 por un RUT real
+- listado de llamados
+- detalle de oportunidad
+- documentos y cobertura
+- summary/ask documental
+- perfil de proveedor/empresa
+- vista de relaciones tipo graph
 
-Lo más maduro hoy para una demo comercial seria:
+### Cuáles están más maduras
 
-- product browsing
-- supplier-v2
-- separación entre surface operacional y surface de producto
+Las surfaces más logradas hoy son:
 
-Qué necesita integración o endurecimiento antes de mostrarse como capability madura:
+- `supplier-v2`, porque combina utilidad inmediata, claridad y un contrato live real
+- `graph-v1`, porque ofrece una vista relacional muy potente y profesional, aunque todavía con cobertura desigual en algunos casos
 
-- graph por proveedor específico
-- labs de pricing/risk/import/competencia
-- claims fuertes sobre cobertura documental total o inteligencia comercial compuesta
+### Cuáles faltan integrar
+
+Faltan integrar de forma seria:
+
+- benchmark de adjudicaciones
+- pricing intelligence
+- competencia y concentración
+- import cost estimator
+- bid viability
+- risk radar
+
+## Capítulo 9. Fuentes de datos y cómo se entrelazan
+
+### Fuentes principales de esta vertical
+
+- ARCE llamados vigentes `integrado`
+- historial de adjudicaciones ARCE `integrado`
+- documentos asociados al proceso `integrado`
+- textos por página y segmentos documentales `integrado`
+- facts/evidencia extraída `integrado`
+- proveedores con identidad RUPE `integrado`
+- DGI `parcial`
+- tipos de cambio BCU `integrado`
+- resoluciones TCR `parcial`
+- graph/read model `parcial`
+- labs de benchmark/pricing/risk `prototipo aislado`
+
+### Cómo se conectan las fuentes
+
+Relación base de negocio:
+
+- `organismo` compra o convoca
+- `tender` representa el llamado
+- `documento` pertenece al tender
+- `fact/evidence` se extrae del documento
+- `supplier` se identifica por RUT o nombre normalizado
+- `award` conecta tender, buyer y supplier en el historial
+
+Joins auditados en el modelo:
+
+- `document.tender_id -> tender.id`
+- `document_page_text.document_id -> document.id`
+- `document_segment.document_id -> document.id`
+- `extracted_fact.document_id -> document.id`
+- `supplier_award_history.supplier_tax_id` y `supplier_award_history.supplier_id`
+- `supplier.tax_id`
+- `tender.buyer_id -> organization.id`
+
+### Qué parte es dato fuerte
+
+Dato relativamente fuerte hoy:
+
+- llamados persistidos
+- documentos asociados
+- adjudicaciones históricas en `supplier_award_history`
+- RUT cuando existe explícitamente
+- montos convertidos usando `fx_rates`
+
+### Qué parte es enriquecimiento fuerte pero no soberano
+
+- RUPE como identidad registral
+- DGI como estado fiscal cuando está disponible
+- TCR como contexto institucional adicional
+
+### Qué parte es cobertura parcial o proxy
+
+- facts inferidos desde texto documental
+- rubros/categorías derivadas
+- graph como capa de exploración
+- módulos de benchmark/pricing/competencia cuando dependen de joins aún no consolidados
+
+### Cómo se conectan scoring, dossier y graph
+
+- el `tender` alimenta scoring y coverage en el detail de producto
+- los documentos y facts alimentan summary/ask y key evidence
+- el supplier profile usa joins por RUT y awards history
+- el graph intenta cruzar tender, supplier y organización en una vista relacional
+
+La conclusión técnica y comercial es la misma: la vertical ya tiene una base fuerte en llamados, documentos y suppliers, pero varios módulos más “inteligentes” todavía dependen de cobertura parcial o de joins que necesitan consolidarse antes de presentarse como producto maduro.
