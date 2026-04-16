@@ -63,6 +63,10 @@ Modos:
 
 ## Entry / navegación del slice
 - Vista standalone accesible por `rut`
+- Ruta real expuesta:
+  - `/supplier-v2`
+  - `/supplier-v2/`
+  - `/supplier-v2/index.html`
 - link a `graph-v1` reutilizando `supplier_rut`
 - no se tocó navegación global en esta sesión
 

@@ -15,6 +15,7 @@ PRODUCT_WEB_DIR = Path(__file__).resolve().parents[2] / "product_web"
 WEB_V2_DIR = Path(__file__).resolve().parents[2] / "web_v2"
 PRODUCT_WEB_V2_DIR = Path(__file__).resolve().parents[2] / "product_web_v2"
 GRAPH_WEB_V1_DIR = Path(__file__).resolve().parents[2] / "graph_web_v1"
+SUPPLIER_WEB_V2_DIR = Path(__file__).resolve().parents[2] / "supplier_web_v2"
 
 
 def _render_shell(index_path: Path) -> HTMLResponse:
@@ -75,6 +76,14 @@ def create_app() -> FastAPI:
             return _render_shell(GRAPH_WEB_V1_DIR / "index.html")
 
         application.mount("/graph-v1", StaticFiles(directory=GRAPH_WEB_V1_DIR, html=True), name="graph-web-v1")
+    if SUPPLIER_WEB_V2_DIR.exists():
+        @application.get("/supplier-v2", include_in_schema=False)
+        @application.get("/supplier-v2/", include_in_schema=False)
+        @application.get("/supplier-v2/index.html", include_in_schema=False)
+        def supplier_shell_v2() -> HTMLResponse:
+            return _render_shell(SUPPLIER_WEB_V2_DIR / "index.html")
+
+        application.mount("/supplier-v2", StaticFiles(directory=SUPPLIER_WEB_V2_DIR, html=True), name="supplier-web-v2")
     return application
 
 
