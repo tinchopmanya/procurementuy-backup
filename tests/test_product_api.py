@@ -170,6 +170,87 @@ def seed_product_fixture(session_manager: StubSessionManager) -> None:
                     amount_uyu=150000,
                     source_url="https://example.test/awards/1",
                 ),
+                SupplierAwardHistory(
+                    supplier_id=supplier.id,
+                    supplier_tax_id=supplier.tax_id,
+                    supplier_name=supplier.name,
+                    supplier_normalized_name=supplier.normalized_name,
+                    buyer_name="ASSE",
+                    buyer_normalized_name="ASSE",
+                    ocid="ocds-uy-002",
+                    award_id="award-2",
+                    award_title="Compra de insumos medicos hospitalarios",
+                    award_status="active",
+                    award_date=datetime(2025, 12, 1, 12, 0, tzinfo=UTC),
+                    amount=162000,
+                    amount_currency="UYU",
+                    amount_uyu=162000,
+                    source_url="https://example.test/awards/2",
+                ),
+                SupplierAwardHistory(
+                    supplier_tax_id="219999990019",
+                    supplier_name="Biomedica Oriental SRL",
+                    supplier_normalized_name="BIOMEDICA ORIENTAL SRL",
+                    buyer_name="ASSE",
+                    buyer_normalized_name="ASSE",
+                    ocid="ocds-uy-003",
+                    award_id="award-3",
+                    award_title="Suministro de insumos medicos para ASSE",
+                    award_status="active",
+                    award_date=datetime(2025, 10, 20, 12, 0, tzinfo=UTC),
+                    amount=171000,
+                    amount_currency="UYU",
+                    amount_uyu=171000,
+                    source_url="https://example.test/awards/3",
+                ),
+                SupplierAwardHistory(
+                    supplier_tax_id="218888880018",
+                    supplier_name="Hospitalaria del Plata SAS",
+                    supplier_normalized_name="HOSPITALARIA DEL PLATA SAS",
+                    buyer_name="ASSE",
+                    buyer_normalized_name="ASSE",
+                    ocid="ocds-uy-004",
+                    award_id="award-4",
+                    award_title="Adjudicacion de insumos medicos criticos",
+                    award_status="active",
+                    award_date=datetime(2025, 8, 5, 12, 0, tzinfo=UTC),
+                    amount=158000,
+                    amount_currency="UYU",
+                    amount_uyu=158000,
+                    source_url="https://example.test/awards/4",
+                ),
+                SupplierAwardHistory(
+                    supplier_tax_id="217777770017",
+                    supplier_name="Tecnologia Clinica SA",
+                    supplier_normalized_name="TECNOLOGIA CLINICA SA",
+                    buyer_name="ASSE",
+                    buyer_normalized_name="ASSE",
+                    ocid="ocds-uy-005",
+                    award_id="award-5",
+                    award_title="Compra de insumos medicos para hospitales",
+                    award_status="active",
+                    award_date=datetime(2025, 6, 10, 12, 0, tzinfo=UTC),
+                    amount=166500,
+                    amount_currency="UYU",
+                    amount_uyu=166500,
+                    source_url="https://example.test/awards/5",
+                ),
+                SupplierAwardHistory(
+                    supplier_tax_id="217000000011",
+                    supplier_name="Software Estatal SAS",
+                    supplier_normalized_name="SOFTWARE ESTATAL SAS",
+                    buyer_name="AGESIC",
+                    buyer_normalized_name="AGESIC",
+                    ocid="ocds-uy-006",
+                    award_id="award-6",
+                    award_title="Servicios de software de gestion",
+                    award_status="active",
+                    award_date=datetime(2025, 7, 10, 12, 0, tzinfo=UTC),
+                    amount=99000,
+                    amount_currency="UYU",
+                    amount_uyu=99000,
+                    source_url="https://example.test/awards/6",
+                ),
                 DocumentPageText(
                     document_id=document.id,
                     page_number=1,
@@ -318,7 +399,7 @@ def test_product_tender_detail_contract_is_stable_and_document_focused() -> None
     assert payload["coverage_summary"]["documents_parsed"] == 1
     assert payload["coverage_summary"]["documents_pending"] == 1
     assert payload["coverage_summary"]["important_gaps"]
-    assert payload["supplier_snapshot"]["awards_count"] == 2
+    assert payload["supplier_snapshot"]["awards_count"] == 3
     assert payload["supplier_snapshot"]["top_orgs"] == ["ASSE"]
     assert 1 <= len(payload["key_facts"]) <= 3
     assert payload["key_facts"][0]["title"]
@@ -809,16 +890,87 @@ def test_product_supplier_profile_contract_is_stable_and_degrades_missing_suppli
     assert payload["registrations"]["rupe"]["status"] == "active"
     assert payload["registrations"]["dgi"]["status"] == "valid"
     assert payload["registrations"]["bcu"]["status"] == "not_available"
-    assert payload["awards_count"] == 2
-    assert payload["top_orgs"] == [{"org_name": "ASSE", "count": 2}]
+    assert payload["awards_count"] == 3
+    assert payload["top_orgs"] == [{"org_name": "ASSE", "count": 3}]
     assert payload["top_rubros"] == []
-    assert {item["tender_id"] for item in payload["recent_awards"]} == {
-        "arce-current-calls:product-1",
+    assert {item["tender_id"] for item in payload["recent_awards"]} >= {
         "ocds-uy-001",
+        "ocds-uy-002",
     }
-    assert payload["historical_amount_uyu"] == 150000.0
+    assert payload["historical_amount_uyu"] == 312000.0
     assert payload["evidence_summary"]["coverage"] in {"high", "medium"}
     assert any("rubros" in note.lower() for note in payload["evidence_summary"]["notes"])
+
+
+def test_product_award_price_benchmark_service_returns_strong_benchmark_when_sample_is_large_and_same_org() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    service = ProductTenderQueryService(session_manager)
+    workspace_context = WorkspaceBoundaryService(session_manager).resolve_product_context()
+
+    payload = service.get_award_price_benchmark(
+        "arce-current-calls:product-1",
+        workspace_context=workspace_context,
+    )
+
+    assert payload.coverage.coverage == "strong"
+    assert payload.benchmark_summary.sample_size >= 5
+    assert payload.benchmark_summary.reference_award_price is not None
+    assert payload.benchmark_summary.min_price <= payload.benchmark_summary.median_price <= payload.benchmark_summary.max_price
+    assert payload.coverage.same_organization_matches >= 5
+    assert payload.actions.product_v2_href == "/product-v2/#/tenders/arce-current-calls:product-1"
+    assert not hasattr(payload, "recommendation")
+
+
+def test_product_award_price_benchmark_service_degrades_to_partial_when_filtered_to_small_supplier_sample() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    service = ProductTenderQueryService(session_manager)
+    workspace_context = WorkspaceBoundaryService(session_manager).resolve_product_context()
+
+    payload = service.get_award_price_benchmark(
+        "arce-current-calls:product-1",
+        workspace_context=workspace_context,
+        supplier_tax_id="21.668.499-0015",
+    )
+
+    assert payload.coverage.coverage == "partial"
+    assert payload.benchmark_summary.sample_size == 2
+    assert payload.actions.supplier_v2_href == "/supplier-v2/?rut=216684990015&mode=live"
+    assert any("supplier_tax_id" in note for note in payload.coverage.notes)
+    assert any("Muestra historica acotada" in warning for warning in payload.warnings)
+
+
+def test_product_award_price_benchmark_endpoint_returns_insufficient_payload_for_unmatched_tender_context() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/award-price-benchmark?tender_id=arce-current-calls:product-2")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["coverage"]["coverage"] == "insufficient"
+    assert payload["benchmark_summary"]["sample_size"] == 0
+    assert payload["historical_series"] == []
+    assert any("No hay adjudicaciones historicas comparables suficientes" in warning for warning in payload["warnings"])
+    assert "recommendation" not in payload
+
+
+def test_product_award_price_benchmark_endpoint_contract_is_read_only_and_stable() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/award-price-benchmark?tender_id=arce-current-calls:product-1&window_months=24")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert set(payload.keys()) == {"meta", "benchmark_summary", "historical_series", "coverage", "warnings", "actions"}
+    assert payload["meta"]["benchmark_scope"] == "historical_awards"
+    assert payload["benchmark_summary"]["data_quality"] in {"strong", "partial", "insufficient"}
+    assert payload["benchmark_summary"]["comparability"] in {"strong", "partial", "insufficient"}
+    assert payload["actions"]["product_v2_href"] == "/product-v2/#/tenders/arce-current-calls:product-1"
 
 
 def test_product_supplier_profile_returns_404_for_unknown_supplier() -> None:

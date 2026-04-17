@@ -10,6 +10,7 @@ from app.schemas.product import (
     ProductAlertProfileCreateRequest,
     ProductAlertProfileItem,
     ProductAlertProfileListResponse,
+    ProductAwardPriceBenchmarkResponse,
     ProductDocumentAskResponse,
     ProductDocumentQuestionRequest,
     ProductDocumentSummaryResponse,
@@ -118,6 +119,32 @@ def get_product_supplier_profile(
 ) -> ProductSupplierProfileResponse:
     try:
         return service.get_supplier_profile(rut, workspace_context=workspace_context)
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"status": "error", "service": "postgres", "detail": str(exc)},
+        ) from exc
+
+
+@router.get("/award-price-benchmark", response_model=ProductAwardPriceBenchmarkResponse)
+def get_product_award_price_benchmark(
+    tender_id: str = Query(min_length=1),
+    organization_name: str | None = Query(default=None),
+    window_months: int = Query(default=24, ge=1, le=60),
+    supplier_tax_id: str | None = Query(default=None),
+    comparison_key: str | None = Query(default=None),
+    workspace_context: WorkspaceContext = Depends(get_product_workspace_context),
+    service: ProductTenderQueryService = Depends(get_product_tender_query_service),
+) -> ProductAwardPriceBenchmarkResponse:
+    try:
+        return service.get_award_price_benchmark(
+            tender_id,
+            workspace_context=workspace_context,
+            organization_name=organization_name,
+            window_months=window_months,
+            supplier_tax_id=supplier_tax_id,
+            comparison_key=comparison_key,
+        )
     except LookupError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

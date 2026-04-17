@@ -1,13 +1,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, time
+from datetime import UTC, datetime, time, timedelta
 import re
+import statistics
 import uuid
 
 from sqlalchemy import and_, case, func, or_, select
 
 from app.schemas.product import (
+    ProductAwardPriceBenchmarkActions,
+    ProductAwardPriceBenchmarkCoverage,
+    ProductAwardPriceBenchmarkMeta,
+    ProductAwardPriceBenchmarkResponse,
+    ProductAwardPriceBenchmarkSeriesItem,
+    ProductAwardPriceBenchmarkSummary,
     ProductCodeLabelOption,
     ProductDocumentAskResponse,
     ProductDocumentEvidenceItem,
@@ -41,7 +48,7 @@ from app.schemas.product import (
 )
 from app.services.supplier import SupplierQueryService, collect_tender_enrichment_map
 from app.services.workspace import WorkspaceContext
-from procurement_db.models import Document, DocumentPageText, DocumentSegment, ExtractedFact, Tender, TenderScore
+from procurement_db.models import Document, DocumentPageText, DocumentSegment, ExtractedFact, SupplierAwardHistory, Tender, TenderScore
 
 
 SUMMARY_FACT_LABELS = {
@@ -129,6 +136,30 @@ GENERIC_SNIPPET_TERMS = (
     "condiciones particulares",
 )
 
+AWARD_BENCHMARK_STOP_WORDS = {
+    "a",
+    "adjudicacion",
+    "adjudicaciones",
+    "adquisicion",
+    "compra",
+    "compras",
+    "con",
+    "de",
+    "del",
+    "el",
+    "equipamiento",
+    "la",
+    "las",
+    "los",
+    "para",
+    "por",
+    "provision",
+    "servicio",
+    "servicios",
+    "suministro",
+    "y",
+}
+
 
 @dataclass(slots=True)
 class _DocumentEvidenceCandidate:
@@ -156,6 +187,13 @@ class _DocumentEvidenceCandidate:
     page_window: str | None = None
     grounding_reason: str | None = None
     support_span: int = 1
+
+
+@dataclass(slots=True)
+class _AwardBenchmarkCandidate:
+    row: SupplierAwardHistory
+    same_organization: bool
+    overlap_count: int
 
 
 class ProductTenderQueryService:
@@ -552,6 +590,29 @@ class ProductTenderQueryService:
             last_activity_at=supplier.last_activity_at,
             evidence_summary=evidence_summary,
         )
+
+    def get_award_price_benchmark(
+        self,
+        tender_id_or_external_id: str,
+        *,
+        workspace_context: WorkspaceContext,
+        organization_name: str | None = None,
+        window_months: int = 24,
+        supplier_tax_id: str | None = None,
+        comparison_key: str | None = None,
+    ) -> ProductAwardPriceBenchmarkResponse:
+        del workspace_context
+        with self._session_manager.session() as session:
+            tender = self._get_tender(session, tender_id_or_external_id)
+            resolved_organization_name = organization_name or self._load_organization_name(session, tender.id)
+            return self._build_award_price_benchmark(
+                session,
+                tender=tender,
+                organization_name=resolved_organization_name,
+                window_months=window_months,
+                supplier_tax_id=supplier_tax_id,
+                comparison_key=comparison_key,
+            )
 
     def get_taxonomy_tree(
         self,
@@ -1714,11 +1775,192 @@ class ProductTenderQueryService:
             sources.append("operational_enrichment")
         return ProductSupplierEvidenceSummary(coverage=coverage, notes=notes, sources=sources)
 
+    def _build_award_price_benchmark(
+        self,
+        session,
+        *,
+        tender: Tender,
+        organization_name: str | None,
+        window_months: int,
+        supplier_tax_id: str | None,
+        comparison_key: str | None,
+    ) -> ProductAwardPriceBenchmarkResponse:
+        normalized_org = self._normalize_benchmark_name(organization_name)
+        normalized_supplier_tax_id = self._normalize_rut(supplier_tax_id)
+        normalized_window_months = max(1, min(window_months, 60))
+        cutoff = datetime.now(UTC) - timedelta(days=normalized_window_months * 30)
+        query_text = comparison_key or tender.title
+        query_tokens = self._award_benchmark_tokens(query_text)
+
+        stmt = (
+            select(SupplierAwardHistory)
+            .where(
+                SupplierAwardHistory.amount_uyu.is_not(None),
+                SupplierAwardHistory.award_date.is_not(None),
+                SupplierAwardHistory.award_date >= cutoff,
+            )
+            .order_by(SupplierAwardHistory.award_date.desc(), SupplierAwardHistory.created_at.desc())
+        )
+        if normalized_supplier_tax_id:
+            stmt = stmt.where(SupplierAwardHistory.supplier_tax_id == normalized_supplier_tax_id)
+
+        rows = session.scalars(stmt).all()
+        candidates: list[_AwardBenchmarkCandidate] = []
+        for row in rows:
+            same_organization = bool(
+                normalized_org
+                and self._normalize_benchmark_name(row.buyer_normalized_name or row.buyer_name) == normalized_org
+            )
+            overlap_count = len(query_tokens & self._award_benchmark_tokens(row.award_title))
+            if query_tokens:
+                include = overlap_count >= 2 or (same_organization and overlap_count >= 1)
+            else:
+                include = same_organization
+            if include:
+                candidates.append(
+                    _AwardBenchmarkCandidate(
+                        row=row,
+                        same_organization=same_organization,
+                        overlap_count=overlap_count,
+                    )
+                )
+
+        candidates.sort(
+            key=lambda item: (
+                item.same_organization,
+                item.overlap_count,
+                item.row.award_date or datetime.min.replace(tzinfo=UTC),
+            ),
+            reverse=True,
+        )
+        selected = candidates[:20]
+        sample_size = len(selected)
+        same_org_count = sum(1 for item in selected if item.same_organization)
+        strong_overlap_count = sum(1 for item in selected if item.overlap_count >= 2)
+
+        coverage = self._classify_award_benchmark_coverage(
+            sample_size=sample_size,
+            query_tokens=query_tokens,
+            same_org_count=same_org_count,
+            strong_overlap_count=strong_overlap_count,
+        )
+
+        warnings: list[str] = []
+        notes: list[str] = []
+        if query_tokens:
+            notes.append("Comparabilidad armada con coincidencia textual prudente entre el tender actual y adjudicaciones historicas.")
+        else:
+            warnings.append("No se detecto una clave minima de comparabilidad; el benchmark no puede considerarse fuerte.")
+        if normalized_org:
+            notes.append("Se priorizaron adjudicaciones del mismo organismo cuando estuvieron disponibles.")
+        else:
+            warnings.append("No se detecto organismo del tender; la comparabilidad por comprador queda degradada.")
+        if normalized_supplier_tax_id:
+            notes.append("La muestra fue filtrada por supplier_tax_id.")
+        if sample_size == 0:
+            warnings.append("No hay adjudicaciones historicas comparables suficientes en la ventana consultada.")
+        elif sample_size < 5:
+            warnings.append("Muestra historica acotada; usar como referencia orientativa, no como ancla fuerte.")
+        if normalized_org and sample_size and same_org_count < sample_size:
+            warnings.append("La muestra mezcla adjudicaciones de mas de un organismo.")
+        if coverage != "strong":
+            warnings.append("La comparabilidad es parcial o insuficiente; no usar este benchmark como recomendacion comercial fuerte.")
+
+        amounts = [float(item.row.amount_uyu) for item in selected if item.row.amount_uyu is not None]
+        reference = selected[0].row if selected else None
+        historical_series = [
+            ProductAwardPriceBenchmarkSeriesItem(
+                date=item.row.award_date,
+                award_price=float(item.row.amount_uyu),
+                supplier=item.row.supplier_name,
+                organization=item.row.buyer_name,
+                ocid=item.row.ocid,
+                source_url=item.row.source_url or item.row.award_document_url,
+            )
+            for item in selected
+            if item.row.amount_uyu is not None
+        ]
+
+        return ProductAwardPriceBenchmarkResponse(
+            meta=ProductAwardPriceBenchmarkMeta(
+                generated_at=datetime.now(UTC),
+                currency="UYU",
+                benchmark_scope="historical_awards",
+                window_months=normalized_window_months,
+                context_label=(comparison_key or tender.title or "Benchmark historico de adjudicaciones"),
+                tender_id=tender.external_id,
+                organization_name=organization_name,
+                comparison_key=comparison_key,
+            ),
+            benchmark_summary=ProductAwardPriceBenchmarkSummary(
+                sample_size=sample_size,
+                reference_award_price=float(reference.amount_uyu) if reference and reference.amount_uyu is not None else None,
+                min_price=min(amounts) if amounts else None,
+                median_price=float(statistics.median(amounts)) if amounts else None,
+                max_price=max(amounts) if amounts else None,
+                reference_supplier=reference.supplier_name if reference else None,
+                reference_organization=reference.buyer_name if reference else None,
+                data_quality=coverage,
+                comparability=coverage,
+            ),
+            historical_series=historical_series,
+            coverage=ProductAwardPriceBenchmarkCoverage(
+                coverage=coverage,
+                comparability=coverage,
+                sample_size=sample_size,
+                same_organization_matches=same_org_count,
+                notes=self._dedupe_text_values(notes),
+            ),
+            warnings=self._dedupe_text_values(warnings),
+            actions=ProductAwardPriceBenchmarkActions(
+                product_v2_href=f"/product-v2/#/tenders/{tender.external_id}",
+                supplier_v2_href=f"/supplier-v2/?rut={normalized_supplier_tax_id}&mode=live" if normalized_supplier_tax_id else None,
+            ),
+        )
+
     def _is_product_rubro(self, value: str | None) -> bool:
         if not value:
             return False
         # Avoid surfacing procurement method codes as if they were product-grade rubros.
         return len(value.strip()) > 3 and " " in value.strip()
+
+    def _classify_award_benchmark_coverage(
+        self,
+        *,
+        sample_size: int,
+        query_tokens: set[str],
+        same_org_count: int,
+        strong_overlap_count: int,
+    ) -> str:
+        if sample_size < 2:
+            return "insufficient"
+        if query_tokens and sample_size >= 5 and same_org_count >= 3 and strong_overlap_count >= 3:
+            return "strong"
+        return "partial"
+
+    def _award_benchmark_tokens(self, value: str | None) -> set[str]:
+        normalized = re.sub(r"[^a-z0-9áéíóúñü ]+", " ", (value or "").lower())
+        return {
+            token
+            for token in normalized.split()
+            if len(token) >= 4 and token not in AWARD_BENCHMARK_STOP_WORDS
+        }
+
+    def _normalize_benchmark_name(self, value: str | None) -> str:
+        if not value:
+            return ""
+        return " ".join(str(value).upper().split())
+
+    def _dedupe_text_values(self, values: list[str]) -> list[str]:
+        seen: set[str] = set()
+        deduped: list[str] = []
+        for value in values:
+            normalized = value.strip()
+            if not normalized or normalized in seen:
+                continue
+            seen.add(normalized)
+            deduped.append(normalized)
+        return deduped
 
     def _normalize_rut(self, value: str | None) -> str:
         if not value:

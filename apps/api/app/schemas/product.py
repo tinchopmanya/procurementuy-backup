@@ -227,6 +227,60 @@ class ProductSupplierProfileResponse(BaseModel):
     evidence_summary: ProductSupplierEvidenceSummary
 
 
+class ProductAwardPriceBenchmarkMeta(BaseModel):
+    generated_at: datetime
+    currency: str = "UYU"
+    benchmark_scope: str
+    window_months: int
+    context_label: str
+    tender_id: str
+    organization_name: str | None = None
+    comparison_key: str | None = None
+
+
+class ProductAwardPriceBenchmarkSummary(BaseModel):
+    sample_size: int = 0
+    reference_award_price: float | None = None
+    min_price: float | None = None
+    median_price: float | None = None
+    max_price: float | None = None
+    reference_supplier: str | None = None
+    reference_organization: str | None = None
+    data_quality: str
+    comparability: str
+
+
+class ProductAwardPriceBenchmarkSeriesItem(BaseModel):
+    date: datetime | None = None
+    award_price: float
+    supplier: str | None = None
+    organization: str | None = None
+    ocid: str | None = None
+    source_url: str | None = None
+
+
+class ProductAwardPriceBenchmarkCoverage(BaseModel):
+    coverage: str
+    comparability: str
+    sample_size: int = 0
+    same_organization_matches: int = 0
+    notes: list[str] = Field(default_factory=list)
+
+
+class ProductAwardPriceBenchmarkActions(BaseModel):
+    product_v2_href: str | None = None
+    supplier_v2_href: str | None = None
+
+
+class ProductAwardPriceBenchmarkResponse(BaseModel):
+    meta: ProductAwardPriceBenchmarkMeta
+    benchmark_summary: ProductAwardPriceBenchmarkSummary
+    historical_series: list[ProductAwardPriceBenchmarkSeriesItem] = Field(default_factory=list)
+    coverage: ProductAwardPriceBenchmarkCoverage
+    warnings: list[str] = Field(default_factory=list)
+    actions: ProductAwardPriceBenchmarkActions
+
+
 class ProductTaxonomyNode(BaseModel):
     id: str
     code: str
