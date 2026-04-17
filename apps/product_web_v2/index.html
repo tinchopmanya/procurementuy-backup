@@ -835,6 +835,17 @@
         `;
       }
 
+      function buildAwardBenchmarkHref(detail) {
+        const tenderId = detail?.id ? String(detail.id).trim() : "";
+        if (!tenderId) return "";
+        const params = new URLSearchParams();
+        params.set("tender_id", tenderId);
+        params.set("window_months", "24");
+        if (detail?.org_name) params.set("organization_name", detail.org_name);
+        if (detail?.supplier_summary?.rut) params.set("supplier_tax_id", detail.supplier_summary.rut);
+        return `/award-price-benchmark-v1/?${params.toString()}`;
+      }
+
       function renderKeyDocumentCards(detail) {
         const keyDocuments = Array.isArray(detail.key_documents) ? detail.key_documents.slice(0, 3) : [];
         if (!keyDocuments.length) {
@@ -1822,6 +1833,7 @@
         const watchButton = currentWatch
           ? `<button id="remove-watch-detail" type="button">Quitar watch</button>`
           : `<button class="primary" id="add-watch-detail" type="button">Crear watch</button>`;
+        const awardBenchmarkHref = buildAwardBenchmarkHref(detail);
         const decision = detail.decision_summary || {
           recommendation: "Revisar",
           summary: "No hay decision sugerida disponible.",
@@ -1883,6 +1895,7 @@
             <div class="actions">
                 <a class="text-link" href="#/tender/${encodeURIComponent(detail.id)}?section=documents">Abrir documentos</a>
                 <a class="text-link" href="#/tender/${encodeURIComponent(detail.id)}?section=evidence">Ir a evidencia</a>
+                ${awardBenchmarkHref ? `<a class="text-link" href="${escapeHtml(awardBenchmarkHref)}" target="_blank" rel="noreferrer">Abrir benchmark histórico ↗</a>` : ""}
                 <button id="copy-product-link" type="button">Copiar link</button>
               <a class="text-link" href="/graph-v1/?tender_id=${encodeURIComponent(detail.id)}" target="_blank" rel="noreferrer">Ver en grafo ↗</a>
               ${detail.supplier_summary?.rut ? `<a class="text-link" href="/graph-v1/?tender_id=${encodeURIComponent(detail.id)}&supplier_rut=${encodeURIComponent(detail.supplier_summary.rut)}" target="_blank" rel="noreferrer">Subgrafo proveedor ↗</a>` : ""}

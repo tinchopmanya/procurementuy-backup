@@ -252,6 +252,18 @@ def test_v2_shells_link_to_graph_v1_without_touching_original_shell_contracts() 
     assert "/graph-v1/?supplier_rut=${encodeURIComponent(detail.supplier_summary.rut)}" in product_v2
 
 
+def test_product_v2_exposes_contextual_link_to_award_benchmark_route_without_embedded_integration() -> None:
+    product_v2 = _read("apps/product_web_v2/index.html")
+
+    assert "function buildAwardBenchmarkHref(detail)" in product_v2
+    assert 'params.set("tender_id", tenderId);' in product_v2
+    assert 'params.set("window_months", "24");' in product_v2
+    assert 'params.set("organization_name", detail.org_name);' in product_v2
+    assert 'params.set("supplier_tax_id", detail.supplier_summary.rut);' in product_v2
+    assert 'return `/award-price-benchmark-v1/?${params.toString()}`;' in product_v2
+    assert "Abrir benchmark histórico" in product_v2
+
+
 def test_graph_api_contract_files_and_router_wiring_exist() -> None:
     router_v1 = _read("apps/api/app/api/v1/router.py")
     graph_endpoint = _read("apps/api/app/api/v1/endpoints/graph.py")
