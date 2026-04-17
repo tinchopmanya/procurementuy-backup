@@ -5,6 +5,14 @@ from procurement_db.models.document_segment import DocumentSegment
 from procurement_db.models.document_page_text import DocumentPageText
 from procurement_db.models.enrichment import DgiCertificateCheck, FxRate, Supplier, SupplierAwardHistory, TcrResolution
 from procurement_db.models.extraction import ExtractedFact, ExtractionRun
+from procurement_db.models.identity import (
+    Entity,
+    EntityIdentifier,
+    EntityIdentifierConflict,
+    EntityMatchReview,
+    IdentifierSchemeCatalog,
+    SupplierView,
+)
 from procurement_db.models.organization import Organization
 from procurement_db.models.scoring import TenderScore
 from procurement_db.models.source_ingestion import IngestionRun, RawRecord, SourceSnapshot, SourceSystem
@@ -32,6 +40,12 @@ registry = [
     ExtractionRun,
     ExtractedFact,
     Supplier,
+    IdentifierSchemeCatalog,
+    Entity,
+    EntityIdentifier,
+    EntityIdentifierConflict,
+    EntityMatchReview,
+    SupplierView,
     DgiCertificateCheck,
     FxRate,
     SupplierAwardHistory,
