@@ -16,27 +16,47 @@ BACKFILL_SOURCE = "suppliers_backfill_v31_block2"
 class IdentityBackfillResult:
     suppliers_seen: int
     entities_created: int
+    entities_existing: int
     identifiers_created: int
+    identifiers_existing: int
     supplier_views_created: int
+    supplier_views_existing: int
     conflicts_created: int
+    conflicts_existing: int
     invalid_identifiers_skipped: int
+    errors: int
+    applied: bool
 
 
 class IdentityBackfillService:
     def __init__(self, session_manager) -> None:
         self._session_manager = session_manager
 
-    def backfill_from_suppliers(self, *, limit: int | None = None) -> IdentityBackfillResult:
+    def backfill_from_suppliers(
+        self,
+        *,
+        apply: bool = True,
+        limit: int | None = None,
+        supplier_id: uuid.UUID | None = None,
+    ) -> IdentityBackfillResult:
         counters = {
             "suppliers_seen": 0,
             "entities_created": 0,
+            "entities_existing": 0,
             "identifiers_created": 0,
+            "identifiers_existing": 0,
             "supplier_views_created": 0,
+            "supplier_views_existing": 0,
             "conflicts_created": 0,
+            "conflicts_existing": 0,
             "invalid_identifiers_skipped": 0,
+            "errors": 0,
+            "applied": apply,
         }
         with self._session_manager.session() as session:
             stmt = select(Supplier).order_by(Supplier.created_at.asc(), Supplier.id.asc())
+            if supplier_id is not None:
+                stmt = stmt.where(Supplier.id == supplier_id)
             if limit is not None:
                 stmt = stmt.limit(limit)
             suppliers = session.scalars(stmt).all()
@@ -45,10 +65,14 @@ class IdentityBackfillService:
                 entity, created = self._ensure_entity(session, supplier)
                 if created:
                     counters["entities_created"] += 1
+                else:
+                    counters["entities_existing"] += 1
                 supplier_view, view_created = self._ensure_supplier_view(session, supplier, entity)
                 if view_created:
                     counters["supplier_views_created"] += 1
-                identifier_created, conflict_created, invalid_identifier = self._ensure_primary_rut_identifier(
+                else:
+                    counters["supplier_views_existing"] += 1
+                identifier_created, identifier_existing, conflict_created, conflict_existing, invalid_identifier = self._ensure_primary_rut_identifier(
                     session,
                     supplier=supplier,
                     entity=entity,
@@ -56,11 +80,18 @@ class IdentityBackfillService:
                 )
                 if identifier_created:
                     counters["identifiers_created"] += 1
+                if identifier_existing:
+                    counters["identifiers_existing"] += 1
                 if conflict_created:
                     counters["conflicts_created"] += 1
+                if conflict_existing:
+                    counters["conflicts_existing"] += 1
                 if invalid_identifier:
                     counters["invalid_identifiers_skipped"] += 1
-            session.commit()
+            if apply:
+                session.commit()
+            else:
+                session.rollback()
         return IdentityBackfillResult(**counters)
 
     def _ensure_entity(self, session, supplier: Supplier) -> tuple[Entity, bool]:
@@ -141,11 +172,18 @@ class IdentityBackfillService:
             session.flush()
         return supplier_view, False
 
-    def _ensure_primary_rut_identifier(self, session, *, supplier: Supplier, entity: Entity, supplier_view: SupplierView) -> tuple[bool, bool, bool]:
+    def _ensure_primary_rut_identifier(
+        self,
+        session,
+        *,
+        supplier: Supplier,
+        entity: Entity,
+        supplier_view: SupplierView,
+    ) -> tuple[bool, bool, bool, bool, bool]:
         try:
             normalized_value = normalize_rut_uy(supplier.tax_id)
         except IdentifierNormalizationError:
-            return False, False, True
+            return False, False, False, False, True
 
         existing_for_entity = session.scalar(
             select(EntityIdentifier).where(
@@ -165,7 +203,7 @@ class IdentityBackfillService:
             if updated:
                 existing_for_entity.metadata_json = self._merge_trace_metadata(existing_for_entity.metadata_json, supplier)
                 session.flush()
-            return False, False, False
+            return False, True, False, False, False
 
         conflicting_identifier = session.scalar(
             select(EntityIdentifier).where(
@@ -176,7 +214,7 @@ class IdentityBackfillService:
             )
         )
         if conflicting_identifier is not None:
-            conflict_created = self._ensure_conflict(
+            conflict_created, conflict_existing = self._ensure_conflict(
                 session,
                 normalized_value=normalized_value,
                 left_entity_id=conflicting_identifier.entity_id,
@@ -186,7 +224,7 @@ class IdentityBackfillService:
             if supplier_view.supplier_tax_id is None:
                 supplier_view.supplier_tax_id = supplier.tax_id
                 session.flush()
-            return False, conflict_created, False
+            return False, False, conflict_created, conflict_existing, False
 
         identifier = EntityIdentifier(
             id=self._deterministic_uuid("entity_identifier", str(entity.id), "rut_uy", normalized_value),
@@ -204,9 +242,9 @@ class IdentityBackfillService:
         )
         session.add(identifier)
         session.flush()
-        return True, False, False
+        return True, False, False, False, False
 
-    def _ensure_conflict(self, session, *, normalized_value: str, left_entity_id, right_entity_id, supplier: Supplier) -> bool:
+    def _ensure_conflict(self, session, *, normalized_value: str, left_entity_id, right_entity_id, supplier: Supplier) -> tuple[bool, bool]:
         ordered_ids = sorted([str(left_entity_id), str(right_entity_id)])
         left_id = uuid.UUID(ordered_ids[0])
         right_id = uuid.UUID(ordered_ids[1])
@@ -220,7 +258,7 @@ class IdentityBackfillService:
             )
         )
         if existing is not None:
-            return False
+            return False, True
         session.add(
             EntityIdentifierConflict(
                 id=self._deterministic_uuid("entity_identifier_conflict", normalized_value, ordered_ids[0], ordered_ids[1]),
@@ -234,7 +272,7 @@ class IdentityBackfillService:
             )
         )
         session.flush()
-        return True
+        return True, False
 
     def _build_trace_metadata(self, supplier: Supplier) -> dict:
         return {

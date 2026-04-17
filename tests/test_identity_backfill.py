@@ -94,9 +94,14 @@ def test_backfill_creates_entity_identifier_and_supplier_view() -> None:
 
     assert result.suppliers_seen == 1
     assert result.entities_created == 1
+    assert result.entities_existing == 0
     assert result.identifiers_created == 1
+    assert result.identifiers_existing == 0
     assert result.supplier_views_created == 1
+    assert result.supplier_views_existing == 0
     assert result.conflicts_created == 0
+    assert result.conflicts_existing == 0
+    assert result.applied is True
     with session_manager.session() as session:
         entity = session.get(Entity, supplier_id)
         assert entity is not None
@@ -134,8 +139,11 @@ def test_backfill_is_idempotent() -> None:
 
     assert first.entities_created == 1
     assert second.entities_created == 0
+    assert second.entities_existing == 1
     assert second.identifiers_created == 0
+    assert second.identifiers_existing == 1
     assert second.supplier_views_created == 0
+    assert second.supplier_views_existing == 1
     with session_manager.session() as session:
         assert session.scalar(select(func.count()).select_from(Entity)) == 1
         assert session.scalar(select(func.count()).select_from(EntityIdentifier)) == 1
@@ -168,6 +176,7 @@ def test_backfill_creates_conflict_instead_of_duplicate_active_identifier() -> N
     assert result.entities_created == 2
     assert result.identifiers_created == 1
     assert result.conflicts_created == 1
+    assert result.conflicts_existing == 0
     with session_manager.session() as session:
         identifiers = session.scalars(
             select(EntityIdentifier).where(
@@ -205,3 +214,52 @@ def test_backfill_skips_invalid_rut_without_blocking_entity_and_supplier_view() 
         assert session.get(Entity, supplier_id) is not None
         assert session.scalar(select(EntityIdentifier).where(EntityIdentifier.entity_id == supplier_id)) is None
         assert session.scalar(select(SupplierView).where(SupplierView.supplier_id == supplier_id)) is not None
+
+
+def test_backfill_dry_run_rolls_back_changes() -> None:
+    session_manager = build_session_manager()
+    seed_scheme(session_manager)
+    supplier_id = uuid.uuid4()
+    add_supplier(
+        session_manager,
+        supplier_id=supplier_id,
+        tax_id="216684990015",
+        name="ACME SA",
+        normalized_name="ACME SA",
+    )
+
+    result = IdentityBackfillService(session_manager).backfill_from_suppliers(apply=False)
+
+    assert result.applied is False
+    assert result.entities_created == 1
+    assert result.identifiers_created == 1
+    assert result.supplier_views_created == 1
+    with session_manager.session() as session:
+        assert session.scalar(select(func.count()).select_from(Entity)) == 0
+        assert session.scalar(select(func.count()).select_from(EntityIdentifier)) == 0
+        assert session.scalar(select(func.count()).select_from(SupplierView)) == 0
+
+
+def test_backfill_limit_scopes_processed_suppliers() -> None:
+    session_manager = build_session_manager()
+    seed_scheme(session_manager)
+    add_supplier(
+        session_manager,
+        supplier_id=uuid.uuid4(),
+        tax_id="216684990015",
+        name="Proveedor Uno",
+        normalized_name="PROVEEDOR UNO",
+    )
+    add_supplier(
+        session_manager,
+        supplier_id=uuid.uuid4(),
+        tax_id="219999990019",
+        name="Proveedor Dos",
+        normalized_name="PROVEEDOR DOS",
+    )
+
+    result = IdentityBackfillService(session_manager).backfill_from_suppliers(limit=1)
+
+    assert result.suppliers_seen == 1
+    with session_manager.session() as session:
+        assert session.scalar(select(func.count()).select_from(Entity)) == 1
