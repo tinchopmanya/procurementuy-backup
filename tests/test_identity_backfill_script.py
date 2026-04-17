@@ -1,30 +1,20 @@
 from __future__ import annotations
 
-import importlib.util
 import io
 import json
 import uuid
 from contextlib import redirect_stdout
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from pathlib import Path
 
 from sqlalchemy import create_engine
 from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.cli import identity_backfill as cli_backfill
 from procurement_db.base import Base
 from procurement_db.models import Entity, EntityIdentifier, EntityIdentifierConflict, IdentifierSchemeCatalog, Supplier, SupplierView
-
-
-SCRIPT_PATH = Path("scripts/run_identity_backfill.py").resolve()
-SCRIPT_SPEC = importlib.util.spec_from_file_location("run_identity_backfill_script", SCRIPT_PATH)
-assert SCRIPT_SPEC is not None and SCRIPT_SPEC.loader is not None
-SCRIPT_MODULE = importlib.util.module_from_spec(SCRIPT_SPEC)
-SCRIPT_SPEC.loader.exec_module(SCRIPT_MODULE)
-main = SCRIPT_MODULE.main
-run_identity_backfill = SCRIPT_MODULE.run_identity_backfill
 
 
 class StubSessionManager:
@@ -99,7 +89,7 @@ def test_run_identity_backfill_dry_run_prints_metrics_without_writes() -> None:
     buffer = io.StringIO()
 
     with redirect_stdout(buffer):
-        result = run_identity_backfill(apply=False, session_manager=session_manager)
+        result = cli_backfill.run_identity_backfill(apply=False, session_manager=session_manager)
 
     output = buffer.getvalue()
     assert result.applied is False
@@ -131,7 +121,7 @@ def test_run_identity_backfill_apply_writes_and_reports_conflicts() -> None:
     buffer = io.StringIO()
 
     with redirect_stdout(buffer):
-        result = run_identity_backfill(apply=True, session_manager=session_manager, verbose=True)
+        result = cli_backfill.run_identity_backfill(apply=True, session_manager=session_manager, verbose=True)
 
     output = buffer.getvalue()
     assert result.applied is True
@@ -163,11 +153,11 @@ def test_main_defaults_to_dry_run_and_limit_is_honored() -> None:
         name="Proveedor Dos",
         normalized_name="PROVEEDOR DOS",
     )
-    SCRIPT_MODULE.db_session_manager = session_manager
+    cli_backfill.db_session_manager = session_manager
     buffer = io.StringIO()
 
     with redirect_stdout(buffer):
-        exit_code = main(["--limit", "1"])
+        exit_code = cli_backfill.main(["--limit", "1"])
 
     output = buffer.getvalue()
     assert exit_code == 0

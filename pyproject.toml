@@ -39,6 +39,7 @@ sync_dgi_certificate_status = "worker.jobs.sync_dgi_certificate_status:main"
 sync_bcu_fx_rates = "worker.jobs.sync_bcu_fx_rates:main"
 sync_tcr_resolutions = "worker.jobs.sync_tcr_resolutions:main"
 sync_arce_awards_history = "worker.jobs.sync_arce_awards_history:main"
+run_identity_backfill = "app.cli.identity_backfill:main"
 
 [project.optional-dependencies]
 dev = [
