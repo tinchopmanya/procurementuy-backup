@@ -1,70 +1,106 @@
 # merge_notes_import_cost_estimator_v1
 
 ## Objetivo
-Crear una surface aislada `import_cost_estimator_v1` para estimar costo importado orientativo para Uruguay en contexto procurement, sin tocar archivos existentes del repositorio.
+Consolidar `import_cost_estimator_v1` como un slice aislado y usable de `import cost proxy`, apoyado en datos reales del expediente cuando existan y degradando honestamente cuando no haya contexto importador suficiente.
 
-## Archivos nuevos creados
-- `apps/import_cost_estimator_v1/index.html`
-- `apps/import_cost_estimator_v1/mock_data.js`
-- `apps/import_cost_estimator_v1/data_provider.js`
-- `apps/import_cost_estimator_v1/adapters.js`
-- `docs/merge_notes_import_cost_estimator_v1.md`
+## Qué quedó consolidado
 
-## Cómo abrir manualmente la surface
-1. Servir el repo como estático (flujo local habitual).
-2. Abrir `apps/import_cost_estimator_v1/index.html`.
-3. Modos disponibles:
-   - `demo`: usa fixtures locales.
-   - `live_not_implemented`: valida degradación controlada.
+### Backend live
+- Endpoint real:
+  - `GET /api/v1/product/import-cost-estimator?tender_id=...`
+- Contrato prudente:
+  - `meta`
+  - `cost_proxy_summary`
+  - `observed_import_context`
+  - `reference_series`
+  - `coverage`
+  - `warnings`
+  - `disclaimers`
+  - `actions`
 
-## Qué incluye el prototipo
-- Inputs/contexto de producto (NCM, categoría, FOB estimado, país origen, cantidad).
-- Breakdown de costo importado estimado (base, aranceles/tributos, logística/seguro, landed).
-- Resultado comercial (cost landed unitario, benchmark procurement, score y semáforo).
-- Warnings y disclaimers de calidad de dato.
-- Mensaje prudente: no representa liquidación aduanera exacta ni cálculo fiscal definitivo.
+### Route aislada
+- `GET /import-cost-estimator-v1`
+- `GET /import-cost-estimator-v1/`
+- `GET /import-cost-estimator-v1/index.html`
 
-## Mensajes de producto (prudencia)
-La UI separa explícitamente:
-- costo base,
-- tributos estimados,
-- logística estimada,
-- costo landed estimado,
-- viabilidad/margen aparente estimado,
+### Surface
+- `live` pasa a ser el default
+- `demo` queda como opt-in con `?mode=demo`
+- la UI deja de vender landed cost exacto o viabilidad comercial
+- el foco visible pasa a:
+  - contexto usado
+  - rango/proxy observado
+  - referencias monetarias detectadas
+  - coverage
+  - warnings/disclaimers
 
-y evita presentar esto como costo real exacto.
+## Fuente live real usada
+Esta V1 no usa dataset aduanero materializado ni cálculo aduanero completo.
 
-## Provider aislado
-API:
-- `window.ImportCostEstimatorV1DataProvider.getImportCostEstimatorData({ mode })`
+El live actual se construye únicamente sobre evidencia real ya disponible en el repo:
+- `Tender`
+- `Document`
+- `DocumentPageText`
+- `ExtractedFact`
 
-Modos:
-- `demo`: devuelve fixture local.
-- `live_not_implemented`: `throw new Error("Live import cost estimator endpoint not wired yet")`.
+El slice detecta, cuando existen en el expediente:
+- referencias NCM
+- país de origen
+- Incoterms (`FOB`, `CIF`, `CFR`, `EXW`, `DDP`)
+- referencias monetarias en `USD`
 
-## Adapter / view-model
-API:
-- `window.ImportCostEstimatorV1Adapters.adaptImportCostEstimator(raw)`
+Sobre esa base arma un `proxy` de contexto importador. Si esa base no existe, responde `insufficient`.
 
-Normaliza:
-- contexto del producto,
-- supuestos,
-- breakdown de costo,
-- resultado comercial,
-- warnings/disclaimers,
-- acciones sugeridas.
+## Mensaje de producto (prudencia)
+Este slice **no** representa:
+- costo landed exacto
+- cotización comercial real
+- liquidación aduanera
+- cálculo fiscal completo
 
-## Qué falta para integración real en desktop
-1. Definir endpoint live sugerido:
-   - `GET /api/v1/product/import-cost-estimator`
-2. Definir contrato de payload definitivo (contexto, supuestos, breakdown, score, warnings).
-3. Integrar navegación real desde surfaces desktop existentes (fuera de esta sesión).
+El lenguaje expuesto queda deliberadamente limitado a:
+- proxy
+- contexto observado
+- referencia aproximada
+- cobertura / matching / warnings
 
-## Archivos existentes a tocar más adelante (fuera de esta sesión)
-- Shell de navegación desktop para exponer el estimador.
-- Context links desde `product-v2`/pricing explorer.
-- Registro de routing integrado si aplica.
+## Qué queda explícitamente fuera
+- join real con datos de Aduanas/FTP
+- matching robusto por NCM a universo importador externo
+- costo exacto por régimen/tributo/logística
+- simulación comercial
+- score de viabilidad
 
-## Confirmación explícita
-En esta sesión no se modificó ningún archivo existente del repositorio.
-Solo se agregaron archivos nuevos para mantener estrategia additive-only.
+## Cómo abrirlo
+### Live
+- `/import-cost-estimator-v1/?tender_id=<tender_id>`
+
+### Demo
+- `/import-cost-estimator-v1/?mode=demo`
+
+### Query params mínimos
+- `tender_id`
+- opcional: `mode=demo`
+- opcional: `api_base`
+
+## Señal de cobertura
+La V1 clasifica el resultado como:
+- `strong`
+- `partial`
+- `insufficient`
+
+La clasificación depende de:
+- cantidad de documentos parseados
+- cantidad de referencias monetarias observadas
+- presencia o ausencia de NCM
+- presencia o ausencia de origen
+- presencia o ausencia de Incoterms
+
+## Siguiente paso sugerido
+No ampliar este slice con cálculo aduanero complejo todavía.
+
+El siguiente slice real de producto, fuera de esta sesión, pasa a ser evaluar `pricing_intelligence_lab_v1` con el mismo estándar:
+- usable
+- prudente
+- evidence-first
+- sin claims exagerados

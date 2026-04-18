@@ -281,6 +281,77 @@ class ProductAwardPriceBenchmarkResponse(BaseModel):
     actions: ProductAwardPriceBenchmarkActions
 
 
+class ProductImportCostEstimatorMeta(BaseModel):
+    generated_at: datetime
+    proxy_scope: str
+    tender_id: str
+    context_label: str
+    organization_name: str | None = None
+    matching_basis: str
+    currency: str = "USD"
+
+
+class ProductImportCostProxySummary(BaseModel):
+    sample_size: int = 0
+    min_reference_value: float | None = None
+    median_reference_value: float | None = None
+    average_reference_value: float | None = None
+    max_reference_value: float | None = None
+    confidence: str
+    matching_strength: str
+    unit_label: str = "unit_price_proxy"
+    origin_countries: list[str] = Field(default_factory=list)
+    ncm_codes: list[str] = Field(default_factory=list)
+
+
+class ProductImportObservedContext(BaseModel):
+    item_label: str
+    ncm_codes: list[str] = Field(default_factory=list)
+    origin_countries: list[str] = Field(default_factory=list)
+    incoterms: list[str] = Field(default_factory=list)
+    matched_terms: list[str] = Field(default_factory=list)
+    documents_considered: int = 0
+    evidence_count: int = 0
+
+
+class ProductImportReferenceSeriesItem(BaseModel):
+    observed_at: datetime | None = None
+    reference_value: float
+    currency: str = "USD"
+    incoterm: str | None = None
+    origin_country: str | None = None
+    document_id: str | None = None
+    page: int | None = None
+    snippet: str | None = None
+    source_type: str | None = None
+    source_url: str | None = None
+
+
+class ProductImportCostCoverage(BaseModel):
+    coverage: str
+    matching_strength: str
+    documents_considered: int = 0
+    parsed_documents: int = 0
+    matched_evidence_count: int = 0
+    notes: list[str] = Field(default_factory=list)
+
+
+class ProductImportCostActions(BaseModel):
+    product_v2_href: str | None = None
+    award_price_benchmark_href: str | None = None
+
+
+class ProductImportCostEstimatorResponse(BaseModel):
+    meta: ProductImportCostEstimatorMeta
+    cost_proxy_summary: ProductImportCostProxySummary
+    observed_import_context: ProductImportObservedContext
+    reference_series: list[ProductImportReferenceSeriesItem] = Field(default_factory=list)
+    coverage: ProductImportCostCoverage
+    warnings: list[str] = Field(default_factory=list)
+    disclaimers: list[str] = Field(default_factory=list)
+    actions: ProductImportCostActions
+
+
 class ProductTaxonomyNode(BaseModel):
     id: str
     code: str

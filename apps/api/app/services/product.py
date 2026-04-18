@@ -22,6 +22,13 @@ from app.schemas.product import (
     ProductDocumentSummaryResponse,
     ProductFilterOption,
     ProductFilterOptionsResponse,
+    ProductImportCostActions,
+    ProductImportCostCoverage,
+    ProductImportCostEstimatorMeta,
+    ProductImportCostEstimatorResponse,
+    ProductImportCostProxySummary,
+    ProductImportObservedContext,
+    ProductImportReferenceSeriesItem,
     ProductSupplierEvidenceSummary,
     ProductSupplierProfileResponse,
     ProductSupplierRecentAwardItem,
@@ -160,6 +167,41 @@ AWARD_BENCHMARK_STOP_WORDS = {
     "y",
 }
 
+IMPORT_CONTEXT_COUNTRIES = {
+    "alemania": "Alemania",
+    "argentina": "Argentina",
+    "brasil": "Brasil",
+    "china": "China",
+    "corea": "Corea",
+    "españa": "España",
+    "espana": "España",
+    "estados unidos": "Estados Unidos",
+    "india": "India",
+    "italia": "Italia",
+    "mexico": "México",
+    "méxico": "México",
+    "turquia": "Turquía",
+    "turquía": "Turquía",
+    "uruguay": "Uruguay",
+}
+IMPORT_CONTEXT_INCOTERMS = ("FOB", "CIF", "CFR", "EXW", "DDP")
+IMPORT_CONTEXT_KEYWORDS = (
+    "aduana",
+    "importacion",
+    "importación",
+    "importado",
+    "importar",
+    "ncm",
+    "origen",
+    "fob",
+    "cif",
+)
+IMPORT_NCM_PATTERN = re.compile(r"\b(\d{4}[.\-]?\d{2}[.\-]?\d{2})\b")
+IMPORT_USD_PATTERNS = (
+    re.compile(r"\b(?:usd|u\$s|us\$)\s*([\d\.,]+)", re.IGNORECASE),
+    re.compile(r"([\d\.,]+)\s*(?:usd|u\$s|us\$)\b", re.IGNORECASE),
+)
+
 
 @dataclass(slots=True)
 class _DocumentEvidenceCandidate:
@@ -194,6 +236,20 @@ class _AwardBenchmarkCandidate:
     row: SupplierAwardHistory
     same_organization: bool
     overlap_count: int
+
+
+@dataclass(slots=True)
+class _ImportCostReferenceCandidate:
+    reference_value: float
+    currency: str
+    incoterm: str | None
+    origin_country: str | None
+    document_id: str
+    page: int | None
+    snippet: str
+    source_type: str
+    observed_at: datetime | None
+    source_url: str | None
 
 
 class ProductTenderQueryService:
@@ -612,6 +668,57 @@ class ProductTenderQueryService:
                 window_months=window_months,
                 supplier_tax_id=supplier_tax_id,
                 comparison_key=comparison_key,
+            )
+
+    def get_import_cost_estimator(
+        self,
+        tender_id_or_external_id: str,
+        *,
+        workspace_context: WorkspaceContext,
+    ) -> ProductImportCostEstimatorResponse:
+        del workspace_context
+        with self._session_manager.session() as session:
+            tender = self._get_tender(session, tender_id_or_external_id)
+            organization_name = self._load_organization_name(session, tender.id)
+            documents = session.scalars(
+                select(Document)
+                .where(Document.tender_id == tender.id)
+                .order_by(Document.downloaded_at.desc(), Document.created_at.desc())
+            ).all()
+            page_rows = session.execute(
+                select(
+                    Document.id.label("document_id"),
+                    Document.downloaded_at.label("downloaded_at"),
+                    Document.source_url.label("source_url"),
+                    DocumentPageText.page_number.label("page_number"),
+                    DocumentPageText.text_content.label("text_content"),
+                )
+                .join(DocumentPageText, DocumentPageText.document_id == Document.id)
+                .where(Document.tender_id == tender.id)
+                .order_by(Document.downloaded_at.desc(), DocumentPageText.page_number.asc())
+            ).all()
+            fact_rows = session.execute(
+                select(
+                    Document.id.label("document_id"),
+                    Document.downloaded_at.label("downloaded_at"),
+                    Document.source_url.label("source_url"),
+                    ExtractedFact.page_from.label("page_from"),
+                    ExtractedFact.source_snippet.label("source_snippet"),
+                )
+                .join(ExtractedFact, ExtractedFact.document_id == Document.id)
+                .where(
+                    Document.tender_id == tender.id,
+                    ExtractedFact.source_snippet.is_not(None),
+                    ExtractedFact.source_snippet != "",
+                )
+                .order_by(Document.downloaded_at.desc(), ExtractedFact.created_at.asc())
+            ).all()
+            return self._build_import_cost_estimator(
+                tender=tender,
+                organization_name=organization_name,
+                documents=documents,
+                page_rows=page_rows,
+                fact_rows=fact_rows,
             )
 
     def get_taxonomy_tree(
@@ -1917,6 +2024,297 @@ class ProductTenderQueryService:
                 supplier_v2_href=f"/supplier-v2/?rut={normalized_supplier_tax_id}&mode=live" if normalized_supplier_tax_id else None,
             ),
         )
+
+    def _build_import_cost_estimator(
+        self,
+        *,
+        tender: Tender,
+        organization_name: str | None,
+        documents: list[Document],
+        page_rows,
+        fact_rows,
+    ) -> ProductImportCostEstimatorResponse:
+        parsed_documents = sum(
+            1 for document in documents if document.text_extraction_status in {"completed", "completed_partial"}
+        )
+        matched_terms: set[str] = set()
+        ncm_codes: set[str] = set()
+        origin_countries: set[str] = set()
+        incoterms: set[str] = set()
+        candidates: list[_ImportCostReferenceCandidate] = []
+        seen_reference_signatures: set[tuple[str, int | None, float, str | None]] = set()
+
+        for row in page_rows:
+            self._collect_import_context_from_text(
+                snippet=row.text_content,
+                document_id=str(row.document_id),
+                page=row.page_number,
+                observed_at=row.downloaded_at,
+                source_url=row.source_url,
+                source_type="document_page_text",
+                matched_terms=matched_terms,
+                ncm_codes=ncm_codes,
+                origin_countries=origin_countries,
+                incoterms=incoterms,
+                candidates=candidates,
+                seen_reference_signatures=seen_reference_signatures,
+            )
+        for row in fact_rows:
+            self._collect_import_context_from_text(
+                snippet=row.source_snippet,
+                document_id=str(row.document_id),
+                page=row.page_from,
+                observed_at=row.downloaded_at,
+                source_url=row.source_url,
+                source_type="extracted_fact",
+                matched_terms=matched_terms,
+                ncm_codes=ncm_codes,
+                origin_countries=origin_countries,
+                incoterms=incoterms,
+                candidates=candidates,
+                seen_reference_signatures=seen_reference_signatures,
+            )
+
+        candidates.sort(
+            key=lambda item: (
+                item.observed_at or datetime.min.replace(tzinfo=UTC),
+                item.page or 0,
+                item.reference_value,
+            ),
+            reverse=True,
+        )
+        reference_series = [
+            ProductImportReferenceSeriesItem(
+                observed_at=item.observed_at,
+                reference_value=item.reference_value,
+                currency=item.currency,
+                incoterm=item.incoterm,
+                origin_country=item.origin_country,
+                document_id=item.document_id,
+                page=item.page,
+                snippet=self._compact_page_snippet(item.snippet, limit=220),
+                source_type=item.source_type,
+                source_url=item.source_url,
+            )
+            for item in candidates[:12]
+        ]
+
+        confidence = self._classify_import_cost_confidence(
+            sample_size=len(candidates),
+            parsed_documents=parsed_documents,
+            has_ncm=bool(ncm_codes),
+            has_origin=bool(origin_countries),
+            has_incoterm=bool(incoterms),
+        )
+        warnings: list[str] = []
+        coverage_notes: list[str] = []
+        if not documents:
+            warnings.append("No hay documentos asociados al tender para observar contexto importador.")
+        if documents and parsed_documents == 0:
+            warnings.append("Hay documentos, pero ninguno esta parseado; el proxy queda sin base textual observable.")
+        if not ncm_codes:
+            warnings.append("No se detecto NCM en el expediente actual.")
+        else:
+            coverage_notes.append("Se detectaron referencias de NCM dentro del expediente.")
+        if not origin_countries:
+            warnings.append("No se detecto pais de origen en la evidencia disponible.")
+        else:
+            coverage_notes.append("Se detectaron referencias de origen en la evidencia disponible.")
+        if not incoterms:
+            warnings.append("No se detectaron Incoterms en los documentos visibles.")
+        if not candidates:
+            warnings.append("No se observaron referencias monetarias en USD asociadas a contexto importador dentro del tender.")
+        elif len(candidates) < 2:
+            warnings.append("La muestra de referencias monetarias es acotada; usar solo como proxy exploratorio.")
+        if confidence != "strong":
+            warnings.append("Este slice expone contexto/proxy observado; no debe leerse como costo landed exacto ni cotizacion comercial.")
+
+        values = [item.reference_value for item in candidates]
+        average_value = statistics.fmean(values) if values else None
+
+        return ProductImportCostEstimatorResponse(
+            meta=ProductImportCostEstimatorMeta(
+                generated_at=datetime.now(UTC),
+                proxy_scope="tender_document_context",
+                tender_id=tender.external_id,
+                context_label=tender.title or "Import cost proxy",
+                organization_name=organization_name,
+                matching_basis="document_observed_import_context",
+                currency="USD",
+            ),
+            cost_proxy_summary=ProductImportCostProxySummary(
+                sample_size=len(candidates),
+                min_reference_value=min(values) if values else None,
+                median_reference_value=float(statistics.median(values)) if values else None,
+                average_reference_value=float(average_value) if average_value is not None else None,
+                max_reference_value=max(values) if values else None,
+                confidence=confidence,
+                matching_strength=confidence,
+                unit_label="observed_price_proxy",
+                origin_countries=sorted(origin_countries),
+                ncm_codes=sorted(ncm_codes),
+            ),
+            observed_import_context=ProductImportObservedContext(
+                item_label=tender.title or "Tender",
+                ncm_codes=sorted(ncm_codes),
+                origin_countries=sorted(origin_countries),
+                incoterms=sorted(incoterms),
+                matched_terms=sorted(matched_terms),
+                documents_considered=len(documents),
+                evidence_count=len(candidates),
+            ),
+            reference_series=reference_series,
+            coverage=ProductImportCostCoverage(
+                coverage=confidence,
+                matching_strength=confidence,
+                documents_considered=len(documents),
+                parsed_documents=parsed_documents,
+                matched_evidence_count=len(candidates),
+                notes=self._dedupe_text_values(coverage_notes),
+            ),
+            warnings=self._dedupe_text_values(warnings),
+            disclaimers=[
+                "Import cost estimator v1 expone contexto/proxy observado en el expediente; no representa costo landed exacto.",
+                "No sustituye liquidacion aduanera, cotizacion comercial ni calculo tributario completo.",
+                "La ausencia de NCM, origen o referencias USD reduce la confiabilidad del proxy.",
+            ],
+            actions=ProductImportCostActions(
+                product_v2_href=f"/product-v2/#/tenders/{tender.external_id}",
+                award_price_benchmark_href=f"/award-price-benchmark-v1/?tender_id={tender.external_id}&mode=live",
+            ),
+        )
+
+    def _collect_import_context_from_text(
+        self,
+        *,
+        snippet: str | None,
+        document_id: str,
+        page: int | None,
+        observed_at: datetime | None,
+        source_url: str | None,
+        source_type: str,
+        matched_terms: set[str],
+        ncm_codes: set[str],
+        origin_countries: set[str],
+        incoterms: set[str],
+        candidates: list[_ImportCostReferenceCandidate],
+        seen_reference_signatures: set[tuple[str, int | None, float, str | None]],
+    ) -> None:
+        text = (snippet or "").strip()
+        if not text:
+            return
+        normalized = self._normalize_import_context_text(text)
+        local_matched_terms: set[str] = set()
+        local_ncm_codes: set[str] = set()
+        local_incoterms: set[str] = set()
+        local_origin_countries: set[str] = set()
+
+        for keyword in IMPORT_CONTEXT_KEYWORDS:
+            if keyword in normalized:
+                local_matched_terms.add(keyword)
+        for raw_ncm in IMPORT_NCM_PATTERN.findall(text):
+            cleaned = raw_ncm.replace("-", ".")
+            if "." not in cleaned:
+                cleaned = f"{cleaned[:4]}.{cleaned[4:6]}.{cleaned[6:8]}"
+            local_ncm_codes.add(cleaned)
+            local_matched_terms.add("ncm")
+        for incoterm in IMPORT_CONTEXT_INCOTERMS:
+            if re.search(rf"\b{incoterm}\b", text, flags=re.IGNORECASE):
+                local_incoterms.add(incoterm)
+                local_matched_terms.add(incoterm.lower())
+        for pattern, display in IMPORT_CONTEXT_COUNTRIES.items():
+            if pattern in normalized:
+                local_origin_countries.add(display)
+                local_matched_terms.add("origen")
+
+        matched_terms.update(local_matched_terms)
+        ncm_codes.update(local_ncm_codes)
+        incoterms.update(local_incoterms)
+        origin_countries.update(local_origin_countries)
+
+        is_import_context = bool(
+            local_ncm_codes
+            or local_incoterms
+            or local_origin_countries
+            or local_matched_terms
+        )
+        if not is_import_context:
+            return
+
+        detected_origin = next(iter(sorted(local_origin_countries)), None)
+        detected_incoterm = next(iter(sorted(local_incoterms)), None)
+        for pattern in IMPORT_USD_PATTERNS:
+            for match in pattern.finditer(text):
+                amount = self._parse_import_amount(match.group(1))
+                if amount is None:
+                    continue
+                signature = (document_id, page, amount, detected_incoterm)
+                if signature in seen_reference_signatures:
+                    continue
+                seen_reference_signatures.add(signature)
+                candidates.append(
+                    _ImportCostReferenceCandidate(
+                        reference_value=amount,
+                        currency="USD",
+                        incoterm=detected_incoterm,
+                        origin_country=detected_origin,
+                        document_id=document_id,
+                        page=page,
+                        snippet=text,
+                        source_type=source_type,
+                        observed_at=observed_at,
+                        source_url=source_url,
+                    )
+                )
+
+    def _classify_import_cost_confidence(
+        self,
+        *,
+        sample_size: int,
+        parsed_documents: int,
+        has_ncm: bool,
+        has_origin: bool,
+        has_incoterm: bool,
+    ) -> str:
+        if parsed_documents == 0 or sample_size == 0:
+            return "insufficient"
+        if sample_size >= 2 and has_ncm and has_origin and has_incoterm:
+            return "strong"
+        return "partial"
+
+    def _normalize_import_context_text(self, value: str) -> str:
+        normalized = re.sub(r"\s+", " ", value.lower()).strip()
+        return normalized
+
+    def _parse_import_amount(self, raw_value: str | None) -> float | None:
+        if not raw_value:
+            return None
+        digits = str(raw_value).strip()
+        if not digits:
+            return None
+        cleaned = digits.replace(" ", "")
+        if "," in cleaned and "." in cleaned:
+            if cleaned.rfind(",") > cleaned.rfind("."):
+                cleaned = cleaned.replace(".", "").replace(",", ".")
+            else:
+                cleaned = cleaned.replace(",", "")
+        elif "." in cleaned:
+            parts = cleaned.split(".")
+            if len(parts) == 2 and len(parts[1]) == 3:
+                cleaned = "".join(parts)
+        elif "," in cleaned:
+            parts = cleaned.split(",")
+            if len(parts) == 2 and len(parts[1]) == 3:
+                cleaned = "".join(parts)
+            else:
+                cleaned = cleaned.replace(".", "").replace(",", ".")
+        try:
+            parsed = float(cleaned)
+        except ValueError:
+            return None
+        if parsed <= 0:
+            return None
+        return parsed
 
     def _is_product_rubro(self, value: str | None) -> bool:
         if not value:

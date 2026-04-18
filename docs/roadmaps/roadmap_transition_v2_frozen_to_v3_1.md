@@ -69,3 +69,22 @@ La transición a v3.1 se considera done cuando todo esto es cierto:
 - los jobs de RUPE y DGI operan bajo las nuevas reglas
 - pasan los tests de regresión y los checks de baseline
 - la migración ya no necesita identidad legacy de supplier como source of truth interno
+
+## G. Estado de slices prudentes
+
+Slices ya consolidados sobre la base saneada:
+
+- `award_price_benchmark_lab_v1`
+- `risk_radar_web_v2`
+- `competitor_concentration_lab_v1`
+- `import_cost_estimator_v1`
+
+El criterio común que queda fijado para estos slices es:
+
+- capacidad usable y aislada
+- evidencia o contexto trazable
+- coverage-aware
+- degradación honesta a `partial` o `insufficient`
+- sin claims exagerados ni motor opaco adicional
+
+El siguiente slice real de producto después de este bloque pasa a ser evaluar `pricing_intelligence_lab_v1` con el mismo estándar prudente.

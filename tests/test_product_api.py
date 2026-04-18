@@ -306,6 +306,44 @@ def seed_product_fixture(session_manager: StubSessionManager) -> None:
         session.commit()
 
 
+def seed_import_cost_observed_context(
+    session_manager: StubSessionManager,
+    *,
+    tender_external_id: str,
+    snippets: list[tuple[int, str]],
+) -> None:
+    with session_manager.session() as session:
+        tender = session.scalar(select(Tender).where(Tender.external_id == tender_external_id))
+        assert tender is not None
+        document = Document(
+            tender_id=tender.id,
+            document_type="anexo_tecnico",
+            file_name=f"import_context_{tender_external_id.replace(':', '_')}.pdf",
+            title="Contexto importador observado",
+            source_url=f"https://example.test/{tender_external_id}/import_context.pdf",
+            storage_path=f"docs/{tender_external_id}_import_context.pdf",
+            sha256=("abc123" + tender_external_id.replace(":", ""))[:64].ljust(64, "f"),
+            mime_type="application/pdf",
+            downloaded_at=datetime(2026, 4, 13, 12, 0, tzinfo=UTC),
+            text_extraction_status="completed",
+        )
+        session.add(document)
+        session.flush()
+        session.add_all(
+            [
+                DocumentPageText(
+                    document_id=document.id,
+                    page_number=page_number,
+                    text_content=text_content,
+                    extraction_method="pdf_native_pypdf",
+                    metadata_json={"section_label": "Contexto importador"},
+                )
+                for page_number, text_content in snippets
+            ]
+        )
+        session.commit()
+
+
 def build_client(session_manager: StubSessionManager) -> TestClient:
     app = create_app()
     app.dependency_overrides[product_dependencies.get_product_tender_query_service] = lambda: ProductTenderQueryService(
@@ -971,6 +1009,83 @@ def test_product_award_price_benchmark_endpoint_contract_is_read_only_and_stable
     assert payload["benchmark_summary"]["data_quality"] in {"strong", "partial", "insufficient"}
     assert payload["benchmark_summary"]["comparability"] in {"strong", "partial", "insufficient"}
     assert payload["actions"]["product_v2_href"] == "/product-v2/#/tenders/arce-current-calls:product-1"
+
+
+def test_product_import_cost_estimator_endpoint_returns_strong_proxy_when_document_context_has_ncm_origin_and_multiple_usd_refs() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    seed_import_cost_observed_context(
+        session_manager,
+        tender_external_id="arce-current-calls:product-1",
+        snippets=[
+            (3, "NCM 9018.90.99. Origen China. Precio FOB unitario USD 1750."),
+            (4, "Referencia CIF USD 1890 por unidad para equipo equivalente."),
+            (5, "Oferta importada. Origen China. FOB USD 1650 sujeto a volumen."),
+        ],
+    )
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/import-cost-estimator?tender_id=arce-current-calls:product-1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["meta"]["proxy_scope"] == "tender_document_context"
+    assert payload["cost_proxy_summary"]["confidence"] == "strong"
+    assert payload["cost_proxy_summary"]["sample_size"] == 3
+    assert payload["cost_proxy_summary"]["ncm_codes"] == ["9018.90.99"]
+    assert payload["cost_proxy_summary"]["origin_countries"] == ["China"]
+    assert payload["coverage"]["coverage"] == "strong"
+    assert len(payload["reference_series"]) == 3
+    assert payload["reference_series"][0]["source_type"] in {"document_page_text", "extracted_fact"}
+    assert "costo landed exacto" in " ".join(payload["disclaimers"]).lower()
+
+
+def test_product_import_cost_estimator_endpoint_degrades_to_partial_when_only_one_usd_reference_exists() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    seed_import_cost_observed_context(
+        session_manager,
+        tender_external_id="arce-current-calls:product-1",
+        snippets=[
+            (3, "Origen China. Referencia FOB USD 1750 para equipo importado."),
+        ],
+    )
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/import-cost-estimator?tender_id=arce-current-calls:product-1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["cost_proxy_summary"]["confidence"] == "partial"
+    assert payload["cost_proxy_summary"]["sample_size"] == 1
+    assert payload["coverage"]["coverage"] == "partial"
+    assert any("proxy exploratorio" in warning for warning in payload["warnings"])
+
+
+def test_product_import_cost_estimator_endpoint_returns_insufficient_when_no_import_context_is_visible() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/import-cost-estimator?tender_id=arce-current-calls:product-2")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["cost_proxy_summary"]["confidence"] == "insufficient"
+    assert payload["cost_proxy_summary"]["sample_size"] == 0
+    assert payload["reference_series"] == []
+    assert any("No hay documentos asociados" in warning for warning in payload["warnings"])
+
+
+def test_import_cost_estimator_isolated_route_serves_demo_shell() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/import-cost-estimator-v1/?mode=demo")
+
+    assert response.status_code == 200
+    assert "import_cost_estimator_v1" in response.text
 
 
 def test_product_supplier_profile_returns_404_for_unknown_supplier() -> None:

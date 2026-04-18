@@ -15,6 +15,7 @@ from app.schemas.product import (
     ProductDocumentQuestionRequest,
     ProductDocumentSummaryResponse,
     ProductFilterOptionsResponse,
+    ProductImportCostEstimatorResponse,
     ProductSupplierProfileResponse,
     ProductTaxonomyTreeResponse,
     ProductTenderDetailResponse,
@@ -144,6 +145,24 @@ def get_product_award_price_benchmark(
             window_months=window_months,
             supplier_tax_id=supplier_tax_id,
             comparison_key=comparison_key,
+        )
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"status": "error", "service": "postgres", "detail": str(exc)},
+        ) from exc
+
+
+@router.get("/import-cost-estimator", response_model=ProductImportCostEstimatorResponse)
+def get_product_import_cost_estimator(
+    tender_id: str = Query(min_length=1),
+    workspace_context: WorkspaceContext = Depends(get_product_workspace_context),
+    service: ProductTenderQueryService = Depends(get_product_tender_query_service),
+) -> ProductImportCostEstimatorResponse:
+    try:
+        return service.get_import_cost_estimator(
+            tender_id,
+            workspace_context=workspace_context,
         )
     except LookupError as exc:
         raise HTTPException(
