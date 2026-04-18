@@ -577,6 +577,148 @@ def seed_risk_radar_facts(session_manager: StubSessionManager) -> None:
         session.commit()
 
 
+def seed_competitor_concentration_history(session_manager: StubSessionManager) -> None:
+    with session_manager.session() as session:
+        additional_suppliers = [
+            Supplier(
+                tax_id="219999990012",
+                name="Biomedica Oriental SRL",
+                normalized_name="BIOMEDICA ORIENTAL SRL",
+                identity_source="rupe",
+                rupe_status="active",
+            ),
+            Supplier(
+                tax_id="218888880019",
+                name="Sistemas Hospitalarios del Plata",
+                normalized_name="SISTEMAS HOSPITALARIOS DEL PLATA",
+                identity_source="rupe",
+                rupe_status="active",
+            ),
+        ]
+        for supplier in additional_suppliers:
+            if session.scalar(select(Supplier).where(Supplier.tax_id == supplier.tax_id)) is None:
+                session.add(supplier)
+        session.commit()
+
+        suppliers = {
+            supplier.tax_id: supplier
+            for supplier in session.scalars(
+                select(Supplier).where(Supplier.tax_id.in_(["216684990015", "219999990012", "218888880019"]))
+            ).all()
+        }
+        session.add_all(
+            [
+                SupplierAwardHistory(
+                    supplier_id=suppliers["216684990015"].id,
+                    supplier_tax_id="216684990015",
+                    supplier_name=suppliers["216684990015"].name,
+                    supplier_normalized_name=suppliers["216684990015"].normalized_name,
+                    buyer_name="ASSE",
+                    buyer_normalized_name="ASSE",
+                    ocid="ocds-uy-cc-1",
+                    award_id="cc-1",
+                    award_title="Compra concentracion 1",
+                    award_status="active",
+                    award_date=datetime(2026, 3, 10, 12, 0, tzinfo=UTC),
+                    amount_uyu=150000,
+                    source_url="https://example.test/cc/1",
+                ),
+                SupplierAwardHistory(
+                    supplier_id=suppliers["216684990015"].id,
+                    supplier_tax_id="216684990015",
+                    supplier_name=suppliers["216684990015"].name,
+                    supplier_normalized_name=suppliers["216684990015"].normalized_name,
+                    buyer_name="ASSE",
+                    buyer_normalized_name="ASSE",
+                    ocid="ocds-uy-cc-2",
+                    award_id="cc-2",
+                    award_title="Compra concentracion 2",
+                    award_status="active",
+                    award_date=datetime(2026, 2, 15, 12, 0, tzinfo=UTC),
+                    amount_uyu=160000,
+                    source_url="https://example.test/cc/2",
+                ),
+                SupplierAwardHistory(
+                    supplier_id=suppliers["216684990015"].id,
+                    supplier_tax_id="216684990015",
+                    supplier_name=suppliers["216684990015"].name,
+                    supplier_normalized_name=suppliers["216684990015"].normalized_name,
+                    buyer_name="ASSE",
+                    buyer_normalized_name="ASSE",
+                    ocid="ocds-uy-cc-3",
+                    award_id="cc-3",
+                    award_title="Compra concentracion 3",
+                    award_status="active",
+                    award_date=datetime(2026, 1, 20, 12, 0, tzinfo=UTC),
+                    amount_uyu=145000,
+                    source_url="https://example.test/cc/3",
+                ),
+                SupplierAwardHistory(
+                    supplier_id=suppliers["216684990015"].id,
+                    supplier_tax_id="216684990015",
+                    supplier_name=suppliers["216684990015"].name,
+                    supplier_normalized_name=suppliers["216684990015"].normalized_name,
+                    buyer_name="ASSE",
+                    buyer_normalized_name="ASSE",
+                    ocid="ocds-uy-cc-4",
+                    award_id="cc-4",
+                    award_title="Compra concentracion 4",
+                    award_status="active",
+                    award_date=datetime(2025, 12, 10, 12, 0, tzinfo=UTC),
+                    amount_uyu=155000,
+                    source_url="https://example.test/cc/4",
+                ),
+                SupplierAwardHistory(
+                    supplier_id=suppliers["219999990012"].id,
+                    supplier_tax_id="219999990012",
+                    supplier_name=suppliers["219999990012"].name,
+                    supplier_normalized_name=suppliers["219999990012"].normalized_name,
+                    buyer_name="ASSE",
+                    buyer_normalized_name="ASSE",
+                    ocid="ocds-uy-cc-5",
+                    award_id="cc-5",
+                    award_title="Compra concentracion 5",
+                    award_status="active",
+                    award_date=datetime(2026, 2, 5, 12, 0, tzinfo=UTC),
+                    amount_uyu=90000,
+                    source_url="https://example.test/cc/5",
+                ),
+                SupplierAwardHistory(
+                    supplier_id=suppliers["219999990012"].id,
+                    supplier_tax_id="219999990012",
+                    supplier_name=suppliers["219999990012"].name,
+                    supplier_normalized_name=suppliers["219999990012"].normalized_name,
+                    buyer_name="ASSE",
+                    buyer_normalized_name="ASSE",
+                    ocid="ocds-uy-cc-6",
+                    award_id="cc-6",
+                    award_title="Compra concentracion 6",
+                    award_status="active",
+                    award_date=datetime(2025, 11, 12, 12, 0, tzinfo=UTC),
+                    amount_uyu=80000,
+                    source_url="https://example.test/cc/6",
+                ),
+                SupplierAwardHistory(
+                    supplier_id=suppliers["218888880019"].id,
+                    supplier_tax_id="218888880019",
+                    supplier_name=suppliers["218888880019"].name,
+                    supplier_normalized_name=suppliers["218888880019"].normalized_name,
+                    buyer_name="ASSE",
+                    buyer_normalized_name="ASSE",
+                    ocid="ocds-uy-cc-7",
+                    award_id="cc-7",
+                    award_title="Compra concentracion 7",
+                    award_status="active",
+                    award_date=datetime(2025, 10, 1, 12, 0, tzinfo=UTC),
+                    amount_uyu=70000,
+                    source_url="https://example.test/cc/7",
+                ),
+            ]
+        )
+        session.commit()
+    seed_identity_projection(session_manager)
+
+
 def test_product_award_price_benchmark_returns_prudent_summary_for_sufficient_sample() -> None:
     session_manager = build_session_manager()
     seed_product_fixture(session_manager)
@@ -679,6 +821,55 @@ def test_product_risk_radar_degrades_to_insufficient_when_no_documents_exist() -
     assert payload["coverage"]["status"] == "insufficient"
     assert any(item["evidence_kind"] == "tender_dates" for item in payload["evidence"])
     assert any("no hay documentos visibles" in item.lower() for item in payload["warnings"])
+
+
+def test_product_competitor_concentration_returns_observable_concentration_for_sufficient_sample() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    seed_competitor_concentration_history(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/competitor-concentration?tender_id=arce-current-calls:product-1&window_months=24")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["concentration_summary"]["total_awards_considered"] == 8
+    assert payload["concentration_summary"]["supplier_count"] == 3
+    assert payload["concentration_summary"]["level"] in {"high", "medium"}
+    assert payload["coverage"]["status"] == "sufficient"
+    assert payload["top_suppliers"][0]["supplier_name"] == "ACME Salud SA"
+    assert payload["top_suppliers"][0]["supplier_view_id"]
+    assert payload["top_suppliers"][0]["entity_id"]
+
+
+def test_product_competitor_concentration_degrades_honestly_for_thin_sample() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/competitor-concentration?organization_name=ASSE&window_months=24")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["concentration_summary"]["total_awards_considered"] == 1
+    assert payload["concentration_summary"]["level"] == "insufficient"
+    assert payload["coverage"]["status"] == "insufficient"
+    assert payload["warnings"]
+
+
+def test_product_competitor_concentration_returns_empty_when_no_awards_match() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/competitor-concentration?organization_name=ANEP&window_months=24")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["concentration_summary"]["total_awards_considered"] == 0
+    assert payload["concentration_summary"]["level"] == "insufficient"
+    assert payload["top_suppliers"] == []
+    assert payload["warnings"] == ["No hay adjudicaciones observadas para el criterio actual."]
 
 
 def test_product_document_summary_is_evidence_first_and_traceable() -> None:

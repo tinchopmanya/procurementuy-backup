@@ -15,6 +15,11 @@ from app.schemas.product import (
     ProductAwardPriceBenchmarkSeriesItem,
     ProductAwardPriceBenchmarkSummary,
     ProductCodeLabelOption,
+    ProductCompetitorConcentrationActions,
+    ProductCompetitorConcentrationCoverage,
+    ProductCompetitorConcentrationResponse,
+    ProductCompetitorConcentrationSummary,
+    ProductCompetitorConcentrationTopSupplierItem,
     ProductDocumentAskResponse,
     ProductDocumentEvidenceItem,
     ProductDocumentKeyFactItem,
@@ -53,7 +58,7 @@ from app.schemas.product import (
 )
 from app.services.supplier import SupplierQueryService, collect_tender_enrichment_map
 from app.services.workspace import WorkspaceContext
-from procurement_db.models import Document, DocumentPageText, DocumentSegment, ExtractedFact, SupplierAwardHistory, Tender, TenderScore
+from procurement_db.models import Document, DocumentPageText, DocumentSegment, EntityIdentifier, SupplierAwardHistory, SupplierView, ExtractedFact, Tender, TenderScore
 
 
 SUMMARY_FACT_LABELS = {
@@ -814,6 +819,172 @@ class ProductTenderQueryService:
                 tender_href=f"/product-v2/#/tender/{tender.external_id}",
                 evidence_href=f"/product-v2/#/tender/{tender.external_id}?section=evidence",
                 graph_href=f"/graph-v1/?tender_id={tender.external_id}",
+            ),
+        )
+
+    def get_competitor_concentration(
+        self,
+        *,
+        tender_id: str | None,
+        organization_name: str | None,
+        window_months: int,
+        workspace_context: WorkspaceContext,
+    ) -> ProductCompetitorConcentrationResponse:
+        del workspace_context
+        if not tender_id and not organization_name:
+            raise LookupError("competitor concentration requires tender_id or organization_name")
+
+        effective_window = max(1, min(window_months, 60))
+        cutoff_at = datetime.now(UTC) - timedelta(days=30 * effective_window)
+
+        with self._session_manager.session() as session:
+            tender: Tender | None = None
+            tender_title: str | None = None
+            if tender_id:
+                tender = self._get_tender(session, tender_id)
+                tender_title = tender.title
+
+            effective_org_name = organization_name
+            if not effective_org_name and tender is not None:
+                effective_org_name = self._load_organization_name(session, tender.id)
+            normalized_org_name = self._normalize_name(effective_org_name)
+
+            awards = session.scalars(
+                select(SupplierAwardHistory)
+                .where(
+                    or_(
+                        SupplierAwardHistory.award_date.is_(None),
+                        SupplierAwardHistory.award_date >= cutoff_at,
+                    )
+                )
+                .order_by(SupplierAwardHistory.award_date.desc().nullslast(), SupplierAwardHistory.created_at.desc())
+            ).all()
+
+            filtered_awards = [
+                award
+                for award in awards
+                if not normalized_org_name
+                or self._normalize_name(award.buyer_name) == normalized_org_name
+                or self._normalize_name(award.buyer_normalized_name) == normalized_org_name
+            ]
+
+            supplier_bindings = self._load_competitor_supplier_bindings(session, filtered_awards)
+
+        grouped: dict[str, dict] = {}
+        awards_with_amount = 0
+        total_amount_uyu = 0.0
+        for award in filtered_awards:
+            supplier_tax_id = self._normalize_rut(award.supplier_tax_id)
+            supplier_key = supplier_tax_id or self._normalize_name(award.supplier_name) or f"award:{award.id}"
+            binding = supplier_bindings.get(supplier_key, {})
+            current = grouped.setdefault(
+                supplier_key,
+                {
+                    "supplier_view_id": binding.get("supplier_view_id"),
+                    "entity_id": binding.get("entity_id"),
+                    "supplier_tax_id": supplier_tax_id or None,
+                    "supplier_name": binding.get("supplier_name") or award.supplier_name or supplier_tax_id or "Proveedor sin nombre",
+                    "awards_count": 0,
+                    "amount_uyu": 0.0,
+                    "latest_award_at": None,
+                    "latest_source_url": None,
+                },
+            )
+            current["awards_count"] += 1
+            if award.amount_uyu is not None:
+                awards_with_amount += 1
+                amount_uyu = float(award.amount_uyu)
+                current["amount_uyu"] += amount_uyu
+                total_amount_uyu += amount_uyu
+            if current["latest_award_at"] is None or (award.award_date and award.award_date > current["latest_award_at"]):
+                current["latest_award_at"] = award.award_date
+                current["latest_source_url"] = award.source_url or award.award_document_url
+
+        total_awards = len(filtered_awards)
+        supplier_count = len(grouped)
+        awards_without_amount = total_awards - awards_with_amount
+        metric_basis = "amount" if total_amount_uyu > 0 else "count"
+
+        top_suppliers = sorted(
+            grouped.values(),
+            key=lambda item: (
+                item["amount_uyu"] if total_amount_uyu > 0 else item["awards_count"],
+                item["awards_count"],
+            ),
+            reverse=True,
+        )
+
+        for item in top_suppliers:
+            item["share_count_pct"] = (item["awards_count"] / total_awards) if total_awards else None
+            item["share_amount_pct"] = (item["amount_uyu"] / total_amount_uyu) if total_amount_uyu > 0 else None
+
+        top_1_share = self._supplier_share_sum(top_suppliers, metric_basis=metric_basis, count=1)
+        top_3_share = self._supplier_share_sum(top_suppliers, metric_basis=metric_basis, count=3)
+        top_5_share = self._supplier_share_sum(top_suppliers, metric_basis=metric_basis, count=5)
+        level = self._classify_concentration_level(
+            total_awards=total_awards,
+            supplier_count=supplier_count,
+            top_1_share=top_1_share,
+            top_3_share=top_3_share,
+        )
+        coverage_status = "sufficient" if total_awards >= 5 and supplier_count >= 3 else "partial" if total_awards > 0 else "insufficient"
+        amount_coverage_ratio = (awards_with_amount / total_awards) if total_awards else 0.0
+        warnings = self._competitor_concentration_warnings(
+            total_awards=total_awards,
+            supplier_count=supplier_count,
+            amount_coverage_ratio=amount_coverage_ratio,
+            organization_filter_applied=bool(normalized_org_name),
+        )
+
+        return ProductCompetitorConcentrationResponse(
+            meta={
+                "generated_at": datetime.now(UTC).isoformat(),
+                "tender_id": tender_id,
+                "tender_title": tender_title,
+                "organization_scope": effective_org_name or "Sin filtro de organismo",
+                "window_months": effective_window,
+            },
+            concentration_summary=ProductCompetitorConcentrationSummary(
+                level=level,
+                metric_basis=metric_basis,
+                total_awards_considered=total_awards,
+                total_amount_uyu=total_amount_uyu if total_amount_uyu > 0 else None,
+                supplier_count=supplier_count,
+                top_1_share=top_1_share,
+                top_3_share=top_3_share,
+                top_5_share=top_5_share,
+            ),
+            top_suppliers=[
+                ProductCompetitorConcentrationTopSupplierItem(
+                    supplier_view_id=item["supplier_view_id"],
+                    entity_id=item["entity_id"],
+                    supplier_tax_id=item["supplier_tax_id"],
+                    supplier_name=item["supplier_name"],
+                    awards_count=item["awards_count"],
+                    amount_uyu=item["amount_uyu"] if total_amount_uyu > 0 else None,
+                    share_amount_pct=item["share_amount_pct"],
+                    share_count_pct=item["share_count_pct"],
+                    latest_award_at=item["latest_award_at"],
+                    latest_source_url=item["latest_source_url"],
+                )
+                for item in top_suppliers[:10]
+            ],
+            coverage=ProductCompetitorConcentrationCoverage(
+                status=coverage_status if level != "insufficient" else "insufficient",
+                window_months=effective_window,
+                organization_filter_applied=bool(normalized_org_name),
+                amount_coverage_ratio=amount_coverage_ratio,
+                awards_with_amount=awards_with_amount,
+                awards_without_amount=awards_without_amount,
+            ),
+            warnings=warnings,
+            disclaimers=[
+                "La concentracion observada describe adjudicaciones historicas; no implica colusion ni irregularidad.",
+                "Sin filtro de organismo o con muestra chica, la lectura debe tomarse como referencia descriptiva y no concluyente.",
+            ],
+            actions=ProductCompetitorConcentrationActions(
+                product_href=f"/product-v2/#/tender/{tender_id}" if tender_id else None,
+                graph_href=f"/graph-v1/?tender_id={tender_id}" if tender_id else None,
             ),
         )
 
@@ -2140,6 +2311,95 @@ class ProductTenderQueryService:
             ),
             evidence_items,
         )
+
+    def _load_competitor_supplier_bindings(self, session, awards: list[SupplierAwardHistory]) -> dict[str, dict[str, str | None]]:
+        tax_ids = sorted({self._normalize_rut(award.supplier_tax_id) for award in awards if self._normalize_rut(award.supplier_tax_id)})
+        if not tax_ids:
+            return {}
+        rows = session.execute(
+            select(
+                SupplierView.id,
+                SupplierView.entity_id,
+                SupplierView.supplier_tax_id,
+                SupplierView.canonical_name,
+                EntityIdentifier.normalized_value,
+            )
+            .select_from(SupplierView)
+            .join(
+                EntityIdentifier,
+                and_(
+                    EntityIdentifier.entity_id == SupplierView.entity_id,
+                    EntityIdentifier.scheme_code == "rut_uy",
+                    EntityIdentifier.is_active.is_(True),
+                ),
+                isouter=True,
+            )
+            .where(
+                or_(
+                    SupplierView.supplier_tax_id.in_(tax_ids),
+                    EntityIdentifier.normalized_value.in_(tax_ids),
+                )
+            )
+        ).all()
+        bindings: dict[str, dict[str, str | None]] = {}
+        for row in rows:
+            for key in {self._normalize_rut(row.supplier_tax_id), self._normalize_rut(row.normalized_value)}:
+                if not key:
+                    continue
+                bindings[key] = {
+                    "supplier_view_id": str(row.id),
+                    "entity_id": str(row.entity_id),
+                    "supplier_name": row.canonical_name,
+                }
+        return bindings
+
+    def _supplier_share_sum(self, items: list[dict], *, metric_basis: str, count: int) -> float | None:
+        selected = items[:count]
+        if not selected:
+            return None
+        if metric_basis == "amount":
+            shares = [item.get("share_amount_pct") for item in selected if item.get("share_amount_pct") is not None]
+        else:
+            shares = [item.get("share_count_pct") for item in selected if item.get("share_count_pct") is not None]
+        return sum(shares) if shares else None
+
+    def _classify_concentration_level(
+        self,
+        *,
+        total_awards: int,
+        supplier_count: int,
+        top_1_share: float | None,
+        top_3_share: float | None,
+    ) -> str:
+        if total_awards < 5 or supplier_count < 3:
+            return "insufficient"
+        top1 = float(top_1_share or 0.0)
+        top3 = float(top_3_share or 0.0)
+        if top1 >= 0.6 or top3 >= 0.85:
+            return "high"
+        if top1 >= 0.4 or top3 >= 0.65:
+            return "medium"
+        return "low"
+
+    def _competitor_concentration_warnings(
+        self,
+        *,
+        total_awards: int,
+        supplier_count: int,
+        amount_coverage_ratio: float,
+        organization_filter_applied: bool,
+    ) -> list[str]:
+        warnings: list[str] = []
+        if total_awards == 0:
+            warnings.append("No hay adjudicaciones observadas para el criterio actual.")
+            return warnings
+        if total_awards < 5 or supplier_count < 3:
+            warnings.append("La muestra es chica para inferir una lectura robusta de concentracion.")
+        if not organization_filter_applied:
+            warnings.append("No hay filtro exacto de organismo; la lectura mezcla universos mas amplios.")
+        if amount_coverage_ratio < 0.8:
+            warnings.append("Una parte relevante de las adjudicaciones no tiene monto normalizado; la concentracion por monto es parcial.")
+        return warnings
 
     def _get_procurement_type_taxonomy(self) -> ProductTaxonomyTreeResponse:
         with self._session_manager.session() as session:

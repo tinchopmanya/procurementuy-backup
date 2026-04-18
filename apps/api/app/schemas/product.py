@@ -334,6 +334,54 @@ class ProductRiskRadarResponse(BaseModel):
     actions: ProductRiskRadarActions
 
 
+class ProductCompetitorConcentrationTopSupplierItem(BaseModel):
+    supplier_view_id: str | None = None
+    entity_id: str | None = None
+    supplier_tax_id: str | None = None
+    supplier_name: str
+    awards_count: int = 0
+    amount_uyu: float | None = None
+    share_amount_pct: float | None = None
+    share_count_pct: float | None = None
+    latest_award_at: datetime | None = None
+    latest_source_url: str | None = None
+
+
+class ProductCompetitorConcentrationSummary(BaseModel):
+    level: str
+    metric_basis: str
+    total_awards_considered: int = 0
+    total_amount_uyu: float | None = None
+    supplier_count: int = 0
+    top_1_share: float | None = None
+    top_3_share: float | None = None
+    top_5_share: float | None = None
+
+
+class ProductCompetitorConcentrationCoverage(BaseModel):
+    status: str
+    window_months: int
+    organization_filter_applied: bool = False
+    amount_coverage_ratio: float = 0.0
+    awards_with_amount: int = 0
+    awards_without_amount: int = 0
+
+
+class ProductCompetitorConcentrationActions(BaseModel):
+    product_href: str | None = None
+    graph_href: str | None = None
+
+
+class ProductCompetitorConcentrationResponse(BaseModel):
+    meta: dict[str, str | int | None]
+    concentration_summary: ProductCompetitorConcentrationSummary
+    top_suppliers: list[ProductCompetitorConcentrationTopSupplierItem] = Field(default_factory=list)
+    coverage: ProductCompetitorConcentrationCoverage
+    warnings: list[str] = Field(default_factory=list)
+    disclaimers: list[str] = Field(default_factory=list)
+    actions: ProductCompetitorConcentrationActions
+
+
 class ProductTaxonomyNode(BaseModel):
     id: str
     code: str

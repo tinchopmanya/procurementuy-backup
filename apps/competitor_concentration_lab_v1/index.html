@@ -35,9 +35,8 @@
       select,button { border: 1px solid var(--line); border-radius: 11px; padding: 8px 10px; background: #102036; color: var(--text); font: inherit; }
       button { cursor: pointer; }
       button.primary { background: #17395a; border-color: #4b80ba; }
-      .grid-2, .grid-3, .grid-4 { display: grid; gap: 10px; }
+      .grid-2, .grid-4 { display: grid; gap: 10px; }
       .grid-2 { grid-template-columns: repeat(2, minmax(0,1fr)); }
-      .grid-3 { grid-template-columns: repeat(3, minmax(0,1fr)); }
       .grid-4 { grid-template-columns: repeat(4, minmax(0,1fr)); }
       .card,.metric,.row { border: 1px solid var(--line); border-radius: 12px; background: var(--panel-soft); }
       .card { padding: 12px; }
@@ -55,9 +54,7 @@
       .empty,.loading,.error { border: 1px dashed var(--line); border-radius: 12px; padding: 14px; color: var(--muted); }
       .error { color: var(--risk); }
       a { color: var(--brand); text-decoration: none; font-weight: 600; }
-      @media (max-width: 980px) {
-        .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
-      }
+      @media (max-width: 980px) { .grid-2, .grid-4 { grid-template-columns: 1fr; } }
     </style>
   </head>
   <body>
@@ -65,17 +62,17 @@
       <main class="shell">
         <section class="panel">
           <div class="panel-body">
-            <div class="kicker">Competitor concentration lab</div>
-            <h1>competitor_concentration_lab_v1 · prototipo aislado</h1>
-            <p class="helper">Laboratorio standalone de concentración competitiva y recurrencia de ganadores para estrategia comercial en procurement.</p>
+            <div class="kicker">Competitor concentration</div>
+            <h1>competitor_concentration_lab_v1 · concentracion descriptiva</h1>
+            <p class="helper">Slice aislado para observar qué tan concentradas aparecen las adjudicaciones en un contexto dado. Live es el default; demo queda como opt-in. No implica colusión ni irregularidad.</p>
             <div class="toolbar">
               <label>Modo
                 <select id="mode-select">
+                  <option value="live">live</option>
                   <option value="demo">demo</option>
-                  <option value="live_not_implemented">live_not_implemented</option>
                 </select>
               </label>
-              <button id="reload-btn" class="primary" type="button">Actualizar análisis</button>
+              <button id="reload-btn" class="primary" type="button">Actualizar analisis</button>
             </div>
             <div id="status" class="helper">Estado: listo</div>
           </div>
@@ -92,6 +89,7 @@
       (function bootstrapCompetitorConcentrationV1() {
         const appEl = document.getElementById("app");
         const statusEl = document.getElementById("status");
+        const modeSelect = document.getElementById("mode-select");
 
         function escapeHtml(value) {
           return String(value ?? "")
@@ -102,10 +100,16 @@
             .replaceAll("'", "&#39;");
         }
 
-        function formatPct(value) {
+        function pct(value) {
           const n = Number(value);
           if (!Number.isFinite(n)) return "Sin dato";
           return `${(n * 100).toFixed(1)}%`;
+        }
+
+        function money(value) {
+          const n = Number(value);
+          if (!Number.isFinite(n)) return "Sin dato";
+          return new Intl.NumberFormat("es-UY", { style: "currency", currency: "UYU", maximumFractionDigits: 0 }).format(n);
         }
 
         function toneClass(tone) {
@@ -125,37 +129,50 @@
             <section class="panel">
               <div class="panel-body grid-2">
                 <article class="card">
-                  <div class="kicker">Resumen de concentración</div>
-                  <h2>${escapeHtml(model.meta.category)}</h2>
-                  <p class="helper">Periodo: ${escapeHtml(model.meta.analysis_period)} · Alcance: ${escapeHtml(model.meta.organization_scope)}</p>
+                  <div class="kicker">Resumen</div>
+                  <h2>${escapeHtml(model.meta.tender_title || model.meta.organization_scope)}</h2>
+                  <p class="helper">Alcance: ${escapeHtml(model.meta.organization_scope)} · Ventana: ${escapeHtml(model.meta.window_months)} meses</p>
                   <div class="chips">
-                    <span class="chip ${toneClass(model.summary.concentration_tone)}">Concentración ${escapeHtml(model.summary.concentration_level)}</span>
-                    <span class="chip watch">Data ${escapeHtml(model.summary.data_strength)}</span>
+                    <span class="chip ${toneClass(model.summary.level_tone)}">Concentracion ${escapeHtml(model.summary.level_label)}</span>
+                    <span class="chip watch">Base ${escapeHtml(model.summary.metric_basis)}</span>
                   </div>
-                  <p class="helper">Ganador recurrente: <strong>${escapeHtml(model.summary.recurring_winner)}</strong> con ${escapeHtml(model.summary.recurring_winner_wins)} adjudicaciones (${escapeHtml(formatPct(model.summary.recurring_winner_share))}).</p>
+                  <div class="grid-4" style="margin-top: 10px;">
+                    <div class="metric"><small>Adjudicaciones</small><strong>${escapeHtml(model.summary.total_awards_considered)}</strong></div>
+                    <div class="metric"><small>Suppliers</small><strong>${escapeHtml(model.summary.supplier_count)}</strong></div>
+                    <div class="metric"><small>Top 1</small><strong>${escapeHtml(pct(model.summary.top_1_share))}</strong></div>
+                    <div class="metric"><small>Top 3</small><strong>${escapeHtml(pct(model.summary.top_3_share))}</strong></div>
+                  </div>
                 </article>
+
                 <article class="card">
-                  <div class="kicker">Lectura de producto</div>
-                  <h3>Dato histórico vs hipótesis comercial</h3>
-                  <p class="helper"><strong>Dato histórico:</strong> ${escapeHtml(model.product_reading.historical_fact)}</p>
-                  <p class="helper"><strong>Señal interpretativa:</strong> ${escapeHtml(model.product_reading.interpretative_signal)}</p>
-                  <p class="helper"><strong>Advertencia comercial:</strong> ${escapeHtml(model.product_reading.commercial_warning)}</p>
+                  <div class="kicker">Universo observado</div>
+                  <h3>Coverage y contexto</h3>
+                  <div class="grid-4" style="margin-top: 10px;">
+                    <div class="metric"><small>Coverage</small><strong>${escapeHtml(model.coverage.status_label)}</strong></div>
+                    <div class="metric"><small>Con monto</small><strong>${escapeHtml(model.coverage.awards_with_amount)}</strong></div>
+                    <div class="metric"><small>Sin monto</small><strong>${escapeHtml(model.coverage.awards_without_amount)}</strong></div>
+                    <div class="metric"><small>Ratio monto</small><strong>${escapeHtml(pct(model.coverage.amount_coverage_ratio))}</strong></div>
+                  </div>
+                  <p class="helper">${model.summary.total_amount_uyu !== null ? `Monto total observado: ${escapeHtml(money(model.summary.total_amount_uyu))}` : "No hay base suficiente para una lectura robusta por monto."}</p>
                 </article>
               </div>
             </section>
 
             <section class="panel">
               <div class="panel-body">
-                <div class="kicker">Top competidores</div>
-                ${model.ranking.flags.empty ? `<div class="empty">Sin ranking suficiente para evaluar concentración.</div>` : `
+                <div class="kicker">Top suppliers observados</div>
+                ${model.flags.no_data ? `<div class="empty">No hay adjudicaciones observadas para este criterio.</div>` : `
                   <div class="list">
-                    ${model.ranking.items.map((item, index) => `
+                    ${model.top_suppliers.map((item, index) => `
                       <div class="row">
                         <div class="row-head">
                           <strong>#${index + 1} ${escapeHtml(item.supplier_name)}</strong>
-                          <span class="chip ${toneClass(item.dominance_tone)}">Dominancia ${escapeHtml(item.dominance_signal)}</span>
+                          <span>${escapeHtml(pct(item.share_amount_pct !== null ? item.share_amount_pct : item.share_count_pct))}</span>
                         </div>
-                        <div class="helper">Wins: ${escapeHtml(item.wins)} · Share estimado: ${escapeHtml(formatPct(item.share))} · Última actividad: ${escapeHtml(formatDate(item.last_award_at))}</div>
+                        <div class="helper">Awards: ${escapeHtml(item.awards_count)} · Share por cantidad: ${escapeHtml(pct(item.share_count_pct))}</div>
+                        <div class="helper">Share por monto: ${escapeHtml(pct(item.share_amount_pct))} · Monto observado: ${escapeHtml(money(item.amount_uyu))}</div>
+                        <div class="helper">Ultima adjudicacion: ${escapeHtml(formatDate(item.latest_award_at))}</div>
+                        ${item.latest_source_url ? `<div class="helper"><a href="${escapeHtml(item.latest_source_url)}" target="_blank" rel="noreferrer">Abrir fuente reciente</a></div>` : ""}
                       </div>
                     `).join("")}
                   </div>
@@ -164,41 +181,16 @@
             </section>
 
             <section class="panel">
-              <div class="panel-body grid-2">
-                <article class="card">
-                  <div class="kicker">Incumbencia y dependencia</div>
-                  <h3>Hotspots por organismo/categoría</h3>
-                  ${model.dependency_hotspots.flags.empty ? `<div class="empty">Sin hotspots de dependencia para esta cobertura.</div>` : `
-                    <div class="list">
-                      ${model.dependency_hotspots.items.map((spot) => `
-                        <div class="row">
-                          <div class="row-head">
-                            <strong>${escapeHtml(spot.organization)}</strong>
-                            <span>${escapeHtml(formatPct(spot.top_supplier_share))}</span>
-                          </div>
-                          <div class="helper">${escapeHtml(spot.category)} · Top supplier: ${escapeHtml(spot.top_supplier)}</div>
-                          <div class="helper">${escapeHtml(spot.warning)}</div>
-                        </div>
-                      `).join("")}
-                    </div>
-                  `}
-                </article>
-
-                <article class="card">
-                  <div class="kicker">Warnings comerciales</div>
-                  ${model.commercial_warnings.length ? `
-                    <div class="list">
-                      ${model.commercial_warnings.map((warning) => `<div class="row helper">${escapeHtml(warning)}</div>`).join("")}
-                    </div>
-                  ` : `<div class="empty">Sin warnings adicionales.</div>`}
-                  <div class="chips" style="margin-top: 10px;">
-                    <span class="chip ${model.flags.partial_coverage ? 'watch' : 'ok'}">Cobertura ${model.flags.partial_coverage ? 'parcial' : 'fuerte'}</span>
-                  </div>
-                  <div class="list" style="margin-top: 10px;">
-                    ${model.disclaimers.map((item) => `<div class="row helper">${escapeHtml(item)}</div>`).join("")}
-                  </div>
-                  <div class="helper" style="margin-top: 8px;"><a href="${escapeHtml(model.actions.product_v2_href)}" target="_blank" rel="noreferrer">Ir a product-v2 (conceptual)</a> · <a href="${escapeHtml(model.actions.graph_v1_href)}" target="_blank" rel="noreferrer">Ir a graph-v1 (conceptual)</a></div>
-                </article>
+              <div class="panel-body">
+                <div class="kicker">Warnings y disclaimers</div>
+                ${model.warnings.length ? `<div class="list">${model.warnings.map((item) => `<div class="row helper">${escapeHtml(item)}</div>`).join("")}</div>` : `<div class="empty">Sin warnings adicionales.</div>`}
+                <div class="list" style="margin-top: 10px;">
+                  ${model.disclaimers.map((item) => `<div class="row helper">${escapeHtml(item)}</div>`).join("")}
+                </div>
+                <div class="helper" style="margin-top: 8px;">
+                  ${model.actions.product_href ? `<a href="${escapeHtml(model.actions.product_href)}" target="_blank" rel="noreferrer">Abrir tender</a>` : "Sin link directo al tender"}
+                  ${model.actions.graph_href ? ` · <a href="${escapeHtml(model.actions.graph_href)}" target="_blank" rel="noreferrer">Ver en grafo</a>` : ""}
+                </div>
               </div>
             </section>
           `;
@@ -209,9 +201,9 @@
         }
 
         async function load() {
-          const mode = document.getElementById("mode-select").value;
+          const mode = modeSelect.value;
           statusEl.textContent = `Estado: cargando (${mode})`;
-          appEl.innerHTML = `<section class="panel"><div class="panel-body"><div class="loading">Cargando competitor concentration lab...</div></div></section>`;
+          appEl.innerHTML = `<section class="panel"><div class="panel-body"><div class="loading">Cargando competitor concentration...</div></div></section>`;
           try {
             const raw = await window.CompetitorConcentrationV1DataProvider.getCompetitorConcentrationData({ mode });
             const model = window.CompetitorConcentrationV1Adapters.adaptCompetitorConcentration(raw);
@@ -223,8 +215,11 @@
           }
         }
 
+        const urlMode = window.CompetitorConcentrationV1DataProvider.currentMode();
+        modeSelect.value = urlMode === "demo" ? "demo" : "live";
+
         document.getElementById("reload-btn").addEventListener("click", () => load());
-        document.getElementById("mode-select").addEventListener("change", () => load());
+        modeSelect.addEventListener("change", () => load());
         load();
       })();
     </script>

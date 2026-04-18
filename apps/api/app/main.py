@@ -18,6 +18,7 @@ GRAPH_WEB_V1_DIR = Path(__file__).resolve().parents[2] / "graph_web_v1"
 SUPPLIER_WEB_V2_DIR = Path(__file__).resolve().parents[2] / "supplier_web_v2"
 AWARD_PRICE_BENCHMARK_LAB_V1_DIR = Path(__file__).resolve().parents[2] / "award_price_benchmark_lab_v1"
 RISK_RADAR_WEB_V2_DIR = Path(__file__).resolve().parents[2] / "risk_radar_web_v2"
+COMPETITOR_CONCENTRATION_LAB_V1_DIR = Path(__file__).resolve().parents[2] / "competitor_concentration_lab_v1"
 
 
 def _render_shell(index_path: Path) -> HTMLResponse:
@@ -106,6 +107,18 @@ def create_app() -> FastAPI:
             return _render_shell(RISK_RADAR_WEB_V2_DIR / "index.html")
 
         application.mount("/risk-radar-v2", StaticFiles(directory=RISK_RADAR_WEB_V2_DIR, html=True), name="risk-radar-v2")
+    if COMPETITOR_CONCENTRATION_LAB_V1_DIR.exists():
+        @application.get("/competitor-concentration-v1", include_in_schema=False)
+        @application.get("/competitor-concentration-v1/", include_in_schema=False)
+        @application.get("/competitor-concentration-v1/index.html", include_in_schema=False)
+        def competitor_concentration_shell_v1() -> HTMLResponse:
+            return _render_shell(COMPETITOR_CONCENTRATION_LAB_V1_DIR / "index.html")
+
+        application.mount(
+            "/competitor-concentration-v1",
+            StaticFiles(directory=COMPETITOR_CONCENTRATION_LAB_V1_DIR, html=True),
+            name="competitor-concentration-v1",
+        )
     return application
 
 

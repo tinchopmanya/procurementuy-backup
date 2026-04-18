@@ -69,7 +69,8 @@ Estado operativo del gate de backfill:
 - milestone completado: reproyección interna de graph sobre `Entity` + `SupplierView`, preservando `graph-v1` a nivel de surface y contrato
 - milestone completado: consolidación prudente de `award_price_benchmark_lab_v1` como benchmark histórico usable, con sample-size y warnings explícitos
 - milestone completado: consolidación prudente de `risk_radar_web_v2` como radar operativo usable, con evidencia, coverage y warnings explícitos
-- siguiente milestone real: evaluar `competitor_concentration_lab_v1` como próximo slice acotado y evidence-first de producto
+- milestone completado: consolidación prudente de `competitor_concentration_lab_v1` como lectura descriptiva de concentración observada, con coverage y warnings explícitos
+- siguiente milestone real: evaluar `import_cost_estimator_v1` como próximo slice acotado de contexto/costo proxy
 
 ## F. Criterio de done
 
