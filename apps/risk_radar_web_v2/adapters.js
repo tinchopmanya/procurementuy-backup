@@ -4,122 +4,92 @@
     return normalized || fallback;
   }
 
-  function nullableText(value) {
-    const normalized = value === null || value === undefined ? "" : String(value).trim();
-    return normalized || null;
+  function severityTone(value) {
+    const level = text(value, "insufficient").toLowerCase();
+    if (level === "high") return "high";
+    if (level === "medium") return "medium";
+    if (level === "low") return "low";
+    return "medium";
   }
 
-  function asArray(value) {
-    return Array.isArray(value) ? value : [];
+  function severityLabel(value) {
+    const level = text(value, "insufficient").toLowerCase();
+    if (level === "high") return "alta";
+    if (level === "medium") return "media";
+    if (level === "low") return "baja";
+    return "insuficiente";
   }
 
-  function number(value, fallback = 0) {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : fallback;
+  function coverageLabel(value) {
+    const level = text(value, "insufficient").toLowerCase();
+    if (level === "sufficient") return "suficiente";
+    if (level === "partial") return "parcial";
+    return "insuficiente";
   }
 
-  function normalizedSeverity(value) {
-    const severity = text(value, "media").toLowerCase();
-    if (["alta", "media", "baja"].includes(severity)) return severity;
-    return "media";
-  }
-
-  function normalizedCoverage(value) {
-    const coverage = text(value, "incompleta").toLowerCase();
-    if (["suficiente", "parcial", "incompleta"].includes(coverage)) return coverage;
-    return "incompleta";
-  }
-
-  function normalizedRiskType(value) {
-    const riskType = text(value, "evidencia_incompleta").toLowerCase();
-    const catalog = new Set([
-      "multa_penalidad",
-      "garantia",
-      "plazo",
-      "requisito_excluyente",
-      "evidencia_incompleta",
-      "condicion_comercial",
-    ]);
-    return catalog.has(riskType) ? riskType : "evidencia_incompleta";
-  }
-
-  function adaptRiskItem(raw) {
-    const tenderId = text(raw?.tender_id, "sin-tender-id");
-    const riskType = normalizedRiskType(raw?.primary_risk_type);
-    const severity = normalizedSeverity(raw?.severity);
-    const coverage = normalizedCoverage(raw?.coverage_status);
-    const traceability = raw?.traceability || {};
+  function adaptRiskRadarV2(raw) {
+    const summary = raw?.risk_summary || {};
+    const coverage = raw?.coverage || {};
+    const riskSignals = Array.isArray(raw?.risk_signals) ? raw.risk_signals : [];
+    const evidence = Array.isArray(raw?.evidence) ? raw.evidence : [];
 
     return {
-      tender_id: tenderId,
-      tender_title: text(raw?.tender_title, "Licitación sin título"),
-      org_name: text(raw?.org_name, "Organismo sin dato"),
-      published_at: nullableText(raw?.published_at),
-      deadline_at: nullableText(raw?.deadline_at),
-      risk_score: Math.max(0, Math.min(100, number(raw?.risk_score, 0))),
-      primary_risk_type: riskType,
-      severity,
-      coverage_status: coverage,
-      traceability: {
-        reason_codes: asArray(traceability.reason_codes).map((item) => text(item, "sin_codigo")),
-        best_snippet: nullableText(traceability.best_snippet),
-        source_label: nullableText(traceability.source_label),
-        page_from: traceability.page_from ?? null,
+      meta: {
+        generated_at: text(raw?.meta?.generated_at),
+        tender_id: text(raw?.meta?.tender_id, ""),
+        tender_title: text(raw?.meta?.tender_title),
+        organization_name: text(raw?.meta?.organization_name),
       },
+      risk_summary: {
+        level: text(summary.level, "insufficient"),
+        level_label: severityLabel(summary.level),
+        level_tone: severityTone(summary.level),
+        observed_signals: Number(summary.observed_signals || 0),
+        high_signals: Number(summary.high_signals || 0),
+        medium_signals: Number(summary.medium_signals || 0),
+        low_signals: Number(summary.low_signals || 0),
+      },
+      risk_signals: riskSignals.map((signal) => ({
+        signal_type: text(signal?.signal_type),
+        title: text(signal?.title),
+        severity: text(signal?.severity, "insufficient"),
+        severity_label: severityLabel(signal?.severity),
+        severity_tone: severityTone(signal?.severity),
+        status: text(signal?.status),
+        summary: text(signal?.summary),
+        evidence_ids: Array.isArray(signal?.evidence_ids) ? signal.evidence_ids.map((item) => text(item, "")) : [],
+      })),
+      evidence: evidence.map((item) => ({
+        evidence_id: text(item?.evidence_id, ""),
+        signal_type: text(item?.signal_type),
+        label: text(item?.label),
+        snippet: text(item?.snippet, ""),
+        document_id: text(item?.document_id, ""),
+        document_title: text(item?.document_title, ""),
+        page_from: item?.page_from ?? null,
+        page_to: item?.page_to ?? null,
+        source_label: text(item?.source_label, ""),
+        source_url: text(item?.source_url, ""),
+        evidence_kind: text(item?.evidence_kind),
+      })),
+      coverage: {
+        status: text(coverage.status, "insufficient"),
+        status_label: coverageLabel(coverage.status),
+        documents_total: Number(coverage.documents_total || 0),
+        documents_parsed: Number(coverage.documents_parsed || 0),
+        extraction_completeness: text(coverage.extraction_completeness, "none"),
+        analyzed_signal_types: Array.isArray(coverage.analyzed_signal_types) ? coverage.analyzed_signal_types.map((item) => text(item)) : [],
+        missing_signal_types: Array.isArray(coverage.missing_signal_types) ? coverage.missing_signal_types.map((item) => text(item)) : [],
+      },
+      warnings: Array.isArray(raw?.warnings) ? raw.warnings.map((item) => text(item)) : [],
+      disclaimers: Array.isArray(raw?.disclaimers) ? raw.disclaimers.map((item) => text(item)) : [],
       actions: {
-        dossier_href: `/product-v2/#/tender/${encodeURIComponent(tenderId)}?section=dossier`,
-        evidence_href: `/product-v2/#/tender/${encodeURIComponent(tenderId)}?section=documents`,
-        graph_href: `/graph-v1/?tender_id=${encodeURIComponent(tenderId)}`,
+        tender_href: text(raw?.actions?.tender_href, ""),
+        evidence_href: text(raw?.actions?.evidence_href, ""),
+        graph_href: text(raw?.actions?.graph_href, ""),
       },
       flags: {
-        weak_traceability: !traceability.best_snippet,
-        incomplete_coverage: coverage !== "suficiente",
-      },
-    };
-  }
-
-  function buildFilterOptions(items) {
-    const severities = [...new Set(items.map((item) => item.severity))].sort();
-    const riskTypes = [...new Set(items.map((item) => item.primary_risk_type))].sort();
-    const orgs = [...new Set(items.map((item) => item.org_name))].sort();
-    const coverages = [...new Set(items.map((item) => item.coverage_status))].sort();
-    return {
-      severities,
-      risk_types: riskTypes,
-      orgs,
-      coverages,
-    };
-  }
-
-  function applyFilters(items, filters) {
-    return items.filter((item) => {
-      if (filters.severity && item.severity !== filters.severity) return false;
-      if (filters.risk_type && item.primary_risk_type !== filters.risk_type) return false;
-      if (filters.org_name && item.org_name !== filters.org_name) return false;
-      if (filters.coverage_status && item.coverage_status !== filters.coverage_status) return false;
-      if (filters.date_from && item.published_at && new Date(item.published_at) < new Date(filters.date_from)) return false;
-      if (filters.date_to && item.published_at && new Date(item.published_at) > new Date(`${filters.date_to}T23:59:59Z`)) return false;
-      return true;
-    });
-  }
-
-  function adaptRiskRadarV2(raw, filters = {}) {
-    const items = asArray(raw?.items)
-      .map(adaptRiskItem)
-      .sort((left, right) => right.risk_score - left.risk_score);
-    const filteredItems = applyFilters(items, filters);
-
-    return {
-      fetched_at: nullableText(raw?.fetched_at),
-      filters,
-      filter_options: buildFilterOptions(items),
-      items: filteredItems,
-      totals: {
-        all: items.length,
-        filtered: filteredItems.length,
-      },
-      flags: {
-        empty: filteredItems.length === 0,
+        no_data: riskSignals.length === 0,
       },
     };
   }

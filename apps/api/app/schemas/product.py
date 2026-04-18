@@ -277,6 +277,63 @@ class ProductAwardPriceBenchmarkResponse(BaseModel):
     actions: ProductAwardPriceBenchmarkActions
 
 
+class ProductRiskRadarEvidenceItem(BaseModel):
+    evidence_id: str
+    signal_type: str
+    label: str
+    snippet: str | None = None
+    document_id: str | None = None
+    document_title: str | None = None
+    page_from: int | None = None
+    page_to: int | None = None
+    source_label: str | None = None
+    source_url: str | None = None
+    evidence_kind: str
+
+
+class ProductRiskRadarSignalItem(BaseModel):
+    signal_type: str
+    title: str
+    severity: str
+    status: str
+    summary: str
+    evidence_ids: list[str] = Field(default_factory=list)
+
+
+class ProductRiskRadarSummary(BaseModel):
+    level: str
+    observed_signals: int = 0
+    high_signals: int = 0
+    medium_signals: int = 0
+    low_signals: int = 0
+
+
+class ProductRiskRadarCoverage(BaseModel):
+    status: str
+    documents_total: int = 0
+    documents_parsed: int = 0
+    extraction_completeness: str
+    analyzed_signal_types: list[str] = Field(default_factory=list)
+    missing_signal_types: list[str] = Field(default_factory=list)
+
+
+class ProductRiskRadarActions(BaseModel):
+    tender_href: str | None = None
+    evidence_href: str | None = None
+    graph_href: str | None = None
+
+
+class ProductRiskRadarResponse(BaseModel):
+    meta: dict[str, str | int | None]
+    risk_summary: ProductRiskRadarSummary
+    risk_signals: list[ProductRiskRadarSignalItem] = Field(default_factory=list)
+    evidence: list[ProductRiskRadarEvidenceItem] = Field(default_factory=list)
+    coverage: ProductRiskRadarCoverage
+    warnings: list[str] = Field(default_factory=list)
+    disclaimers: list[str] = Field(default_factory=list)
+    actions: ProductRiskRadarActions
+
+
 class ProductTaxonomyNode(BaseModel):
     id: str
     code: str

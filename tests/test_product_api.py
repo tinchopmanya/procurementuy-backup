@@ -528,6 +528,55 @@ def seed_award_benchmark_history(session_manager: StubSessionManager) -> None:
         session.commit()
 
 
+def seed_risk_radar_facts(session_manager: StubSessionManager) -> None:
+    with session_manager.session() as session:
+        document = session.scalar(select(Document).where(Document.file_name == "pliego_1.pdf"))
+        extraction_run = session.scalar(select(ExtractionRun))
+        assert document is not None
+        assert extraction_run is not None
+        session.add_all(
+            [
+                ExtractedFact(
+                    extraction_run_id=extraction_run.id,
+                    document_id=document.id,
+                    fact_name="guarantee_type",
+                    fact_value="Mantenimiento de oferta",
+                    fact_value_text="Garantia de mantenimiento de oferta",
+                    source_snippet="Garantia de mantenimiento de oferta del 5% durante toda la vigencia.",
+                    page_from=4,
+                    page_to=4,
+                    confidence=0.91,
+                    extractor_name="deterministic_rules_v1",
+                ),
+                ExtractedFact(
+                    extraction_run_id=extraction_run.id,
+                    document_id=document.id,
+                    fact_name="penalty_clause",
+                    fact_value="Multas por demora",
+                    fact_value_text="Multas por demora",
+                    source_snippet="Aplicaran multas diarias ante demoras superiores a 48 horas.",
+                    page_from=11,
+                    page_to=11,
+                    confidence=0.89,
+                    extractor_name="deterministic_rules_v1",
+                ),
+                ExtractedFact(
+                    extraction_run_id=extraction_run.id,
+                    document_id=document.id,
+                    fact_name="evaluation_criterion",
+                    fact_value="Menor precio",
+                    fact_value_text="Menor precio",
+                    source_snippet="El criterio principal de evaluacion sera el menor precio ofertado.",
+                    page_from=8,
+                    page_to=8,
+                    confidence=0.84,
+                    extractor_name="deterministic_rules_v1",
+                ),
+            ]
+        )
+        session.commit()
+
+
 def test_product_award_price_benchmark_returns_prudent_summary_for_sufficient_sample() -> None:
     session_manager = build_session_manager()
     seed_product_fixture(session_manager)
@@ -581,6 +630,55 @@ def test_product_award_price_benchmark_returns_no_data_without_claiming_signal()
     assert payload["benchmark_summary"]["confidence"] == "insufficient"
     assert payload["historical_series"] == []
     assert payload["warnings"] == ["No hay adjudicaciones observadas que cumplan el criterio actual."]
+
+
+def test_product_risk_radar_returns_signals_with_traceable_evidence() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    seed_risk_radar_facts(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/risk-radar?tender_id=arce-current-calls:product-1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["meta"]["tender_id"] == "arce-current-calls:product-1"
+    assert payload["risk_summary"]["level"] in {"high", "medium"}
+    assert payload["risk_signals"]
+    assert any(item["signal_type"] == "plazo_corto" for item in payload["risk_signals"])
+    assert any(item["signal_type"] == "garantia" for item in payload["risk_signals"])
+    assert any(item["signal_type"] == "multa_penalidad" for item in payload["risk_signals"])
+    assert payload["evidence"]
+    assert any(item["document_id"] for item in payload["evidence"] if item["signal_type"] != "plazo_corto")
+
+
+def test_product_risk_radar_marks_partial_coverage_when_documents_are_not_fully_parsed() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/risk-radar?tender_id=arce-current-calls:product-1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["coverage"]["status"] == "partial"
+    assert payload["warnings"]
+    assert any("cobertura documental es parcial" in item.lower() for item in payload["warnings"])
+
+
+def test_product_risk_radar_degrades_to_insufficient_when_no_documents_exist() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/risk-radar?tender_id=arce-current-calls:product-2")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["risk_summary"]["level"] == "insufficient"
+    assert payload["coverage"]["status"] == "insufficient"
+    assert any(item["evidence_kind"] == "tender_dates" for item in payload["evidence"])
+    assert any("no hay documentos visibles" in item.lower() for item in payload["warnings"])
 
 
 def test_product_document_summary_is_evidence_first_and_traceable() -> None:

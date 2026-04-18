@@ -21,6 +21,12 @@ from app.schemas.product import (
     ProductDocumentSummaryResponse,
     ProductFilterOption,
     ProductFilterOptionsResponse,
+    ProductRiskRadarActions,
+    ProductRiskRadarCoverage,
+    ProductRiskRadarEvidenceItem,
+    ProductRiskRadarResponse,
+    ProductRiskRadarSignalItem,
+    ProductRiskRadarSummary,
     ProductSupplierEvidenceSummary,
     ProductSupplierProfileResponse,
     ProductSupplierRecentAwardItem,
@@ -687,6 +693,127 @@ class ProductTenderQueryService:
             actions=ProductAwardPriceBenchmarkActions(
                 tender_href=f"/product-v2/#/tender/{tender_id}" if tender_id else None,
                 supplier_href=f"/supplier-v2/?rut={normalized_supplier_tax_id}" if normalized_supplier_tax_id else None,
+            ),
+        )
+
+    def get_risk_radar(
+        self,
+        *,
+        tender_id: str,
+        workspace_context: WorkspaceContext,
+    ) -> ProductRiskRadarResponse:
+        del workspace_context
+        with self._session_manager.session() as session:
+            tender = self._get_tender(session, tender_id)
+            organization_name = self._load_organization_name(session, tender.id)
+            documents = session.scalars(
+                select(Document)
+                .where(Document.tender_id == tender.id)
+                .order_by(Document.downloaded_at.desc(), Document.created_at.desc())
+            ).all()
+            facts = session.scalars(
+                select(ExtractedFact)
+                .join(Document, Document.id == ExtractedFact.document_id)
+                .where(Document.tender_id == tender.id)
+                .order_by(ExtractedFact.confidence.desc(), ExtractedFact.created_at.asc())
+            ).all()
+
+        parsed_documents = [document for document in documents if document.text_extraction_status in {"completed", "completed_partial"}]
+        coverage_status, extraction_completeness = self._classify_risk_radar_coverage(
+            documents_total=len(documents),
+            documents_parsed=len(parsed_documents),
+            facts_count=len(facts),
+        )
+
+        risk_signals: list[ProductRiskRadarSignalItem] = []
+        evidence_items: list[ProductRiskRadarEvidenceItem] = []
+        warnings: list[str] = []
+
+        signal_defs = [
+            ("plazo_corto", "Plazo corto para preparar oferta", self._build_deadline_signal(tender)),
+            ("garantia", "Garantia detectada", self._build_fact_signal(documents, facts, "guarantee_amount", "guarantee_type")),
+            ("multa_penalidad", "Penalidades o multas detectadas", self._build_fact_signal(documents, facts, "penalty_clause")),
+            ("criterio_evaluacion", "Criterio de evaluacion sensible", self._build_fact_signal(documents, facts, "evaluation_criterion")),
+        ]
+
+        analyzed_signal_types: list[str] = []
+        missing_signal_types: list[str] = []
+        for signal_type, title, result in signal_defs:
+            analyzed_signal_types.append(signal_type)
+            if result is None:
+                missing_signal_types.append(signal_type)
+                continue
+            signal, evidence = self._materialize_risk_signal(
+                signal_type=signal_type,
+                title=title,
+                result=result,
+            )
+            risk_signals.append(signal)
+            evidence_items.extend(evidence)
+
+        if coverage_status != "sufficient":
+            risk_signals.append(
+                ProductRiskRadarSignalItem(
+                    signal_type="cobertura_documental",
+                    title="Cobertura documental limitada",
+                    severity="medium" if documents else "insufficient",
+                    status="observed",
+                    summary=(
+                        "La cobertura documental es parcial; las senales observadas pueden ser incompletas."
+                        if documents
+                        else "No hay documentos visibles suficientes para sostener un analisis de riesgo confiable."
+                    ),
+                    evidence_ids=[],
+                )
+            )
+            warnings.append(
+                "La cobertura documental es parcial o incompleta; el radar no puede descartar riesgos no extraidos."
+            )
+
+        if not documents:
+            warnings.append("No hay documentos visibles para este tender en el contrato actual.")
+        elif not parsed_documents:
+            warnings.append("Hay documentos visibles, pero ninguno aparece parseado en la cobertura actual.")
+
+        if not risk_signals:
+            risk_level = "insufficient" if coverage_status != "sufficient" else "low"
+        else:
+            severity_order = {"insufficient": 3, "high": 2, "medium": 1, "low": 0}
+            risk_level = max(risk_signals, key=lambda item: severity_order.get(item.severity, -1)).severity
+
+        return ProductRiskRadarResponse(
+            meta={
+                "generated_at": datetime.now(UTC).isoformat(),
+                "tender_id": tender.external_id,
+                "tender_title": tender.title,
+                "organization_name": organization_name,
+            },
+            risk_summary=ProductRiskRadarSummary(
+                level=risk_level,
+                observed_signals=len([item for item in risk_signals if item.status == "observed"]),
+                high_signals=len([item for item in risk_signals if item.severity == "high"]),
+                medium_signals=len([item for item in risk_signals if item.severity == "medium"]),
+                low_signals=len([item for item in risk_signals if item.severity == "low"]),
+            ),
+            risk_signals=risk_signals,
+            evidence=evidence_items,
+            coverage=ProductRiskRadarCoverage(
+                status=coverage_status,
+                documents_total=len(documents),
+                documents_parsed=len(parsed_documents),
+                extraction_completeness=extraction_completeness,
+                analyzed_signal_types=analyzed_signal_types,
+                missing_signal_types=missing_signal_types,
+            ),
+            warnings=warnings,
+            disclaimers=[
+                "El radar muestra senales operativas observadas; no prueba fraude ni causalidad.",
+                "Sin cobertura documental suficiente, el radar degrada a warnings en lugar de inventar conclusiones.",
+            ],
+            actions=ProductRiskRadarActions(
+                tender_href=f"/product-v2/#/tender/{tender.external_id}",
+                evidence_href=f"/product-v2/#/tender/{tender.external_id}?section=evidence",
+                graph_href=f"/graph-v1/?tender_id={tender.external_id}",
             ),
         )
 
@@ -1899,6 +2026,120 @@ class ProductTenderQueryService:
         if supplier_filter_applied:
             warnings.append("El filtro por supplier achica la muestra y puede volverla menos representativa.")
         return warnings
+
+    def _classify_risk_radar_coverage(
+        self,
+        *,
+        documents_total: int,
+        documents_parsed: int,
+        facts_count: int,
+    ) -> tuple[str, str]:
+        if documents_total == 0:
+            return "insufficient", "none"
+        if documents_parsed == 0:
+            return "insufficient", "low"
+        if documents_parsed < documents_total or facts_count == 0:
+            return "partial", "partial"
+        return "sufficient", "high"
+
+    def _build_deadline_signal(self, tender: Tender) -> dict | None:
+        if tender.published_at is None or tender.closing_at is None:
+            return None
+        lead_days = max(0, int((tender.closing_at - tender.published_at).total_seconds() // 86400))
+        if lead_days > 14:
+            return None
+        severity = "high" if lead_days <= 7 else "medium"
+        return {
+            "severity": severity,
+            "summary": f"El plazo entre publicacion y cierre es de {lead_days} dias corridos.",
+            "evidence": [
+                {
+                    "label": "Metadata del tender",
+                    "snippet": f"Publicado {tender.published_at.date()} y cierre {tender.closing_at.date()}.",
+                    "document_id": None,
+                    "document_title": None,
+                    "page_from": None,
+                    "page_to": None,
+                    "source_label": "Metadata tender",
+                    "source_url": None,
+                    "evidence_kind": "tender_dates",
+                }
+            ],
+        }
+
+    def _build_fact_signal(self, documents: list[Document], facts: list[ExtractedFact], *fact_names: str) -> dict | None:
+        matching = [fact for fact in facts if fact.fact_name in fact_names]
+        if not matching:
+            return None
+        strongest = matching[0]
+        severity = "high" if strongest.fact_name == "penalty_clause" else "medium"
+        summary = {
+            "guarantee_amount": "Se detecto una referencia a garantia economica o de mantenimiento de oferta.",
+            "guarantee_type": "Se detecto una garantia exigida en el pliego.",
+            "penalty_clause": "Se detecto una clausula de multas, penalidades o rescision.",
+            "evaluation_criterion": "Se detecto un criterio de evaluacion que conviene revisar manualmente.",
+        }.get(strongest.fact_name, "Se detecto una señal operativa relevante en la documentacion.")
+        return {
+            "severity": severity,
+            "summary": summary,
+            "evidence": [
+                self._fact_to_risk_evidence(documents, fact)
+                for fact in matching[:3]
+            ],
+        }
+
+    def _fact_to_risk_evidence(self, documents: list[Document], fact: ExtractedFact) -> dict:
+        document = next((item for item in documents if item.id == fact.document_id), None)
+        return {
+            "label": SUMMARY_FACT_LABELS.get(fact.fact_name, fact.fact_name),
+            "snippet": self._compact_page_snippet(fact.source_snippet, limit=220),
+            "document_id": str(fact.document_id),
+            "document_title": document.title if document else None,
+            "page_from": fact.page_from,
+            "page_to": fact.page_to,
+            "source_label": document.document_type if document else "document",
+            "source_url": document.source_url if document else None,
+            "evidence_kind": "extracted_fact",
+        }
+
+    def _materialize_risk_signal(
+        self,
+        *,
+        signal_type: str,
+        title: str,
+        result: dict,
+    ) -> tuple[ProductRiskRadarSignalItem, list[ProductRiskRadarEvidenceItem]]:
+        evidence_ids: list[str] = []
+        evidence_items: list[ProductRiskRadarEvidenceItem] = []
+        for index, evidence in enumerate(result.get("evidence", []), start=1):
+            evidence_id = f"{signal_type}:{index}"
+            evidence_ids.append(evidence_id)
+            evidence_items.append(
+                ProductRiskRadarEvidenceItem(
+                    evidence_id=evidence_id,
+                    signal_type=signal_type,
+                    label=evidence.get("label") or title,
+                    snippet=evidence.get("snippet"),
+                    document_id=evidence.get("document_id"),
+                    document_title=evidence.get("document_title"),
+                    page_from=evidence.get("page_from"),
+                    page_to=evidence.get("page_to"),
+                    source_label=evidence.get("source_label"),
+                    source_url=evidence.get("source_url"),
+                    evidence_kind=evidence.get("evidence_kind") or "context",
+                )
+            )
+        return (
+            ProductRiskRadarSignalItem(
+                signal_type=signal_type,
+                title=title,
+                severity=result.get("severity") or "medium",
+                status="observed",
+                summary=result.get("summary") or title,
+                evidence_ids=evidence_ids,
+            ),
+            evidence_items,
+        )
 
     def _get_procurement_type_taxonomy(self) -> ProductTaxonomyTreeResponse:
         with self._session_manager.session() as session:

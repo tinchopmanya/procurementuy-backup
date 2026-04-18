@@ -27,6 +27,9 @@ def test_main_registers_original_and_v2_shell_routes() -> None:
         '"/award-price-benchmark-v1"',
         '"/award-price-benchmark-v1/"',
         '"/award-price-benchmark-v1/index.html"',
+        '"/risk-radar-v2"',
+        '"/risk-radar-v2/"',
+        '"/risk-radar-v2/index.html"',
     ):
         assert route in main_py
 
@@ -37,6 +40,7 @@ def test_main_registers_original_and_v2_shell_routes() -> None:
     assert 'application.mount("/graph-v1", StaticFiles(directory=GRAPH_WEB_V1_DIR, html=True), name="graph-web-v1")' in main_py
     assert 'application.mount(' in main_py
     assert '"/award-price-benchmark-v1"' in main_py
+    assert '"/risk-radar-v2"' in main_py
 
 
 def test_v2_shells_keep_real_fetch_flow_and_opt_in_demo_toggle() -> None:

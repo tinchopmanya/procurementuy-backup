@@ -15,6 +15,7 @@ from app.schemas.product import (
     ProductDocumentQuestionRequest,
     ProductDocumentSummaryResponse,
     ProductFilterOptionsResponse,
+    ProductRiskRadarResponse,
     ProductSupplierProfileResponse,
     ProductTaxonomyTreeResponse,
     ProductTenderDetailResponse,
@@ -89,6 +90,21 @@ def get_product_award_price_benchmark(
             window_months=window_months,
             workspace_context=workspace_context,
         )
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"status": "error", "service": "postgres", "detail": str(exc)},
+        ) from exc
+
+
+@router.get("/risk-radar", response_model=ProductRiskRadarResponse)
+def get_product_risk_radar(
+    tender_id: str = Query(...),
+    workspace_context: WorkspaceContext = Depends(get_product_workspace_context),
+    service: ProductTenderQueryService = Depends(get_product_tender_query_service),
+) -> ProductRiskRadarResponse:
+    try:
+        return service.get_risk_radar(tender_id=tender_id, workspace_context=workspace_context)
     except LookupError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
