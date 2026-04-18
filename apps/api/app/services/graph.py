@@ -6,13 +6,26 @@ from typing import Any
 
 from sqlalchemy import String, cast, select
 
+from app.services.identity import EntityResolutionService, IdentifierNormalizationError, normalize_rut_uy
 from app.schemas.graph import GraphEdge, GraphNode, GraphResponseMeta, ProcurementGraphResponse
-from procurement_db.models import Document, DocumentSegment, ExtractedFact, Organization, SupplierAwardHistory, Tender, TenderScore
+from procurement_db.models import (
+    Document,
+    DocumentSegment,
+    Entity,
+    EntityIdentifier,
+    ExtractedFact,
+    Organization,
+    SupplierAwardHistory,
+    SupplierView,
+    Tender,
+    TenderScore,
+)
 
 
 class GraphQueryService:
     def __init__(self, session_manager) -> None:
         self._session_manager = session_manager
+        self._entity_resolution_service = EntityResolutionService(session_manager)
 
     @staticmethod
     def _parse_uuid(value: str) -> uuid.UUID | None:
@@ -44,7 +57,25 @@ class GraphQueryService:
                 return {"node_type": node_type, "org_id": str(parsed_uuid), "focus_node_id": focus_node_id}
 
         if node_type == "supplier":
+            parsed_uuid = self._parse_uuid(raw_value)
+            if parsed_uuid:
+                return {
+                    "node_type": node_type,
+                    "entity_id": str(parsed_uuid),
+                    "supplier_view_id": str(parsed_uuid),
+                    "focus_node_id": focus_node_id,
+                }
             return {"node_type": node_type, "supplier_rut": raw_value, "focus_node_id": focus_node_id}
+
+        if node_type == "entity":
+            parsed_uuid = self._parse_uuid(raw_value)
+            if parsed_uuid:
+                return {"node_type": node_type, "entity_id": str(parsed_uuid), "focus_node_id": focus_node_id}
+
+        if node_type == "supplierview":
+            parsed_uuid = self._parse_uuid(raw_value)
+            if parsed_uuid:
+                return {"node_type": node_type, "supplier_view_id": str(parsed_uuid), "focus_node_id": focus_node_id}
 
         if node_type == "document":
             parsed_uuid = self._parse_uuid(raw_value)
@@ -160,6 +191,14 @@ class GraphQueryService:
             focus_context = self._resolve_focus_context(session, focus_node_id)
             supplier_rut = focus_context.get("supplier_rut") or supplier_rut
             org_id = focus_context.get("org_id") or org_id
+            resolved_entity_id = focus_context.get("entity_id")
+            resolved_supplier_view_id = focus_context.get("supplier_view_id")
+            supplier_identity = self._resolve_supplier_identity(
+                session,
+                supplier_rut=supplier_rut,
+                entity_id=resolved_entity_id,
+                supplier_view_id=resolved_supplier_view_id,
+            )
 
             if focus_context.get("node_type") in {"document", "fact", "award", "evidence"}:
                 depth = 2
@@ -168,6 +207,9 @@ class GraphQueryService:
             filters["supplier_rut"] = supplier_rut
             filters["org_id"] = org_id
             filters["depth"] = depth
+            if supplier_identity is not None:
+                filters["entity_id"] = supplier_identity["entity_id"]
+                filters["supplier_view_id"] = supplier_identity["supplier_view_id"]
 
             tender_query = select(Tender).order_by(Tender.published_at.desc().nullslast(), Tender.created_at.desc())
             focus_tender_ids = focus_context.get("tender_ids") or []
@@ -183,16 +225,19 @@ class GraphQueryService:
             tenders = session.scalars(tender_query.limit(limit)).all()
             tender_ids = [item.id for item in tenders]
 
-            if supplier_rut and tender_ids:
+            if supplier_identity is not None and tender_ids:
                 award_rows = session.scalars(
                     select(SupplierAwardHistory).where(
-                        SupplierAwardHistory.supplier_tax_id == supplier_rut,
+                        SupplierAwardHistory.supplier_tax_id.in_(supplier_identity["normalized_values"]),
                         SupplierAwardHistory.ocid.in_([item.external_id for item in tenders]),
                     )
                 ).all()
                 allowed_ocids = {row.ocid for row in award_rows}
                 tenders = [item for item in tenders if item.external_id in allowed_ocids]
                 tender_ids = [item.id for item in tenders]
+            elif supplier_rut:
+                tenders = []
+                tender_ids = []
 
             score_by_tender = {
                 row.tender_id: row
@@ -243,6 +288,7 @@ class GraphQueryService:
                 .order_by(SupplierAwardHistory.award_date.desc().nullslast(), SupplierAwardHistory.created_at.desc())
                 .limit(limit * 3)
             ).all() if tenders else []
+            supplier_binding_map = self._load_supplier_binding_map(session, award_rows)
 
         nodes: dict[str, GraphNode] = {}
         edges: dict[str, GraphEdge] = {}
@@ -421,7 +467,9 @@ class GraphQueryService:
             if not tender_match:
                 continue
             tender_key = f"tender:{tender_match.id}"
-            supplier_key = f"supplier:{award.supplier_tax_id}"
+            binding = supplier_binding_map.get(self._normalize_award_tax_id(award.supplier_tax_id))
+            supplier_ref = binding["supplier_view_id"] if binding is not None else award.supplier_tax_id
+            supplier_key = f"supplier:{supplier_ref}"
             award_key = f"award:{award.id}"
 
             ensure_node(
@@ -431,7 +479,12 @@ class GraphQueryService:
                     label=award.supplier_name or award.supplier_tax_id,
                     status="linked",
                     source_ref=award.supplier_tax_id,
-                    meta={"tax_id": award.supplier_tax_id},
+                    meta={
+                        "tax_id": award.supplier_tax_id,
+                        "entity_id": binding["entity_id"] if binding else None,
+                        "supplier_view_id": binding["supplier_view_id"] if binding else None,
+                        "canonical_name": binding["canonical_name"] if binding else None,
+                    },
                 )
             )
             ensure_node(
@@ -508,3 +561,112 @@ class GraphQueryService:
                 filters=filters,
             ),
         )
+
+    def _resolve_supplier_identity(
+        self,
+        session,
+        *,
+        supplier_rut: str | None,
+        entity_id: str | None,
+        supplier_view_id: str | None,
+    ) -> dict[str, Any] | None:
+        if supplier_view_id or entity_id:
+            parsed_supplier_view_id = self._parse_uuid(supplier_view_id) if supplier_view_id else None
+            parsed_entity_id = self._parse_uuid(entity_id) if entity_id else None
+            view = session.scalar(
+                select(SupplierView).where(
+                    SupplierView.id == (parsed_supplier_view_id or parsed_entity_id),
+                )
+            )
+            if view is None and parsed_entity_id:
+                view = session.scalar(select(SupplierView).where(SupplierView.entity_id == parsed_entity_id))
+            if view is None:
+                return None
+            normalized_values = [
+                item.normalized_value
+                for item in session.scalars(
+                    select(EntityIdentifier).where(
+                        EntityIdentifier.entity_id == view.entity_id,
+                        EntityIdentifier.scheme_code == "rut_uy",
+                        EntityIdentifier.is_active.is_(True),
+                    )
+                ).all()
+            ]
+            return {
+                "entity_id": str(view.entity_id),
+                "supplier_view_id": str(view.id),
+                "normalized_values": normalized_values or ([view.supplier_tax_id] if view.supplier_tax_id else []),
+            }
+        if not supplier_rut:
+            return None
+        try:
+            resolution = self._entity_resolution_service.resolve_exact("rut_uy", supplier_rut)
+        except IdentifierNormalizationError:
+            return None
+        if resolution.status != "exact" or resolution.entity_id is None:
+            return None
+        parsed_entity_id = self._parse_uuid(resolution.entity_id)
+        if parsed_entity_id is None:
+            return None
+        view = session.scalar(select(SupplierView).where(SupplierView.entity_id == parsed_entity_id))
+        if view is None:
+            return None
+        normalized_values = [
+            item.normalized_value
+            for item in session.scalars(
+                select(EntityIdentifier).where(
+                    EntityIdentifier.entity_id == view.entity_id,
+                    EntityIdentifier.scheme_code == "rut_uy",
+                    EntityIdentifier.is_active.is_(True),
+                )
+            ).all()
+        ]
+        return {
+            "entity_id": resolution.entity_id,
+            "supplier_view_id": str(view.id),
+            "normalized_values": normalized_values or ([view.supplier_tax_id] if view.supplier_tax_id else []),
+        }
+
+    def _load_supplier_binding_map(self, session, award_rows: list[SupplierAwardHistory]) -> dict[str, dict[str, Any]]:
+        normalized_award_tax_ids = {
+            normalized
+            for normalized in (self._normalize_award_tax_id(row.supplier_tax_id) for row in award_rows)
+            if normalized is not None
+        }
+        if not normalized_award_tax_ids:
+            return {}
+        identifier_rows = session.execute(
+            select(EntityIdentifier, Entity, SupplierView)
+            .join(Entity, Entity.id == EntityIdentifier.entity_id)
+            .join(SupplierView, SupplierView.entity_id == Entity.id)
+            .where(
+                EntityIdentifier.scheme_code == "rut_uy",
+                EntityIdentifier.is_active.is_(True),
+                EntityIdentifier.normalized_value.in_(normalized_award_tax_ids),
+            )
+            .order_by(EntityIdentifier.is_primary.desc(), SupplierView.created_at.asc())
+        ).all()
+        grouped: dict[str, list[tuple[EntityIdentifier, Entity, SupplierView]]] = {}
+        for identifier, entity, supplier_view in identifier_rows:
+            grouped.setdefault(identifier.normalized_value, []).append((identifier, entity, supplier_view))
+
+        binding_map: dict[str, dict[str, Any]] = {}
+        for normalized_value, rows in grouped.items():
+            if len(rows) != 1:
+                continue
+            identifier, entity, supplier_view = rows[0]
+            binding_map[normalized_value] = {
+                "entity_id": str(entity.id),
+                "supplier_view_id": str(supplier_view.id),
+                "canonical_name": supplier_view.canonical_name or entity.canonical_name,
+                "normalized_name": supplier_view.normalized_name or entity.normalized_name,
+                "tax_id": identifier.normalized_value,
+            }
+        return binding_map
+
+    @staticmethod
+    def _normalize_award_tax_id(raw_value: str | None) -> str | None:
+        try:
+            return normalize_rut_uy(raw_value)
+        except IdentifierNormalizationError:
+            return None

@@ -9,13 +9,16 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.services.graph import GraphQueryService
+from app.services.identity_backfill import IdentityBackfillService
 from procurement_db.base import Base
 from procurement_db.models import (
     Document,
     DocumentSegment,
+    IdentifierSchemeCatalog,
     ExtractedFact,
     ExtractionRun,
     Organization,
+    Supplier,
     SupplierAwardHistory,
     Tender,
     TenderScore,
@@ -48,6 +51,15 @@ def build_session_manager() -> StubSessionManager:
 
 def seed_graph_fixture(session_manager: StubSessionManager) -> None:
     with session_manager.session() as session:
+        session.add(
+            IdentifierSchemeCatalog(
+                code="rut_uy",
+                label="RUT Uruguay",
+                country_code="UY",
+                normalizer_key="rut_uy",
+                metadata_json={},
+            )
+        )
         org_1 = Organization(name="ASSE", country_code="UY")
         org_2 = Organization(name="Intendencia Canelones", country_code="UY")
         session.add_all([org_1, org_2])
@@ -127,6 +139,13 @@ def seed_graph_fixture(session_manager: StubSessionManager) -> None:
 
         session.add_all(
             [
+                Supplier(
+                    tax_id="216684990015",
+                    name="ACME Salud SA",
+                    normalized_name="ACME SALUD SA",
+                    identity_source="rupe",
+                    rupe_status="active",
+                ),
                 TenderScore(
                     tender_id=tender_1.id,
                     scorer_name="deterministic_v1",
@@ -190,6 +209,7 @@ def seed_graph_fixture(session_manager: StubSessionManager) -> None:
             ]
         )
         session.commit()
+    IdentityBackfillService(session_manager).backfill_from_suppliers(apply=True)
 
 
 def test_graph_service_base_contract_and_types() -> None:
@@ -252,6 +272,9 @@ def test_graph_service_deduplicates_nodes_and_edges_on_repeated_relations() -> N
 
     bid_by_edges = [edge for edge in payload.edges if edge.type == "BID_BY"]
     assert len(bid_by_edges) == 1
+    supplier_nodes = [node for node in payload.nodes if node.type == "Supplier"]
+    assert supplier_nodes[0].meta["entity_id"]
+    assert supplier_nodes[0].meta["supplier_view_id"]
 
 
 def test_graph_service_handles_missing_labels_with_defaults() -> None:
@@ -300,3 +323,17 @@ def test_graph_service_supports_focus_node_expansion_and_provenance() -> None:
     assert evidence_node.meta["source_snippet"]
     assert evidence_node.meta["document_title"] == "pliego_1.pdf"
     assert evidence_node.meta["confidence"] is not None
+
+
+def test_graph_service_filters_supplier_via_identity_resolution() -> None:
+    session_manager = build_session_manager()
+    seed_graph_fixture(session_manager)
+    service = GraphQueryService(session_manager)
+
+    payload = service.get_procurement_graph(supplier_rut="21.668.499-0015", depth=2, limit=20)
+
+    supplier_nodes = [node for node in payload.nodes if node.type == "Supplier"]
+    assert len(supplier_nodes) == 1
+    assert supplier_nodes[0].meta["tax_id"] == "216684990015"
+    assert supplier_nodes[0].meta["entity_id"]
+    assert payload.meta.filters["entity_id"] == supplier_nodes[0].meta["entity_id"]

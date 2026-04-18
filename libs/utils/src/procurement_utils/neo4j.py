@@ -25,6 +25,15 @@ class Neo4jClient:
         with driver.session(database=settings.neo4j_database) as session:
             session.run("RETURN 1 AS ok").single()
 
+    def run_query(self, query: str, parameters: dict | None = None) -> list[dict]:
+        settings = get_settings()
+        driver = self._ensure_driver()
+        with driver.session(database=settings.neo4j_database) as session:
+            result = session.run(query, parameters or {})
+            if result is None:
+                return []
+            return [record.data() for record in result]
+
     def close(self) -> None:
         if self._driver is not None:
             self._driver.close()
@@ -32,4 +41,3 @@ class Neo4jClient:
 
 
 neo4j_client = Neo4jClient()
-

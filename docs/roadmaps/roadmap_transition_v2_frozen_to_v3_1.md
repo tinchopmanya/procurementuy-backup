@@ -66,7 +66,8 @@ Estado operativo del gate de backfill:
 - hardening pre-apply: los duplicated normalized identifiers no generan bindings ambiguos y quedan en carril de review
 - canary apply chico validado antes de cualquier escritura más amplia
 - milestone completado: aliases de lectura sobre resolver para supplier lookups, preservando contratos vivos
-- siguiente milestone real: reproyección de graph sobre `Entity` + `SupplierView`
+- milestone completado: reproyección interna de graph sobre `Entity` + `SupplierView`, preservando `graph-v1` a nivel de surface y contrato
+- siguiente milestone real: consolidación de producto y labs sobre base de identidad y graph ya saneada
 
 ## F. Criterio de done
 
