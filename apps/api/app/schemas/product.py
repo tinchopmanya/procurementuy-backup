@@ -437,6 +437,101 @@ class ProductPricingIntelligenceResponse(BaseModel):
     actions: ProductPricingActions
 
 
+class ProductIntelligenceOverviewMeta(BaseModel):
+    generated_at: datetime
+    tender_id: str
+    organization_name: str | None = None
+    window_months: int
+    context_label: str
+    sources_used: list[str] = Field(default_factory=list)
+
+
+class ProductIntelligenceOverviewOpportunity(BaseModel):
+    confidence: str
+    summary: str
+    notes: list[str] = Field(default_factory=list)
+
+
+class ProductIntelligenceOverviewPricing(BaseModel):
+    confidence: str
+    reference_range_min: float | None = None
+    reference_range_median: float | None = None
+    reference_range_max: float | None = None
+    currency: str = "UYU"
+    sample_size: int = 0
+    notes: list[str] = Field(default_factory=list)
+
+
+class ProductIntelligenceOverviewBenchmark(BaseModel):
+    coverage: str
+    sample_size: int = 0
+    median_price: float | None = None
+    currency: str = "UYU"
+    notes: list[str] = Field(default_factory=list)
+
+
+class ProductIntelligenceOverviewRisk(BaseModel):
+    coverage: str
+    level: str
+    key_signals: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
+class ProductIntelligenceOverviewConcentration(BaseModel):
+    coverage: str
+    level: str
+    top_1_share: float = 0.0
+    top_3_share: float = 0.0
+    supplier_count: int = 0
+    notes: list[str] = Field(default_factory=list)
+
+
+class ProductIntelligenceOverviewImportCost(BaseModel):
+    coverage: str
+    confidence: str
+    reference_min: float | None = None
+    reference_median: float | None = None
+    reference_max: float | None = None
+    currency: str = "USD"
+    sample_size: int = 0
+    notes: list[str] = Field(default_factory=list)
+
+
+class ProductIntelligenceOverviewCoverage(BaseModel):
+    coverage: str
+    sources_available: list[str] = Field(default_factory=list)
+    sources_missing: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
+class ProductIntelligenceOverviewActions(BaseModel):
+    product_v2_href: str | None = None
+    graph_v1_href: str | None = None
+
+
+class ProductIntelligenceOverviewDeepLinks(BaseModel):
+    pricing_intelligence_href: str | None = None
+    award_price_benchmark_href: str | None = None
+    risk_radar_href: str | None = None
+    competitor_concentration_href: str | None = None
+    import_cost_estimator_href: str | None = None
+
+
+class ProductIntelligenceOverviewResponse(BaseModel):
+    meta: ProductIntelligenceOverviewMeta
+    opportunity_overview: ProductIntelligenceOverviewOpportunity
+    pricing_intelligence: ProductIntelligenceOverviewPricing
+    award_price_benchmark: ProductIntelligenceOverviewBenchmark
+    risk_radar: ProductIntelligenceOverviewRisk
+    competitor_concentration: ProductIntelligenceOverviewConcentration
+    import_cost_proxy: ProductIntelligenceOverviewImportCost
+    coverage: ProductIntelligenceOverviewCoverage
+    warnings: list[str] = Field(default_factory=list)
+    disclaimers: list[str] = Field(default_factory=list)
+    actions: ProductIntelligenceOverviewActions
+    deep_links: ProductIntelligenceOverviewDeepLinks
+
+
 class ProductTaxonomyNode(BaseModel):
     id: str
     code: str

@@ -16,6 +16,7 @@ from app.schemas.product import (
     ProductDocumentSummaryResponse,
     ProductFilterOptionsResponse,
     ProductImportCostEstimatorResponse,
+    ProductIntelligenceOverviewResponse,
     ProductPricingIntelligenceResponse,
     ProductSupplierProfileResponse,
     ProductTaxonomyTreeResponse,
@@ -182,6 +183,28 @@ def get_product_pricing_intelligence(
 ) -> ProductPricingIntelligenceResponse:
     try:
         return service.get_pricing_intelligence(
+            tender_id,
+            workspace_context=workspace_context,
+            organization_name=organization_name,
+            window_months=window_months,
+        )
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"status": "error", "service": "postgres", "detail": str(exc)},
+        ) from exc
+
+
+@router.get("/intelligence-overview", response_model=ProductIntelligenceOverviewResponse)
+def get_product_intelligence_overview(
+    tender_id: str = Query(min_length=1),
+    organization_name: str | None = Query(default=None),
+    window_months: int = Query(default=24, ge=1, le=60),
+    workspace_context: WorkspaceContext = Depends(get_product_workspace_context),
+    service: ProductTenderQueryService = Depends(get_product_tender_query_service),
+) -> ProductIntelligenceOverviewResponse:
+    try:
+        return service.get_intelligence_overview(
             tender_id,
             workspace_context=workspace_context,
             organization_name=organization_name,

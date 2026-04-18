@@ -64,7 +64,9 @@ def test_product_ui_v2_is_served_from_api_with_demo_toggle_off_by_default() -> N
     assert "ENABLE_DEMO_DATA = false" in response.text
     assert "/api/v1/product/tenders" in response.text
     assert "/api/v1/product/filters/options" in response.text
+    assert "/api/v1/product/intelligence-overview" in response.text
     assert "Tender dossier / decision workspace" in response.text
+    assert "Intelligence overview" in response.text
     assert "Decision y cobertura" in response.text
     assert "Documentos clave para decidir" in response.text
     assert "Hallazgos clave" in response.text
@@ -79,6 +81,13 @@ def test_product_ui_v2_is_served_from_api_with_demo_toggle_off_by_default() -> N
     assert "Ver evidencia" in response.text
     assert "Mejor evidencia priorizada" in response.text
     assert "Top corto de señales documentales" in response.text
+    assert "buildPricingIntelligenceHref" in response.text
+    assert "buildImportCostEstimatorHref" in response.text
+    assert "buildCompetitorConcentrationHref" in response.text
+    assert "buildRiskRadarHref" in response.text
+    assert "/pricing-intelligence-v1/" in response.text
+    assert "/import-cost-estimator-v1/" in response.text
+    assert "/award-price-benchmark-v1/" in response.text
     assert "data-key-fact-open" in response.text
     assert "evidence=best" in response.text
     assert response.headers["cache-control"] == "no-store, no-cache, must-revalidate"

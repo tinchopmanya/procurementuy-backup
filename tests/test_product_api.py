@@ -1136,6 +1136,65 @@ def test_product_pricing_intelligence_endpoint_returns_insufficient_when_no_comp
     assert any("No hay benchmark historico" in warning for warning in payload["warnings"])
 
 
+def test_product_intelligence_overview_endpoint_returns_rich_payload_when_pricing_and_import_context_are_available() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    seed_import_cost_observed_context(
+        session_manager,
+        tender_external_id="arce-current-calls:product-1",
+        snippets=[
+            (3, "NCM 9018.90.99. Origen China. Precio FOB unitario USD 1750."),
+            (4, "Referencia CIF USD 1890 por unidad para equipo equivalente."),
+            (5, "Oferta importada. Origen China. FOB USD 1650 sujeto a volumen."),
+        ],
+    )
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/intelligence-overview?tender_id=arce-current-calls:product-1&window_months=24")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["coverage"]["coverage"] == "strong"
+    assert payload["pricing_intelligence"]["confidence"] == "strong"
+    assert payload["award_price_benchmark"]["sample_size"] >= 5
+    assert payload["import_cost_proxy"]["sample_size"] == 3
+    assert payload["deep_links"]["pricing_intelligence_href"].startswith("/pricing-intelligence-v1/")
+    assert payload["deep_links"]["award_price_benchmark_href"].startswith("/award-price-benchmark-v1/")
+    assert payload["deep_links"]["import_cost_estimator_href"].startswith("/import-cost-estimator-v1/")
+
+
+def test_product_intelligence_overview_endpoint_degrades_to_partial_when_only_pricing_signal_is_strong() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/intelligence-overview?tender_id=arce-current-calls:product-1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["coverage"]["coverage"] == "partial"
+    assert payload["pricing_intelligence"]["confidence"] == "partial"
+    assert payload["award_price_benchmark"]["coverage"] == "strong"
+    assert payload["import_cost_proxy"]["coverage"] == "insufficient"
+    assert any("importador" in warning.lower() or "import" in warning.lower() for warning in payload["warnings"])
+
+
+def test_product_intelligence_overview_endpoint_returns_insufficient_when_context_is_weak() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/intelligence-overview?tender_id=arce-current-calls:product-2")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["coverage"]["coverage"] == "insufficient"
+    assert payload["pricing_intelligence"]["confidence"] == "insufficient"
+    assert payload["award_price_benchmark"]["coverage"] == "insufficient"
+    assert payload["import_cost_proxy"]["coverage"] == "insufficient"
+    assert payload["risk_radar"]["coverage"] == "insufficient"
+
+
 def test_pricing_intelligence_isolated_route_serves_demo_shell() -> None:
     session_manager = build_session_manager()
     seed_product_fixture(session_manager)
@@ -1145,6 +1204,29 @@ def test_pricing_intelligence_isolated_route_serves_demo_shell() -> None:
 
     assert response.status_code == 200
     assert "pricing_intelligence_lab_v1" in response.text
+
+
+def test_risk_radar_isolated_route_serves_demo_shell() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/risk-radar-v2/?mode=demo")
+
+    assert response.status_code == 200
+    assert "risk-radar-v2" in response.text
+    assert "Radar de riesgos" in response.text
+
+
+def test_competitor_concentration_isolated_route_serves_demo_shell() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/competitor-concentration-v1/?mode=demo")
+
+    assert response.status_code == 200
+    assert "competitor_concentration_lab_v1" in response.text
 
 
 def test_import_cost_estimator_isolated_route_serves_demo_shell() -> None:

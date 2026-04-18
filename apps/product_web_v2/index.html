@@ -700,6 +700,7 @@
         options: null,
         list: null,
         detailCache: new Map(),
+        intelligenceOverviewCache: new Map(),
         supplierCache: new Map(),
         taxonomies: {
           procurement_type: null,
@@ -844,6 +845,146 @@
         if (detail?.org_name) params.set("organization_name", detail.org_name);
         if (detail?.supplier_summary?.rut) params.set("supplier_tax_id", detail.supplier_summary.rut);
         return `/award-price-benchmark-v1/?${params.toString()}`;
+      }
+
+      function buildRiskRadarHref(detail) {
+        const tenderId = detail?.id ? String(detail.id).trim() : "";
+        if (!tenderId) return "";
+        const params = new URLSearchParams();
+        params.set("tender_id", tenderId);
+        params.set("mode", "demo");
+        return `/risk-radar-v2/?${params.toString()}`;
+      }
+
+      function buildCompetitorConcentrationHref(detail) {
+        const tenderId = detail?.id ? String(detail.id).trim() : "";
+        if (!tenderId) return "";
+        const params = new URLSearchParams();
+        params.set("tender_id", tenderId);
+        params.set("mode", "demo");
+        return `/competitor-concentration-v1/?${params.toString()}`;
+      }
+
+      function buildImportCostEstimatorHref(detail) {
+        const tenderId = detail?.id ? String(detail.id).trim() : "";
+        if (!tenderId) return "";
+        const params = new URLSearchParams();
+        params.set("tender_id", tenderId);
+        params.set("mode", "live");
+        return `/import-cost-estimator-v1/?${params.toString()}`;
+      }
+
+      function buildPricingIntelligenceHref(detail) {
+        const tenderId = detail?.id ? String(detail.id).trim() : "";
+        if (!tenderId) return "";
+        const params = new URLSearchParams();
+        params.set("tender_id", tenderId);
+        params.set("window_months", "24");
+        if (detail?.org_name) params.set("organization_name", detail.org_name);
+        params.set("mode", "live");
+        return `/pricing-intelligence-v1/?${params.toString()}`;
+      }
+
+      async function loadIntelligenceOverview(tenderId) {
+        if (!tenderId) return null;
+        if (productState.intelligenceOverviewCache.has(tenderId)) {
+          return productState.intelligenceOverviewCache.get(tenderId);
+        }
+        const data = await apiFetch(`/api/v1/product/intelligence-overview?tender_id=${encodeURIComponent(tenderId)}`);
+        const adapted = ADAPTERS.adaptIntelligenceOverview(data);
+        productState.intelligenceOverviewCache.set(tenderId, adapted);
+        return adapted;
+      }
+
+      function renderIntelligenceOverview(detail) {
+        const overview = productState.intelligenceOverviewCache.get(detail.id);
+        if (!overview) {
+          return `
+            <section class="panel" id="detail-intelligence">
+              <div class="panel-body">
+                <h3>Intelligence overview</h3>
+                <div class="empty">Todavia no se pudo cargar la vista compuesta de inteligencia para este tender.</div>
+              </div>
+            </section>
+          `;
+        }
+        const deepLinks = overview.deep_links || {};
+        const pricing = overview.pricing_intelligence || {};
+        const benchmark = overview.award_price_benchmark || {};
+        const risk = overview.risk_radar || {};
+        const concentration = overview.competitor_concentration || {};
+        const importProxy = overview.import_cost_proxy || {};
+        const coverage = overview.coverage || {};
+        const overviewLinks = [
+          { href: deepLinks.pricing_intelligence_href || buildPricingIntelligenceHref(detail), label: "Pricing intelligence" },
+          { href: deepLinks.award_price_benchmark_href || buildAwardBenchmarkHref(detail), label: "Benchmark historico" },
+          { href: deepLinks.risk_radar_href || buildRiskRadarHref(detail), label: "Risk radar" },
+          { href: deepLinks.competitor_concentration_href || buildCompetitorConcentrationHref(detail), label: "Concentracion" },
+          { href: deepLinks.import_cost_estimator_href || buildImportCostEstimatorHref(detail), label: "Import proxy" },
+        ].filter((item) => item.href);
+        return `
+          <section class="panel" id="detail-intelligence">
+            <div class="panel-body">
+              <h3>Intelligence overview</h3>
+              <p class="helper">${escapeHtml(overview.opportunity_overview?.summary || "Sin resumen integrado disponible.")}</p>
+              <div class="meta">
+                <span class="chip brand">Confianza ${escapeHtml(overview.opportunity_overview?.confidence || "insufficient")}</span>
+                <span class="chip ${coverage.coverage === "strong" ? "success" : coverage.coverage === "partial" ? "accent" : ""}">Coverage ${escapeHtml(coverage.coverage || "insufficient")}</span>
+                <span class="chip">Fuentes ${escapeHtml(String((overview.meta?.sources_used || []).length))}</span>
+              </div>
+              <div class="section-grid" style="margin-top:12px;">
+                <div class="panel" style="box-shadow:none;">
+                  <div class="panel-body">
+                    <div class="section-kicker">Pricing</div>
+                    <strong>${escapeHtml(pricing.confidence || "insufficient")}</strong>
+                    <p class="helper">Rango observado: ${escapeHtml(formatCurrencyUyu(pricing.reference_range_min))} a ${escapeHtml(formatCurrencyUyu(pricing.reference_range_max))}</p>
+                  </div>
+                </div>
+                <div class="panel" style="box-shadow:none;">
+                  <div class="panel-body">
+                    <div class="section-kicker">Benchmark</div>
+                    <strong>${escapeHtml(benchmark.coverage || "insufficient")}</strong>
+                    <p class="helper">Muestra comparable: ${escapeHtml(String(benchmark.sample_size || 0))}</p>
+                  </div>
+                </div>
+                <div class="panel" style="box-shadow:none;">
+                  <div class="panel-body">
+                    <div class="section-kicker">Risk</div>
+                    <strong>${escapeHtml(risk.level || "insufficient")}</strong>
+                    <p class="helper">${escapeHtml((risk.key_signals || []).slice(0, 2).join(", ") || "Sin senales principales visibles.")}</p>
+                  </div>
+                </div>
+                <div class="panel" style="box-shadow:none;">
+                  <div class="panel-body">
+                    <div class="section-kicker">Concentracion</div>
+                    <strong>${escapeHtml(concentration.level || "insufficient")}</strong>
+                    <p class="helper">Top 1: ${escapeHtml(`${Math.round((Number(concentration.top_1_share || 0)) * 100)}%`)}</p>
+                  </div>
+                </div>
+                <div class="panel" style="box-shadow:none;">
+                  <div class="panel-body">
+                    <div class="section-kicker">Import proxy</div>
+                    <strong>${escapeHtml(importProxy.coverage || "insufficient")}</strong>
+                    <p class="helper">Referencias observadas: ${escapeHtml(String(importProxy.sample_size || 0))}</p>
+                  </div>
+                </div>
+              </div>
+              ${overview.warnings?.length ? `
+                <div class="warning-list" style="margin-top:12px;">
+                  ${overview.warnings.map((warning) => `<div class="warning-item">${escapeHtml(warning)}</div>`).join("")}
+                </div>
+              ` : ""}
+              ${overview.disclaimers?.length ? `
+                <div class="mini-list" style="margin-top:12px;">
+                  ${overview.disclaimers.slice(0, 3).map((item) => `<div class="helper">${escapeHtml(item)}</div>`).join("")}
+                </div>
+              ` : ""}
+              <div class="actions" style="margin-top:12px;">
+                ${overviewLinks.map((item) => `<a class="text-link" href="${escapeHtml(item.href)}" target="_blank" rel="noreferrer">${escapeHtml(item.label)} ↗</a>`).join("")}
+              </div>
+            </div>
+          </section>
+        `;
       }
 
       function renderKeyDocumentCards(detail) {
@@ -1903,6 +2044,8 @@
           </div>
 
             <div class="section-grid">
+              ${renderIntelligenceOverview(detail)}
+
               <section class="panel" id="detail-coverage">
                 <div class="panel-body">
                   <h3>Decision y cobertura</h3>
@@ -2342,6 +2485,7 @@
           }
           if (route.route === "tender" && route.id) {
             const detail = await loadTenderDetail(decodeURIComponent(route.id));
+            await loadIntelligenceOverview(detail.id);
             renderDetailView(detail);
             applyDetailSectionFocus(route, detail);
             statusEl.textContent = `Product API: conectada · detalle · ui ${APP_VERSION}`;

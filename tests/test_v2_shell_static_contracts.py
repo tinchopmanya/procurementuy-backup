@@ -30,12 +30,18 @@ def test_main_registers_original_and_v2_shell_routes() -> None:
         '"/award-price-benchmark-v1"',
         '"/award-price-benchmark-v1/"',
         '"/award-price-benchmark-v1/index.html"',
+        '"/competitor-concentration-v1"',
+        '"/competitor-concentration-v1/"',
+        '"/competitor-concentration-v1/index.html"',
         '"/import-cost-estimator-v1"',
         '"/import-cost-estimator-v1/"',
         '"/import-cost-estimator-v1/index.html"',
         '"/pricing-intelligence-v1"',
         '"/pricing-intelligence-v1/"',
         '"/pricing-intelligence-v1/index.html"',
+        '"/risk-radar-v2"',
+        '"/risk-radar-v2/"',
+        '"/risk-radar-v2/index.html"',
     ):
         assert route in main_py
 
@@ -48,12 +54,18 @@ def test_main_registers_original_and_v2_shell_routes() -> None:
     assert '"/award-price-benchmark-v1",' in main_py
     assert 'StaticFiles(directory=AWARD_PRICE_BENCHMARK_LAB_V1_DIR, html=True)' in main_py
     assert 'name="award-price-benchmark-web-v1"' in main_py
+    assert '"/competitor-concentration-v1",' in main_py
+    assert 'StaticFiles(directory=COMPETITOR_CONCENTRATION_LAB_V1_DIR, html=True)' in main_py
+    assert 'name="competitor-concentration-web-v1"' in main_py
     assert '"/import-cost-estimator-v1",' in main_py
     assert 'StaticFiles(directory=IMPORT_COST_ESTIMATOR_V1_DIR, html=True)' in main_py
     assert 'name="import-cost-estimator-web-v1"' in main_py
     assert '"/pricing-intelligence-v1",' in main_py
     assert 'StaticFiles(directory=PRICING_INTELLIGENCE_LAB_V1_DIR, html=True)' in main_py
     assert 'name="pricing-intelligence-web-v1"' in main_py
+    assert '"/risk-radar-v2",' in main_py
+    assert 'StaticFiles(directory=RISK_RADAR_WEB_V2_DIR, html=True)' in main_py
+    assert 'name="risk-radar-web-v2"' in main_py
 
 
 def test_v2_shells_keep_real_fetch_flow_and_opt_in_demo_toggle() -> None:
@@ -154,6 +166,7 @@ def test_v2_adapters_layer_exists_and_is_used_by_live_and_demo_paths() -> None:
     assert "adaptDocumentItem" in product_adapters
     assert "adaptEvidenceItem" in product_adapters
     assert "adaptFilters" in product_adapters
+    assert "adaptIntelligenceOverview" in product_adapters
 
     assert '<script src="./adapters.js"></script>' in web_v2
     assert '<script src="./adapters.js"></script>' in product_v2
@@ -162,6 +175,7 @@ def test_v2_adapters_layer_exists_and_is_used_by_live_and_demo_paths() -> None:
     assert ".map(ADAPTERS.adaptTenderListItem)" in web_v2
     assert "ADAPTERS.adaptTenderListResponse" in product_v2
     assert "ADAPTERS.adaptTenderDetail" in product_v2
+    assert "ADAPTERS.adaptIntelligenceOverview" in product_v2
     assert "ADAPTERS.adaptSummaryPayload" in product_v2
     assert "ADAPTERS.adaptAnswerPayload" in product_v2
 

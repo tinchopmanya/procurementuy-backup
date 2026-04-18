@@ -29,6 +29,17 @@ from app.schemas.product import (
     ProductImportCostProxySummary,
     ProductImportObservedContext,
     ProductImportReferenceSeriesItem,
+    ProductIntelligenceOverviewActions,
+    ProductIntelligenceOverviewBenchmark,
+    ProductIntelligenceOverviewConcentration,
+    ProductIntelligenceOverviewCoverage,
+    ProductIntelligenceOverviewDeepLinks,
+    ProductIntelligenceOverviewImportCost,
+    ProductIntelligenceOverviewMeta,
+    ProductIntelligenceOverviewOpportunity,
+    ProductIntelligenceOverviewPricing,
+    ProductIntelligenceOverviewResponse,
+    ProductIntelligenceOverviewRisk,
     ProductPricingActions,
     ProductPricingBenchmarkContext,
     ProductPricingConcentrationContext,
@@ -797,6 +808,27 @@ class ProductTenderQueryService:
                 benchmark=benchmark,
                 import_cost=import_cost,
             )
+
+    def get_intelligence_overview(
+        self,
+        tender_id_or_external_id: str,
+        *,
+        workspace_context: WorkspaceContext,
+        organization_name: str | None = None,
+        window_months: int = 24,
+    ) -> ProductIntelligenceOverviewResponse:
+        pricing = self.get_pricing_intelligence(
+            tender_id_or_external_id,
+            workspace_context=workspace_context,
+            organization_name=organization_name,
+            window_months=window_months,
+        )
+        tender_detail = self.get_tender(tender_id_or_external_id, workspace_context=workspace_context)
+        return self._build_intelligence_overview(
+            tender_detail=tender_detail,
+            pricing=pricing,
+            window_months=window_months,
+        )
 
     def get_taxonomy_tree(
         self,
@@ -2380,6 +2412,198 @@ class ProductTenderQueryService:
                 award_price_benchmark_href=f"/award-price-benchmark-v1/?tender_id={tender.external_id}&mode=live",
                 import_cost_estimator_href=f"/import-cost-estimator-v1/?tender_id={tender.external_id}&mode=live",
             ),
+        )
+
+    def _build_intelligence_overview(
+        self,
+        *,
+        tender_detail: ProductTenderDetailResponse,
+        pricing: ProductPricingIntelligenceResponse,
+        window_months: int,
+    ) -> ProductIntelligenceOverviewResponse:
+        benchmark = self._summarize_intelligence_benchmark(pricing)
+        concentration = ProductIntelligenceOverviewConcentration(
+            coverage=pricing.concentration_context.coverage,
+            level=pricing.concentration_context.coverage,
+            top_1_share=pricing.concentration_context.top_1_share,
+            top_3_share=pricing.concentration_context.top_3_share,
+            supplier_count=pricing.concentration_context.supplier_count,
+            notes=list(pricing.concentration_context.notes),
+        )
+        import_cost = self._summarize_intelligence_import_cost(pricing)
+        risk = self._summarize_intelligence_risk(tender_detail)
+        coverage = self._classify_intelligence_overview_coverage(
+            pricing_coverage=pricing.coverage.coverage,
+            risk_coverage=risk.coverage,
+        )
+
+        warnings = self._dedupe_text_values([*pricing.warnings, *risk.notes])
+        disclaimers = self._dedupe_text_values(
+            [
+                *pricing.disclaimers,
+                "Esta vista compone seÃ±ales observables y coverage disponible; no reemplaza criterio comercial ni legal.",
+            ]
+        )
+        opportunity_notes = self._dedupe_text_values(
+            [
+                *pricing.pricing_summary.notes,
+                "Los links profundos permiten abrir cada slice sin duplicar toda su UI dentro de product-v2.",
+            ]
+        )
+        if pricing.pricing_summary.confidence == "strong":
+            opportunity_summary = "Hay suficiente contexto observable para una primera lectura unificada de pricing, benchmark y coverage."
+        elif pricing.pricing_summary.confidence == "partial":
+            opportunity_summary = "La oportunidad muestra seÃ±ales utiles, pero parte del contexto sigue incompleto y conviene profundizar en los slices aislados."
+        else:
+            opportunity_summary = "La oportunidad todavia no tiene coverage suficiente para una lectura fuerte; se muestran solo seÃ±ales parciales."
+
+        context_query_parts = [
+            ("tender_id", tender_detail.id),
+            ("organization_name", pricing.meta.organization_name or ""),
+            ("window_months", str(max(1, min(window_months, 60)))),
+            ("mode", "live"),
+        ]
+        context_query = "&".join(f"{key}={value}" for key, value in context_query_parts if value)
+
+        return ProductIntelligenceOverviewResponse(
+            meta=ProductIntelligenceOverviewMeta(
+                generated_at=datetime.now(UTC),
+                tender_id=tender_detail.id,
+                organization_name=pricing.meta.organization_name,
+                window_months=max(1, min(window_months, 60)),
+                context_label=pricing.meta.context_label,
+                sources_used=list(pricing.meta.sources_used),
+            ),
+            opportunity_overview=ProductIntelligenceOverviewOpportunity(
+                confidence=coverage.coverage,
+                summary=opportunity_summary,
+                notes=opportunity_notes,
+            ),
+            pricing_intelligence=ProductIntelligenceOverviewPricing(
+                confidence=pricing.pricing_summary.confidence,
+                reference_range_min=pricing.pricing_summary.benchmark_min_price,
+                reference_range_median=pricing.pricing_summary.benchmark_median_price,
+                reference_range_max=pricing.pricing_summary.benchmark_max_price,
+                currency=pricing.pricing_summary.benchmark_currency,
+                sample_size=pricing.pricing_summary.sample_size,
+                notes=list(pricing.pricing_summary.notes),
+            ),
+            award_price_benchmark=benchmark,
+            risk_radar=risk,
+            competitor_concentration=concentration,
+            import_cost_proxy=import_cost,
+            coverage=coverage,
+            warnings=warnings,
+            disclaimers=disclaimers,
+            actions=ProductIntelligenceOverviewActions(
+                product_v2_href=f"/product-v2/#/tender/{tender_detail.id}",
+                graph_v1_href=f"/graph-v1/?tender_id={tender_detail.id}",
+            ),
+            deep_links=ProductIntelligenceOverviewDeepLinks(
+                pricing_intelligence_href=f"/pricing-intelligence-v1/?{context_query}",
+                award_price_benchmark_href=f"/award-price-benchmark-v1/?{context_query}",
+                risk_radar_href=f"/risk-radar-v2/?tender_id={tender_detail.id}&mode=demo",
+                competitor_concentration_href=f"/competitor-concentration-v1/?tender_id={tender_detail.id}&mode=demo",
+                import_cost_estimator_href=f"/import-cost-estimator-v1/?tender_id={tender_detail.id}&mode=live",
+            ),
+        )
+
+    def _summarize_intelligence_benchmark(
+        self,
+        pricing: ProductPricingIntelligenceResponse,
+    ) -> ProductIntelligenceOverviewBenchmark:
+        notes = list(pricing.benchmark_context.warnings)
+        if pricing.benchmark_context.reference_award_price is None:
+            notes.append("No hay referencia puntual adjudicada en el contexto actual.")
+        return ProductIntelligenceOverviewBenchmark(
+            coverage=pricing.benchmark_context.coverage,
+            sample_size=pricing.benchmark_context.sample_size,
+            median_price=pricing.pricing_summary.benchmark_median_price,
+            currency=pricing.benchmark_context.currency,
+            notes=self._dedupe_text_values(notes),
+        )
+
+    def _summarize_intelligence_import_cost(
+        self,
+        pricing: ProductPricingIntelligenceResponse,
+    ) -> ProductIntelligenceOverviewImportCost:
+        notes = list(pricing.import_cost_context.warnings)
+        if not notes and pricing.import_cost_context.coverage == "insufficient":
+            notes.append("No se detecto contexto importador suficiente para usar como proxy.")
+        return ProductIntelligenceOverviewImportCost(
+            coverage=pricing.import_cost_context.coverage,
+            confidence=pricing.import_cost_context.coverage,
+            reference_min=pricing.pricing_summary.import_proxy_min_value,
+            reference_median=pricing.pricing_summary.import_proxy_median_value,
+            reference_max=pricing.pricing_summary.import_proxy_max_value,
+            currency=pricing.pricing_summary.import_proxy_currency,
+            sample_size=pricing.import_cost_context.sample_size,
+            notes=self._dedupe_text_values(notes),
+        )
+
+    def _summarize_intelligence_risk(
+        self,
+        tender_detail: ProductTenderDetailResponse,
+    ) -> ProductIntelligenceOverviewRisk:
+        raw_strength = tender_detail.coverage_summary.evidence_strength or "low"
+        coverage = "insufficient"
+        if raw_strength in {"high", "strong"}:
+            coverage = "strong"
+        elif raw_strength in {"medium", "partial"}:
+            coverage = "partial"
+        key_signals: list[str] = []
+        if tender_detail.coverage_summary.documents_pending:
+            key_signals.append("documents_pending")
+        if tender_detail.coverage_summary.extraction_completeness in {"none", "partial"}:
+            key_signals.append("partial_extraction")
+        key_signals.extend(tender_detail.coverage_summary.important_gaps[:2])
+        notes = list(tender_detail.coverage_summary.important_gaps)
+        if not notes:
+            notes.append("La lectura de riesgo se resume desde coverage documental y hallazgos evidence-first disponibles.")
+        level = "insufficient"
+        if coverage == "strong" and not tender_detail.coverage_summary.important_gaps:
+            level = "low"
+        elif coverage == "strong":
+            level = "medium"
+        elif coverage == "partial":
+            level = "medium"
+        return ProductIntelligenceOverviewRisk(
+            coverage=coverage,
+            level=level,
+            key_signals=self._dedupe_text_values(key_signals),
+            notes=self._dedupe_text_values(notes),
+        )
+
+    def _classify_intelligence_overview_coverage(
+        self,
+        *,
+        pricing_coverage: str,
+        risk_coverage: str,
+    ) -> ProductIntelligenceOverviewCoverage:
+        sources_available = ["pricing_intelligence"]
+        sources_missing: list[str] = []
+        notes: list[str] = []
+        if pricing_coverage in {"strong", "partial"}:
+            sources_available.append("award_price_benchmark")
+        else:
+            sources_missing.append("award_price_benchmark")
+            notes.append("El benchmark historico no alcanza por si solo para una lectura fuerte.")
+        if risk_coverage in {"strong", "partial"}:
+            sources_available.append("risk_summary")
+        else:
+            sources_missing.append("risk_summary")
+            notes.append("La cobertura documental todavia es insuficiente para una lectura de riesgo mas firme.")
+        if pricing_coverage == "strong" and risk_coverage in {"strong", "partial"}:
+            coverage = "strong"
+        elif pricing_coverage in {"strong", "partial"} or risk_coverage in {"strong", "partial"}:
+            coverage = "partial"
+        else:
+            coverage = "insufficient"
+        return ProductIntelligenceOverviewCoverage(
+            coverage=coverage,
+            sources_available=sources_available,
+            sources_missing=sources_missing,
+            notes=self._dedupe_text_values(notes),
         )
 
     def _build_pricing_concentration_context(

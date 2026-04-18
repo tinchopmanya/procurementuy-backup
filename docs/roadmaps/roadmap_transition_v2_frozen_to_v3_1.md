@@ -88,4 +88,14 @@ El criterio común que queda fijado para estos slices es:
 - degradación honesta a `partial` o `insufficient`
 - sin claims exagerados ni motor opaco adicional
 
-El siguiente paso real del roadmap después de este bloque pasa a ser integrar de forma contextual y poco invasiva estos slices ya consolidados dentro de `product-v2`, antes de abrir nuevos labs.
+El milestone siguiente ya quedó cubierto con una integración contextual y poco invasiva dentro de `product-v2`:
+
+- endpoint compuesto `product/intelligence-overview`
+- bloque `Intelligence overview` en tender detail
+- deep links a los slices/labs aislados ya disponibles
+
+Lo que queda pendiente después de este milestone ya no es abrir otro lab aislado, sino estabilizar la experiencia principal sobre esta capa compuesta:
+
+- validar UX/uso real de la vista integrada en `product-v2`
+- decidir qué deep links deben seguir expuestos como labs y cuáles merecen absorción adicional
+- cerrar el gap de live real en los slices que todavía dependen de demo shell para drill-down
