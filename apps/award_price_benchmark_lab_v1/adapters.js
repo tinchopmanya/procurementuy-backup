@@ -4,119 +4,90 @@
     return normalized || fallback;
   }
 
-  function number(value, fallback = 0) {
+  function number(value, fallback = null) {
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : fallback;
   }
 
-  function percentage(value, fallback = 0) {
-    const normalized = number(value, fallback);
-    return normalized;
-  }
-
-  function toneForStatus(status) {
-    const normalized = text(status, "ajustado").toLowerCase();
-    if (normalized === "competitivo") return "ok";
-    if (normalized === "fuera de rango") return "risk";
-    return "watch";
-  }
-
-  function toneForQuality(level) {
-    const normalized = text(level, "parcial").toLowerCase();
-    if (normalized === "fuerte") return "ok";
-    if (normalized === "parcial") return "watch";
+  function toneForConfidence(level) {
+    const normalized = text(level, "insufficient").toLowerCase();
+    if (normalized === "strong") return "ok";
+    if (normalized === "partial") return "watch";
     return "risk";
   }
 
-  function adaptSummary(raw) {
-    const summary = raw?.benchmark_summary || {};
-    const min = number(summary.min_price, 0);
-    const max = number(summary.max_price, 0);
-    const reference = number(summary.reference_award_price, 0);
-    const width = max > min ? max - min : 1;
-
-    return {
-      reference_award_price: reference,
-      min_price: min,
-      median_price: number(summary.median_price, 0),
-      max_price: max,
-      reference_supplier: text(summary.reference_supplier),
-      reference_organization: text(summary.reference_organization),
-      data_quality: text(summary.data_quality, "parcial"),
-      data_quality_tone: toneForQuality(summary.data_quality),
-      position_in_band_pct: Math.max(0, Math.min(100, ((reference - min) / width) * 100)),
-    };
+  function labelForConfidence(level) {
+    const normalized = text(level, "insufficient").toLowerCase();
+    if (normalized === "strong") return "fuerte";
+    if (normalized === "partial") return "parcial";
+    return "insuficiente";
   }
 
   function adaptSeries(raw) {
-    const series = Array.isArray(raw?.historical_series)
-      ? raw.historical_series
-          .map((row) => ({
-            date: text(row?.date),
-            award_price: number(row?.award_price, 0),
-            supplier: text(row?.supplier),
-            organization: text(row?.organization),
-          }))
-          .sort((a, b) => new Date(a.date) - new Date(b.date))
+    return Array.isArray(raw?.historical_series)
+      ? raw.historical_series.map((row) => ({
+          award_id: text(row?.award_id, ""),
+          ocid: text(row?.ocid, ""),
+          date: text(row?.date),
+          award_price_uyu: number(row?.award_price_uyu, null),
+          supplier: text(row?.supplier),
+          supplier_tax_id: text(row?.supplier_tax_id, ""),
+          organization: text(row?.organization),
+          source_url: text(row?.source_url, ""),
+        }))
       : [];
-
-    return {
-      items: series,
-      flags: {
-        empty: series.length === 0,
-      },
-    };
-  }
-
-  function adaptInterpretation(raw) {
-    const interpretation = raw?.interpretation || {};
-    return {
-      stability_signal: text(interpretation.stability_signal, "disperso"),
-      spread_pct: percentage(interpretation.spread_pct, 0),
-      variation_recent_pct: percentage(interpretation.variation_recent_pct, 0),
-      narrative: text(interpretation.narrative, "Sin lectura interpretativa disponible."),
-    };
-  }
-
-  function adaptCommercial(raw) {
-    const commercial = raw?.commercial_use || {};
-    return {
-      target_price: number(commercial.target_price, 0),
-      benchmark_price: number(commercial.benchmark_price, 0),
-      status: text(commercial.status, "ajustado"),
-      status_tone: toneForStatus(commercial.status),
-      score: Math.max(0, Math.min(100, number(commercial.score, 0))),
-      recommendation: text(commercial.recommendation, "Sin recomendación comercial disponible."),
-    };
-  }
-
-  function adaptActions() {
-    return {
-      product_v2_href: "/product-v2/#/tenders",
-      graph_v1_href: "/graph-v1/",
-      notes: ["Links conceptuales de revisión. Integración global pendiente en desktop."],
-    };
   }
 
   function adaptAwardPriceBenchmark(raw) {
+    const summary = raw?.benchmark_summary || {};
+    const coverage = raw?.coverage || {};
+    const series = adaptSeries(raw);
+
     return {
       meta: {
         generated_at: text(raw?.meta?.generated_at),
-        period: text(raw?.meta?.period),
         currency: text(raw?.meta?.currency, "UYU"),
-        category: text(raw?.meta?.category),
+        criteria_label: text(raw?.meta?.criteria_label),
         organization_scope: text(raw?.meta?.organization_scope),
+        tender_title: text(raw?.meta?.tender_title, ""),
+        window_months: Number(raw?.meta?.window_months || coverage?.window_months || 24),
       },
-      summary: adaptSummary(raw),
-      series: adaptSeries(raw),
-      interpretation: adaptInterpretation(raw),
-      commercial: adaptCommercial(raw),
-      quality_warnings: Array.isArray(raw?.quality_warnings) ? raw.quality_warnings.map((item) => text(item)) : [],
+      summary: {
+        sample_size: Number(summary.sample_size || 0),
+        min_price_uyu: number(summary.min_price_uyu, null),
+        median_price_uyu: number(summary.median_price_uyu, null),
+        average_price_uyu: number(summary.average_price_uyu, null),
+        max_price_uyu: number(summary.max_price_uyu, null),
+        latest_price_uyu: number(summary.latest_price_uyu, null),
+        latest_award_at: text(summary.latest_award_at, ""),
+        latest_supplier: text(summary.latest_supplier),
+        latest_organization: text(summary.latest_organization),
+        confidence: text(summary.confidence, "insufficient"),
+        confidence_label: labelForConfidence(summary.confidence),
+        confidence_tone: toneForConfidence(summary.confidence),
+      },
+      coverage: {
+        confidence: text(coverage.confidence, "insufficient"),
+        confidence_label: labelForConfidence(coverage.confidence),
+        confidence_tone: toneForConfidence(coverage.confidence),
+        comparability: text(coverage.comparability, "insufficient"),
+        organization_filter_applied: Boolean(coverage.organization_filter_applied),
+        supplier_filter_applied: Boolean(coverage.supplier_filter_applied),
+        window_months: Number(coverage.window_months || 24),
+        sample_size: Number(coverage.sample_size || 0),
+        sample_size_threshold: Number(coverage.sample_size_threshold || 5),
+        basis: Array.isArray(coverage.basis) ? coverage.basis.map((item) => text(item)) : [],
+      },
+      historical_series: series,
+      warnings: Array.isArray(raw?.warnings) ? raw.warnings.map((item) => text(item)) : [],
       disclaimers: Array.isArray(raw?.disclaimers) ? raw.disclaimers.map((item) => text(item)) : [],
-      actions: adaptActions(),
+      actions: {
+        tender_href: text(raw?.actions?.tender_href, ""),
+        supplier_href: text(raw?.actions?.supplier_href, ""),
+      },
       flags: {
-        low_sample: (Array.isArray(raw?.historical_series) ? raw.historical_series.length : 0) < 5,
-        partial_comparability: toneForQuality(raw?.benchmark_summary?.data_quality) !== "ok",
+        low_sample: Number(summary.sample_size || 0) < Number(coverage.sample_size_threshold || 5),
+        no_data: Number(summary.sample_size || 0) === 0,
       },
     };
   }

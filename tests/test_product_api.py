@@ -432,6 +432,157 @@ def seed_identity_projection(session_manager: StubSessionManager) -> None:
     IdentityBackfillService(session_manager).backfill_from_suppliers(apply=True)
 
 
+def seed_award_benchmark_history(session_manager: StubSessionManager) -> None:
+    with session_manager.session() as session:
+        supplier = session.scalar(select(Supplier).where(Supplier.tax_id == "216684990015"))
+        assert supplier is not None
+        session.add_all(
+            [
+                SupplierAwardHistory(
+                    supplier_id=supplier.id,
+                    supplier_tax_id=supplier.tax_id,
+                    supplier_name=supplier.name,
+                    supplier_normalized_name=supplier.normalized_name,
+                    buyer_name="ASSE",
+                    buyer_normalized_name="ASSE",
+                    ocid="ocds-uy-002",
+                    award_id="award-2",
+                    award_title="Compra hospitalaria 2",
+                    award_status="active",
+                    award_date=datetime(2025, 12, 10, 12, 0, tzinfo=UTC),
+                    amount=162000,
+                    amount_currency="UYU",
+                    amount_uyu=162000,
+                    source_url="https://example.test/awards/2",
+                ),
+                SupplierAwardHistory(
+                    supplier_id=supplier.id,
+                    supplier_tax_id=supplier.tax_id,
+                    supplier_name=supplier.name,
+                    supplier_normalized_name=supplier.normalized_name,
+                    buyer_name="ASSE",
+                    buyer_normalized_name="ASSE",
+                    ocid="ocds-uy-003",
+                    award_id="award-3",
+                    award_title="Compra hospitalaria 3",
+                    award_status="active",
+                    award_date=datetime(2025, 10, 5, 12, 0, tzinfo=UTC),
+                    amount=171000,
+                    amount_currency="UYU",
+                    amount_uyu=171000,
+                    source_url="https://example.test/awards/3",
+                ),
+                SupplierAwardHistory(
+                    supplier_id=supplier.id,
+                    supplier_tax_id=supplier.tax_id,
+                    supplier_name=supplier.name,
+                    supplier_normalized_name=supplier.normalized_name,
+                    buyer_name="ASSE",
+                    buyer_normalized_name="ASSE",
+                    ocid="ocds-uy-004",
+                    award_id="award-4",
+                    award_title="Compra hospitalaria 4",
+                    award_status="active",
+                    award_date=datetime(2025, 8, 20, 12, 0, tzinfo=UTC),
+                    amount=168500,
+                    amount_currency="UYU",
+                    amount_uyu=168500,
+                    source_url="https://example.test/awards/4",
+                ),
+                SupplierAwardHistory(
+                    supplier_id=supplier.id,
+                    supplier_tax_id=supplier.tax_id,
+                    supplier_name=supplier.name,
+                    supplier_normalized_name=supplier.normalized_name,
+                    buyer_name="ASSE",
+                    buyer_normalized_name="ASSE",
+                    ocid="ocds-uy-005",
+                    award_id="award-5",
+                    award_title="Compra hospitalaria 5",
+                    award_status="active",
+                    award_date=datetime(2025, 6, 12, 12, 0, tzinfo=UTC),
+                    amount=174200,
+                    amount_currency="UYU",
+                    amount_uyu=174200,
+                    source_url="https://example.test/awards/5",
+                ),
+                SupplierAwardHistory(
+                    supplier_id=supplier.id,
+                    supplier_tax_id=supplier.tax_id,
+                    supplier_name=supplier.name,
+                    supplier_normalized_name=supplier.normalized_name,
+                    buyer_name="MSP",
+                    buyer_normalized_name="MSP",
+                    ocid="ocds-uy-006",
+                    award_id="award-6",
+                    award_title="Compra de otra organizacion",
+                    award_status="active",
+                    award_date=datetime(2025, 11, 20, 12, 0, tzinfo=UTC),
+                    amount=250000,
+                    amount_currency="UYU",
+                    amount_uyu=250000,
+                    source_url="https://example.test/awards/6",
+                ),
+            ]
+        )
+        session.commit()
+
+
+def test_product_award_price_benchmark_returns_prudent_summary_for_sufficient_sample() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    seed_award_benchmark_history(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/award-price-benchmark?tender_id=arce-current-calls:product-1&window_months=24")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["meta"]["tender_id"] == "arce-current-calls:product-1"
+    assert payload["meta"]["organization_scope"] == "ASSE"
+    assert payload["benchmark_summary"]["sample_size"] == 5
+    assert payload["benchmark_summary"]["confidence"] == "strong"
+    assert payload["coverage"]["comparability"] == "organization_scoped"
+    assert payload["coverage"]["organization_filter_applied"] is True
+    assert payload["coverage"]["sample_size"] == 5
+    assert len(payload["historical_series"]) == 5
+    assert payload["historical_series"][0]["organization"] == "ASSE"
+    assert payload["warnings"] == []
+
+
+def test_product_award_price_benchmark_degrades_honestly_for_thin_sample() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get(
+        "/api/v1/product/award-price-benchmark?tender_id=arce-current-calls:product-1&supplier_tax_id=216684990015&window_months=24"
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["benchmark_summary"]["sample_size"] == 1
+    assert payload["benchmark_summary"]["confidence"] == "insufficient"
+    assert payload["coverage"]["supplier_filter_applied"] is True
+    assert payload["warnings"]
+    assert any("muestra historica es chica" in item.lower() for item in payload["warnings"])
+
+
+def test_product_award_price_benchmark_returns_no_data_without_claiming_signal() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/award-price-benchmark?organization_name=ANEP&window_months=24")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["benchmark_summary"]["sample_size"] == 0
+    assert payload["benchmark_summary"]["confidence"] == "insufficient"
+    assert payload["historical_series"] == []
+    assert payload["warnings"] == ["No hay adjudicaciones observadas que cumplan el criterio actual."]
+
+
 def test_product_document_summary_is_evidence_first_and_traceable() -> None:
     session_manager = build_session_manager()
     seed_product_fixture(session_manager)

@@ -1,13 +1,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, time
+from datetime import UTC, datetime, time, timedelta
 import re
+from statistics import median
 import uuid
 
 from sqlalchemy import and_, case, func, or_, select
 
 from app.schemas.product import (
+    ProductAwardPriceBenchmarkActions,
+    ProductAwardPriceBenchmarkCoverage,
+    ProductAwardPriceBenchmarkResponse,
+    ProductAwardPriceBenchmarkSeriesItem,
+    ProductAwardPriceBenchmarkSummary,
     ProductCodeLabelOption,
     ProductDocumentAskResponse,
     ProductDocumentEvidenceItem,
@@ -41,7 +47,7 @@ from app.schemas.product import (
 )
 from app.services.supplier import SupplierQueryService, collect_tender_enrichment_map
 from app.services.workspace import WorkspaceContext
-from procurement_db.models import Document, DocumentPageText, DocumentSegment, ExtractedFact, Tender, TenderScore
+from procurement_db.models import Document, DocumentPageText, DocumentSegment, ExtractedFact, SupplierAwardHistory, Tender, TenderScore
 
 
 SUMMARY_FACT_LABELS = {
@@ -551,6 +557,137 @@ class ProductTenderQueryService:
             historical_amount_uyu=supplier.historical_amount_uyu,
             last_activity_at=supplier.last_activity_at,
             evidence_summary=evidence_summary,
+        )
+
+    def get_award_price_benchmark(
+        self,
+        *,
+        tender_id: str | None,
+        organization_name: str | None,
+        supplier_tax_id: str | None,
+        window_months: int,
+        workspace_context: WorkspaceContext,
+    ) -> ProductAwardPriceBenchmarkResponse:
+        del workspace_context
+        if not tender_id and not organization_name:
+            raise LookupError("award benchmark requires tender_id or organization_name")
+
+        normalized_supplier_tax_id = self._normalize_rut(supplier_tax_id)
+        effective_window = max(1, min(window_months, 60))
+        cutoff_at = datetime.now(UTC) - timedelta(days=30 * effective_window)
+
+        with self._session_manager.session() as session:
+            tender: Tender | None = None
+            tender_title: str | None = None
+            if tender_id:
+                tender = self._get_tender(session, tender_id)
+                tender_title = tender.title
+
+            effective_org_name = organization_name
+            if not effective_org_name and tender is not None:
+                effective_org_name = self._load_organization_name(session, tender.id)
+
+            normalized_org_name = self._normalize_name(effective_org_name)
+            rows = session.scalars(
+                select(SupplierAwardHistory)
+                .where(
+                    SupplierAwardHistory.amount_uyu.is_not(None),
+                    or_(
+                        SupplierAwardHistory.award_date.is_(None),
+                        SupplierAwardHistory.award_date >= cutoff_at,
+                    ),
+                )
+                .order_by(SupplierAwardHistory.award_date.desc().nullslast(), SupplierAwardHistory.created_at.desc())
+            ).all()
+
+        filtered_rows = [
+            row
+            for row in rows
+            if (
+                not normalized_org_name
+                or self._normalize_name(row.buyer_name) == normalized_org_name
+                or self._normalize_name(row.buyer_normalized_name) == normalized_org_name
+            )
+            and (not normalized_supplier_tax_id or self._normalize_rut(row.supplier_tax_id) == normalized_supplier_tax_id)
+        ]
+
+        prices = [float(row.amount_uyu) for row in filtered_rows if row.amount_uyu is not None]
+        sample_size = len(prices)
+        confidence, comparability = self._classify_award_benchmark_confidence(
+            sample_size=sample_size,
+            organization_filter_applied=bool(normalized_org_name),
+        )
+        latest = filtered_rows[0] if filtered_rows else None
+        warnings = self._award_benchmark_warnings(
+            sample_size=sample_size,
+            organization_filter_applied=bool(normalized_org_name),
+            supplier_filter_applied=bool(normalized_supplier_tax_id),
+        )
+
+        return ProductAwardPriceBenchmarkResponse(
+            meta={
+                "generated_at": datetime.now(UTC).isoformat(),
+                "currency": "UYU",
+                "tender_id": tender_id,
+                "tender_title": tender_title,
+                "organization_scope": effective_org_name or "Sin filtro de organismo",
+                "window_months": effective_window,
+                "criteria_label": tender_title or effective_org_name or "Benchmark histórico de adjudicaciones",
+            },
+            benchmark_summary=ProductAwardPriceBenchmarkSummary(
+                sample_size=sample_size,
+                min_price_uyu=min(prices) if prices else None,
+                median_price_uyu=median(prices) if prices else None,
+                average_price_uyu=(sum(prices) / sample_size) if prices else None,
+                max_price_uyu=max(prices) if prices else None,
+                latest_price_uyu=float(latest.amount_uyu) if latest and latest.amount_uyu is not None else None,
+                latest_award_at=latest.award_date if latest else None,
+                latest_supplier=latest.supplier_name if latest else None,
+                latest_organization=latest.buyer_name if latest else None,
+                confidence=confidence,
+            ),
+            historical_series=[
+                ProductAwardPriceBenchmarkSeriesItem(
+                    award_id=row.award_id,
+                    ocid=row.ocid,
+                    date=row.award_date,
+                    award_price_uyu=float(row.amount_uyu) if row.amount_uyu is not None else None,
+                    supplier=row.supplier_name,
+                    supplier_tax_id=row.supplier_tax_id,
+                    organization=row.buyer_name,
+                    source_url=row.source_url or row.award_document_url,
+                )
+                for row in filtered_rows[:20]
+            ],
+            coverage=ProductAwardPriceBenchmarkCoverage(
+                confidence=confidence,
+                comparability=comparability,
+                organization_filter_applied=bool(normalized_org_name),
+                supplier_filter_applied=bool(normalized_supplier_tax_id),
+                window_months=effective_window,
+                sample_size=sample_size,
+                sample_size_threshold=5,
+                basis=[
+                    basis
+                    for basis in [
+                        "award_history.amount_uyu",
+                        "buyer_name exacto" if normalized_org_name else None,
+                        "supplier_tax_id exacto" if normalized_supplier_tax_id else None,
+                        f"ventana_{effective_window}_meses",
+                    ]
+                    if basis
+                ],
+            ),
+            warnings=warnings,
+            disclaimers=[
+                "Benchmark historico observado: no implica precio optimo universal.",
+                "La comparabilidad depende del contexto del llamado y no reemplaza lectura documental.",
+                "Esta V1 no es un pricing engine ni una prediccion exacta.",
+            ],
+            actions=ProductAwardPriceBenchmarkActions(
+                tender_href=f"/product-v2/#/tender/{tender_id}" if tender_id else None,
+                supplier_href=f"/supplier-v2/?rut={normalized_supplier_tax_id}" if normalized_supplier_tax_id else None,
+            ),
         )
 
     def get_taxonomy_tree(
@@ -1724,6 +1861,44 @@ class ProductTenderQueryService:
         if not value:
             return ""
         return "".join(ch for ch in str(value) if ch.isdigit())
+
+    def _normalize_name(self, value: str | None) -> str:
+        if not value:
+            return ""
+        return " ".join(str(value).strip().upper().split())
+
+    def _classify_award_benchmark_confidence(
+        self,
+        *,
+        sample_size: int,
+        organization_filter_applied: bool,
+    ) -> tuple[str, str]:
+        if sample_size == 0:
+            return "insufficient", "insufficient"
+        if organization_filter_applied and sample_size >= 5:
+            return "strong", "organization_scoped"
+        if sample_size >= 3:
+            return "partial", "contextual"
+        return "insufficient", "thin_sample"
+
+    def _award_benchmark_warnings(
+        self,
+        *,
+        sample_size: int,
+        organization_filter_applied: bool,
+        supplier_filter_applied: bool,
+    ) -> list[str]:
+        warnings: list[str] = []
+        if sample_size == 0:
+            warnings.append("No hay adjudicaciones observadas que cumplan el criterio actual.")
+            return warnings
+        if sample_size < 5:
+            warnings.append("La muestra historica es chica; usar el benchmark solo como referencia orientativa.")
+        if not organization_filter_applied:
+            warnings.append("No hay filtro exacto de organismo; la comparabilidad queda mas debil.")
+        if supplier_filter_applied:
+            warnings.append("El filtro por supplier achica la muestra y puede volverla menos representativa.")
+        return warnings
 
     def _get_procurement_type_taxonomy(self) -> ProductTaxonomyTreeResponse:
         with self._session_manager.session() as session:

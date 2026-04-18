@@ -67,7 +67,8 @@ Estado operativo del gate de backfill:
 - canary apply chico validado antes de cualquier escritura más amplia
 - milestone completado: aliases de lectura sobre resolver para supplier lookups, preservando contratos vivos
 - milestone completado: reproyección interna de graph sobre `Entity` + `SupplierView`, preservando `graph-v1` a nivel de surface y contrato
-- siguiente milestone real: consolidación de producto y labs sobre base de identidad y graph ya saneada
+- milestone completado: consolidación prudente de `award_price_benchmark_lab_v1` como benchmark histórico usable, con sample-size y warnings explícitos
+- siguiente milestone real: consolidación de `risk_radar_web_v2` como siguiente slice acotado de producto
 
 ## F. Criterio de done
 
