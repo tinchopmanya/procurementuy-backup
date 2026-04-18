@@ -133,3 +133,31 @@ Despues del ajuste chico de cierre en `product-v2`, la decision queda cerrada as
   - `cobertura documental incompleta` o `sin cobertura documental`
 
 Con esto, la etapa puede considerarse practicamente cerrada a nivel de producto y UX principal. Lo siguiente deja de ser construccion y pasa a ser validacion de uso real y priorizacion de mejoras menores.
+
+## I. Cierre operativo de etapa
+
+Despues de la validacion corta sobre tenders reales, la conclusion queda asi:
+
+- `ready_for_internal_demo`
+
+La etapa pasa a mantenimiento menor. El backlog no bloqueante queda priorizado asi:
+
+- `P1`
+  - copy mas claro cuando benchmark/import/pricing quedan `insufficient`
+  - empty state mas explicito para concentracion sin universo comparable
+  - fallback mas humano para organismo sin dato
+- `P2`
+  - reducir warnings duplicados entre overview y drill-downs
+  - mejorar retorno contextual desde drill-downs al detail principal
+  - refinar labels de coverage para lectura mas rapida
+- `P3`
+  - ampliar cobertura comparable e import context en mas tenders
+  - reevaluar micro-absorciones solo si el uso real las justifica
+
+Queda explicitamente fuera de esta etapa:
+
+- identidad v3.1
+- `graph-v1`
+- backfill o apply adicional
+- nuevas capacidades grandes
+- rediseño visual amplio
