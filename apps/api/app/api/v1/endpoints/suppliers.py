@@ -1,7 +1,19 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from app.dependencies.supplier import get_procurement_enrichment_sync_service, get_supplier_query_service
-from app.schemas.supplier import EnrichmentSyncResponse, SupplierAwardsResponse, SupplierDetailResponse, SupplierListResponse
+from app.dependencies.supplier import (
+    get_entity_resolution_service,
+    get_procurement_enrichment_sync_service,
+    get_supplier_query_service,
+)
+from app.schemas.supplier import (
+    EnrichmentSyncResponse,
+    EntityDetailResponse,
+    SupplierAwardsResponse,
+    SupplierDetailResponse,
+    SupplierListResponse,
+    SupplierLookupCandidateItem,
+)
+from app.services.identity import EntityResolutionService, IdentifierNormalizationError
 from app.services.enrichment_sync import ProcurementEnrichmentSyncService
 from app.services.supplier import SupplierQueryService
 
@@ -28,13 +40,35 @@ def list_suppliers(
     return SupplierListResponse(items=service.list_suppliers(limit=limit, offset=offset, search=search))
 
 
-@router.get("/suppliers/{tax_id}", response_model=SupplierDetailResponse)
-def get_supplier(
-    tax_id: str,
+def _lookup_detail(*, status_value: str, raw_value: str, normalized_value: str | None, candidates) -> dict:
+    return {
+        "status": status_value,
+        "scheme_code": "rut_uy",
+        "raw_value": raw_value,
+        "normalized_value": normalized_value,
+        "candidates": [
+            SupplierLookupCandidateItem(
+                entity_id=candidate.entity_id,
+                canonical_name=candidate.canonical_name,
+                normalized_name=candidate.normalized_name,
+                identifier_id=candidate.identifier_id,
+                scheme_code=candidate.scheme_code,
+                normalized_value=candidate.normalized_value,
+                is_primary=candidate.is_primary,
+                review_status=candidate.review_status,
+            ).model_dump()
+            for candidate in candidates
+        ],
+    }
+
+
+@router.get("/entities/{entity_id}", response_model=EntityDetailResponse)
+def get_entity(
+    entity_id: str,
     service: SupplierQueryService = Depends(get_supplier_query_service),
-) -> SupplierDetailResponse:
+) -> EntityDetailResponse:
     try:
-        return service.get_supplier(tax_id)
+        return service.get_entity(entity_id)
     except LookupError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -42,14 +76,66 @@ def get_supplier(
         ) from exc
 
 
-@router.get("/suppliers/{tax_id}/awards", response_model=SupplierAwardsResponse)
+@router.get("/suppliers/by-rut/{rut}", response_model=SupplierDetailResponse)
+def get_supplier_by_rut(
+    rut: str,
+    service: SupplierQueryService = Depends(get_supplier_query_service),
+    resolver: EntityResolutionService = Depends(get_entity_resolution_service),
+) -> SupplierDetailResponse:
+    try:
+        resolution = resolver.resolve_exact("rut_uy", rut)
+    except IdentifierNormalizationError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=_lookup_detail(status_value="not_found", raw_value=rut, normalized_value=None, candidates=[]),
+        )
+    if resolution.status != "exact" or resolution.entity_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=_lookup_detail(
+                status_value=resolution.status,
+                raw_value=rut,
+                normalized_value=resolution.normalized_value,
+                candidates=resolution.candidates,
+            ),
+        )
+    try:
+        return service.get_supplier_by_entity_id(resolution.entity_id)
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"status": "error", "service": "postgres", "detail": str(exc)},
+        ) from exc
+
+
+@router.get("/suppliers/{supplier_view_id}", response_model=SupplierDetailResponse)
+def get_supplier(
+    supplier_view_id: str,
+    service: SupplierQueryService = Depends(get_supplier_query_service),
+) -> SupplierDetailResponse:
+    try:
+        return service.get_supplier_by_entity_id(supplier_view_id)
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"status": "error", "service": "postgres", "detail": str(exc)},
+        ) from exc
+
+
+@router.get("/suppliers/{supplier_view_id}/awards", response_model=SupplierAwardsResponse)
 def list_supplier_awards(
-    tax_id: str,
+    supplier_view_id: str,
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0, le=10000),
     service: SupplierQueryService = Depends(get_supplier_query_service),
 ) -> SupplierAwardsResponse:
-    return SupplierAwardsResponse(items=service.list_supplier_awards(tax_id, limit=limit, offset=offset))
+    try:
+        return SupplierAwardsResponse(items=service.list_supplier_awards_by_entity_id(supplier_view_id, limit=limit, offset=offset))
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"status": "error", "service": "postgres", "detail": str(exc)},
+        ) from exc
 
 
 @router.post("/admin/enrichment/rupe/sync", response_model=EnrichmentSyncResponse)

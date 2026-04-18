@@ -11,6 +11,7 @@ from sqlalchemy.pool import StaticPool
 from app.dependencies import product as product_dependencies
 from app.dependencies import workspace as workspace_dependencies
 from app.main import create_app
+from app.services.identity_backfill import IdentityBackfillService
 from app.services.product_alerts import ProductAlertService
 from app.services.product import ProductTenderQueryService
 from app.services.workspace import WorkspaceBoundaryService
@@ -22,6 +23,7 @@ from procurement_db.models import (
     DocumentPageText,
     ExtractedFact,
     ExtractionRun,
+    IdentifierSchemeCatalog,
     Supplier,
     SupplierAwardHistory,
     Tender,
@@ -223,6 +225,7 @@ def seed_product_fixture(session_manager: StubSessionManager) -> None:
             ]
         )
         session.commit()
+    seed_identity_projection(session_manager)
 
 
 def build_client(session_manager: StubSessionManager) -> TestClient:
@@ -404,7 +407,6 @@ def test_product_tender_detail_limits_key_documents_to_top_three() -> None:
             ]
         )
         session.commit()
-
     response = client.get("/api/v1/product/tenders/arce-current-calls:product-1")
 
     assert response.status_code == 200
@@ -412,6 +414,22 @@ def test_product_tender_detail_limits_key_documents_to_top_three() -> None:
     assert len(payload["documents"]) == 4
     assert len(payload["key_documents"]) == 3
     assert len(payload["key_facts"]) <= 3
+
+
+def seed_identity_projection(session_manager: StubSessionManager) -> None:
+    with session_manager.session() as session:
+        if session.get(IdentifierSchemeCatalog, "rut_uy") is None:
+            session.add(
+                IdentifierSchemeCatalog(
+                    code="rut_uy",
+                    label="RUT Uruguay",
+                    country_code="UY",
+                    normalizer_key="rut_uy",
+                    metadata_json={},
+                )
+            )
+            session.commit()
+    IdentityBackfillService(session_manager).backfill_from_suppliers(apply=True)
 
 
 def test_product_document_summary_is_evidence_first_and_traceable() -> None:

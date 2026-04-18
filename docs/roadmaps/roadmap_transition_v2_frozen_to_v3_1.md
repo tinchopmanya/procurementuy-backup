@@ -65,7 +65,8 @@ Estado operativo del gate de backfill:
 - bloque 3: comando operativo con `dry-run` / `apply`
 - hardening pre-apply: los duplicated normalized identifiers no generan bindings ambiguos y quedan en carril de review
 - canary apply chico validado antes de cualquier escritura más amplia
-- siguiente milestone real: aliases de lectura sobre resolver y luego reproyección de graph
+- milestone completado: aliases de lectura sobre resolver para supplier lookups, preservando contratos vivos
+- siguiente milestone real: reproyección de graph sobre `Entity` + `SupplierView`
 
 ## F. Criterio de done
 

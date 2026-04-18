@@ -17,11 +17,28 @@ from sqlalchemy.pool import StaticPool
 from app.dependencies import supplier as supplier_dependencies
 from app.dependencies import tender as tender_dependencies
 from app.main import create_app
+from app.services.identity import EntityResolutionService
+from app.services.identity_backfill import IdentityBackfillService
 from app.services.enrichment_sync import ProcurementEnrichmentSyncService
 from app.services.supplier import SupplierQueryService
 from app.services.tender import TenderQueryService
 from procurement_db.base import Base
-from procurement_db.models import Document, DocumentPageText, ExtractedFact, ExtractionRun, FxRate, Supplier, SupplierAwardHistory, TcrResolution, Tender
+from procurement_db.models import (
+    Document,
+    DocumentPageText,
+    Entity,
+    EntityIdentifier,
+    EntityMatchReview,
+    ExtractedFact,
+    ExtractionRun,
+    FxRate,
+    IdentifierSchemeCatalog,
+    Supplier,
+    SupplierAwardHistory,
+    SupplierView,
+    TcrResolution,
+    Tender,
+)
 
 
 RUPE_PACKAGE = {
@@ -730,8 +747,34 @@ def build_client(session_manager: StubSessionManager) -> TestClient:
     app = create_app()
     app.dependency_overrides[tender_dependencies.get_tender_query_service] = lambda: TenderQueryService(session_manager)
     app.dependency_overrides[supplier_dependencies.get_supplier_query_service] = lambda: SupplierQueryService(session_manager)
+    app.dependency_overrides[supplier_dependencies.get_entity_resolution_service] = lambda: EntityResolutionService(session_manager)
     app.dependency_overrides[supplier_dependencies.get_procurement_enrichment_sync_service] = lambda: StubEnrichmentSyncService(session_manager)
     return TestClient(app)
+
+
+def seed_identity_projection(session_manager: StubSessionManager) -> None:
+    with session_manager.session() as session:
+        if session.get(IdentifierSchemeCatalog, "rut_uy") is None:
+            session.add(
+                IdentifierSchemeCatalog(
+                    code="rut_uy",
+                    label="RUT Uruguay",
+                    country_code="UY",
+                    normalizer_key="rut_uy",
+                    metadata_json={},
+                )
+            )
+            session.commit()
+    IdentityBackfillService(session_manager).backfill_from_suppliers(apply=True)
+
+
+def supplier_view_id_for_tax_id(session_manager: StubSessionManager, tax_id: str) -> str:
+    with session_manager.session() as session:
+        supplier = session.scalar(select(Supplier).where(Supplier.tax_id == tax_id))
+        assert supplier is not None
+        supplier_view = session.scalar(select(SupplierView).where(SupplierView.supplier_id == supplier.id))
+        assert supplier_view is not None
+        return str(supplier_view.id)
 
 
 def test_sync_jobs_persist_rupe_bcu_tcr_and_dgi() -> None:
@@ -774,11 +817,13 @@ def test_sync_jobs_persist_rupe_bcu_tcr_and_dgi() -> None:
 def test_supplier_and_tender_enrichment_endpoints_return_useful_context() -> None:
     session_manager = build_session_manager()
     seed_tender_enrichment_fixture(session_manager)
+    seed_identity_projection(session_manager)
     client = build_client(session_manager)
+    supplier_view_id = supplier_view_id_for_tax_id(session_manager, "216684990015")
 
     suppliers_response = client.get("/api/v1/suppliers")
-    supplier_detail = client.get("/api/v1/suppliers/216684990015")
-    supplier_awards = client.get("/api/v1/suppliers/216684990015/awards?limit=5")
+    supplier_detail = client.get("/api/v1/suppliers/by-rut/216684990015")
+    supplier_awards = client.get(f"/api/v1/suppliers/{supplier_view_id}/awards?limit=5")
     tender_list = client.get("/api/v1/tenders")
     tender_enrichment = client.get("/api/v1/tenders/arce-current-calls:enrichment/enrichment")
 
@@ -852,10 +897,12 @@ def test_supplier_awards_endpoint_prefers_sovereign_awards_history_when_availabl
     service.sync_rupe_snapshot()
     service.sync_bcu_fx_rates()
     service.sync_arce_awards_history(years=[2025])
+    seed_identity_projection(session_manager)
     client = build_client(session_manager)
+    supplier_view_id = supplier_view_id_for_tax_id(session_manager, "216684990015")
 
-    detail = client.get("/api/v1/suppliers/216684990015")
-    awards = client.get("/api/v1/suppliers/216684990015/awards")
+    detail = client.get("/api/v1/suppliers/by-rut/216684990015")
+    awards = client.get(f"/api/v1/suppliers/{supplier_view_id}/awards")
 
     assert detail.status_code == 200
     assert awards.status_code == 200
@@ -873,9 +920,11 @@ def test_supplier_awards_endpoint_prefers_sovereign_awards_history_when_availabl
 def test_supplier_awards_endpoint_limits_large_payloads() -> None:
     session_manager = build_session_manager()
     seed_tender_enrichment_fixture(session_manager)
+    seed_identity_projection(session_manager)
     client = build_client(session_manager)
+    supplier_view_id = supplier_view_id_for_tax_id(session_manager, "216684990015")
 
-    awards = client.get("/api/v1/suppliers/216684990015/awards?limit=1")
+    awards = client.get(f"/api/v1/suppliers/{supplier_view_id}/awards?limit=1")
 
     assert awards.status_code == 200
     assert len(awards.json()["items"]) == 1
@@ -966,6 +1015,7 @@ def test_suppliers_endpoint_handles_rupe_only_records_without_activity() -> None
     session_manager = build_session_manager()
     service = StubEnrichmentSyncService(session_manager)
     service.sync_rupe_snapshot()
+    seed_identity_projection(session_manager)
     client = build_client(session_manager)
 
     response = client.get("/api/v1/suppliers?limit=10")
@@ -975,6 +1025,136 @@ def test_suppliers_endpoint_handles_rupe_only_records_without_activity() -> None
     assert payload["items"][0]["tax_id"] == "216684990015"
     assert payload["items"][0]["tender_count"] == 0
     assert payload["items"][0]["award_count"] == 0
+
+
+def test_supplier_alias_by_rut_returns_procurement_resource_via_resolver() -> None:
+    session_manager = build_session_manager()
+    seed_tender_enrichment_fixture(session_manager)
+    seed_identity_projection(session_manager)
+    client = build_client(session_manager)
+    supplier_view_id = supplier_view_id_for_tax_id(session_manager, "216684990015")
+
+    entity_response = client.get(f"/api/v1/entities/{supplier_view_id}")
+    supplier_response = client.get(f"/api/v1/suppliers/{supplier_view_id}")
+    alias_response = client.get("/api/v1/suppliers/by-rut/21.668.499-0015")
+
+    assert entity_response.status_code == 200
+    assert supplier_response.status_code == 200
+    assert alias_response.status_code == 200
+    assert entity_response.json()["entity_id"] == supplier_view_id
+    assert entity_response.json()["procurement"]["supplier_view_id"] == supplier_view_id
+    assert supplier_response.json()["tax_id"] == "216684990015"
+    assert alias_response.json()["tax_id"] == "216684990015"
+
+
+def test_supplier_alias_by_rut_returns_not_found_with_empty_candidates_when_identifier_was_not_bound() -> None:
+    session_manager = build_session_manager()
+    with session_manager.session() as session:
+        session.add(
+            IdentifierSchemeCatalog(
+                code="rut_uy",
+                label="RUT Uruguay",
+                country_code="UY",
+                normalizer_key="rut_uy",
+                metadata_json={},
+            )
+        )
+        session.add_all(
+            [
+                Supplier(
+                    tax_id="219999990019",
+                    name="Biomedica A",
+                    normalized_name="BIOMEDICA A",
+                ),
+                Supplier(
+                    tax_id="21.999.999/0019",
+                    name="Biomedica B",
+                    normalized_name="BIOMEDICA B",
+                ),
+            ]
+        )
+        session.commit()
+    seed_identity_projection(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/suppliers/by-rut/219999990019")
+
+    assert response.status_code == 404
+    payload = response.json()["detail"]
+    assert payload["status"] == "not_found"
+    assert payload["normalized_value"] == "219999990019"
+    assert payload["candidates"] == []
+    with session_manager.session() as session:
+        review = session.scalar(select(EntityMatchReview).where(EntityMatchReview.normalized_value == "219999990019"))
+        assert review is not None
+
+
+def test_supplier_alias_by_rut_returns_candidates_when_resolution_needs_review() -> None:
+    session_manager = build_session_manager()
+    with session_manager.session() as session:
+        session.add(
+            IdentifierSchemeCatalog(
+                code="rut_uy",
+                label="RUT Uruguay",
+                country_code="UY",
+                normalizer_key="rut_uy",
+                metadata_json={},
+            )
+        )
+        entity_a = Entity(canonical_name="Biomedica A", normalized_name="BIOMEDICA A", metadata_json={})
+        entity_b = Entity(canonical_name="Biomedica B", normalized_name="BIOMEDICA B", metadata_json={})
+        session.add_all([entity_a, entity_b])
+        session.flush()
+        session.add_all(
+            [
+                EntityIdentifier(
+                    entity_id=entity_a.id,
+                    scheme_code="rut_uy",
+                    raw_value="219999990019",
+                    normalized_value="219999990019",
+                    is_primary=True,
+                    is_active=True,
+                    review_status="confirmed",
+                    metadata_json={},
+                ),
+                EntityIdentifier(
+                    entity_id=entity_b.id,
+                    scheme_code="rut_uy",
+                    raw_value="21.999.999/0019",
+                    normalized_value="219999990019",
+                    is_primary=True,
+                    is_active=True,
+                    review_status="candidate",
+                    metadata_json={},
+                ),
+            ]
+        )
+        session.commit()
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/suppliers/by-rut/219999990019")
+
+    assert response.status_code == 404
+    payload = response.json()["detail"]
+    assert payload["status"] == "needs_review"
+    assert payload["normalized_value"] == "219999990019"
+    assert len(payload["candidates"]) == 2
+    assert {item["canonical_name"] for item in payload["candidates"]} == {"Biomedica A", "Biomedica B"}
+
+
+def test_supplier_alias_by_rut_returns_not_found_with_empty_candidates() -> None:
+    session_manager = build_session_manager()
+    seed_tender_enrichment_fixture(session_manager)
+    seed_identity_projection(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/suppliers/by-rut/210231300018")
+
+    assert response.status_code == 404
+    payload = response.json()["detail"]
+    assert payload["status"] == "not_found"
+    assert payload["normalized_value"] == "210231300018"
+    assert payload["candidates"] == []
 
 
 def test_dgi_faults_are_classified_as_explicitly_degraded() -> None:

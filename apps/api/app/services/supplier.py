@@ -2,12 +2,17 @@ from __future__ import annotations
 
 import uuid
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 import re
 
 from sqlalchemy import desc, func, or_, select
 
+from app.services.identity import EntityResolutionService
 from app.schemas.supplier import (
+    EntityDetailResponse,
+    EntityIdentifierItem,
+    EntityProcurementViewResponse,
     SupplierAwardItem,
     SupplierAwardsResponse,
     SupplierDetailResponse,
@@ -25,10 +30,13 @@ from procurement_db.models import (
     Document,
     DocumentPageText,
     DgiCertificateCheck,
+    Entity,
+    EntityIdentifier,
     ExtractedFact,
     FxRate,
     Supplier,
     SupplierAwardHistory,
+    SupplierView,
     TcrResolution,
     Tender,
 )
@@ -126,6 +134,14 @@ SUPPLIER_EVIDENCE_TERM_PATTERNS = {
     "supplier_name_phrase": re.compile(r"(?i)(raz[oó]n social|empresa adjudicataria|proveedor adjudicatario)"),
 }
 ARCHIVE_ENTRY_PREFIX_PATTERN = re.compile(r"^\[archive entry:\s*(?P<entry>[^\]]+)\]\s*", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class _SupplierResourceContext:
+    entity: Entity
+    supplier_view: SupplierView | None
+    supplier: Supplier | None
+    primary_rut_identifier: EntityIdentifier | None
 
 
 def normalize_spaces(value: str | None) -> str:
@@ -654,6 +670,7 @@ def _resolve_tender_suppliers(session, tender_id: uuid.UUID, current_rows: list,
 class SupplierQueryService:
     def __init__(self, session_manager) -> None:
         self._session_manager = session_manager
+        self._entity_resolution_service = EntityResolutionService(session_manager)
 
     def list_suppliers(self, limit: int = 50, offset: int = 0, search: str | None = None) -> list[SupplierListItem]:
         with self._session_manager.session() as session:
@@ -688,35 +705,43 @@ class SupplierQueryService:
             )
         return items
 
-    def get_supplier(self, tax_id: str) -> SupplierDetailResponse:
-        normalized_tax_id = "".join(ch for ch in tax_id if ch.isdigit())
+    def get_supplier(self, rut: str) -> SupplierDetailResponse:
+        return self.get_supplier_by_entity_id(self._resolve_entity_id_by_rut(rut))
+
+    def get_supplier_by_entity_id(self, supplier_view_id: str) -> SupplierDetailResponse:
         with self._session_manager.session() as session:
-            supplier = session.scalar(select(Supplier).where(Supplier.tax_id == normalized_tax_id))
-            if supplier is None:
-                raise LookupError("supplier not found")
-            stats = self._supplier_relation_stats(session, [supplier.tax_id]).get(supplier.tax_id, {})
-            evidence = self._supplier_evidence(session, supplier)
+            context = self._get_supplier_resource_context(session, supplier_view_id)
+            tax_id = self._preferred_tax_id(context)
+            stats = self._supplier_relation_stats(session, [tax_id]).get(tax_id, {}) if tax_id else {}
+            evidence = self._supplier_evidence(session, context.supplier, tax_id=tax_id)
+            supplier = context.supplier
+            supplier_view = context.supplier_view
+            dgi_status = (supplier.dgi_cert_status if supplier else None) or (supplier_view.dgi_cert_status if supplier_view else None)
             return SupplierDetailResponse(
-                tax_id=supplier.tax_id,
-                name=supplier.name,
-                normalized_name=supplier.normalized_name,
-                rupe_status=supplier.rupe_status,
-                rupe_country=supplier.rupe_country,
-                rupe_address=supplier.rupe_address,
-                rupe_locality=supplier.rupe_locality,
-                rupe_department=supplier.rupe_department,
-                rupe_updated_at=supplier.rupe_updated_at,
-                dgi_cert_status=supplier.dgi_cert_status,
-                dgi_cert_issue_date=supplier.dgi_cert_issue_date,
-                dgi_cert_expiry_date=supplier.dgi_cert_expiry_date,
-                dgi_denomination=supplier.dgi_denomination,
-                dgi_fiscal_address=supplier.dgi_fiscal_address,
-                dgi_checked_at=supplier.dgi_checked_at,
-                dgi_status_note=self._dgi_status_note(supplier.dgi_cert_status),
+                tax_id=tax_id or "",
+                name=(supplier.name if supplier else None) or (supplier_view.canonical_name if supplier_view else None) or context.entity.canonical_name,
+                normalized_name=(supplier.normalized_name if supplier else None)
+                or (supplier_view.normalized_name if supplier_view else None)
+                or context.entity.normalized_name,
+                rupe_status=(supplier.rupe_status if supplier else None) or (supplier_view.rupe_status if supplier_view else None),
+                rupe_country=supplier.rupe_country if supplier else None,
+                rupe_address=supplier.rupe_address if supplier else None,
+                rupe_locality=supplier.rupe_locality if supplier else None,
+                rupe_department=supplier.rupe_department if supplier else None,
+                rupe_updated_at=supplier.rupe_updated_at if supplier else None,
+                dgi_cert_status=dgi_status,
+                dgi_cert_issue_date=supplier.dgi_cert_issue_date if supplier else None,
+                dgi_cert_expiry_date=supplier.dgi_cert_expiry_date if supplier else None,
+                dgi_denomination=supplier.dgi_denomination if supplier else None,
+                dgi_fiscal_address=supplier.dgi_fiscal_address if supplier else None,
+                dgi_checked_at=supplier.dgi_checked_at if supplier else None,
+                dgi_status_note=self._dgi_status_note(dgi_status),
                 tender_count=stats.get("tender_count", 0),
                 award_count=stats.get("award_count", 0),
                 historical_amount_uyu=stats.get("historical_amount_uyu"),
-                last_activity_at=supplier.last_activity_at or stats.get("last_activity_at"),
+                last_activity_at=(supplier.last_activity_at if supplier else None)
+                or (supplier_view.last_activity_at if supplier_view else None)
+                or stats.get("last_activity_at"),
                 frequent_organizations=[
                     SupplierFrequentItem(value=value, count=count) for value, count in stats.get("frequent_organizations", [])[:5]
                 ],
@@ -726,17 +751,118 @@ class SupplierQueryService:
                 evidence=evidence,
             )
 
-    def list_supplier_awards(self, tax_id: str, limit: int = 100, offset: int = 0) -> list[SupplierAwardItem]:
-        normalized_tax_id = "".join(ch for ch in tax_id if ch.isdigit())
+    def get_entity(self, entity_id: str) -> EntityDetailResponse:
         with self._session_manager.session() as session:
-            items = self._history_award_items(session, normalized_tax_id)
-            items.extend(self._fact_award_items(session, normalized_tax_id))
+            context = self._get_supplier_resource_context(session, entity_id)
+            identifiers = session.scalars(
+                select(EntityIdentifier)
+                .where(EntityIdentifier.entity_id == context.entity.id)
+                .order_by(EntityIdentifier.is_primary.desc(), EntityIdentifier.created_at.asc())
+            ).all()
+            tax_id = self._preferred_tax_id(context)
+            procurement = None
+            if context.supplier_view is not None:
+                procurement = EntityProcurementViewResponse(
+                    supplier_view_id=str(context.supplier_view.id),
+                    entity_id=str(context.entity.id),
+                    supplier_id=str(context.supplier_view.supplier_id) if context.supplier_view.supplier_id else None,
+                    tax_id=tax_id,
+                    canonical_name=context.supplier_view.canonical_name or context.entity.canonical_name,
+                    normalized_name=context.supplier_view.normalized_name or context.entity.normalized_name,
+                    rupe_status=context.supplier_view.rupe_status,
+                    dgi_cert_status=context.supplier_view.dgi_cert_status,
+                    coverage_status=context.supplier_view.coverage_status,
+                    last_activity_at=context.supplier_view.last_activity_at,
+                )
+            return EntityDetailResponse(
+                entity_id=str(context.entity.id),
+                entity_type=context.entity.entity_type,
+                canonical_name=context.entity.canonical_name,
+                normalized_name=context.entity.normalized_name,
+                lifecycle_status=context.entity.lifecycle_status,
+                identifiers=[
+                    EntityIdentifierItem(
+                        id=str(identifier.id),
+                        scheme_code=identifier.scheme_code,
+                        raw_value=identifier.raw_value,
+                        normalized_value=identifier.normalized_value,
+                        is_primary=identifier.is_primary,
+                        is_active=identifier.is_active,
+                        review_status=identifier.review_status,
+                    )
+                    for identifier in identifiers
+                ],
+                procurement=procurement,
+            )
+
+    def list_supplier_awards(self, rut: str, limit: int = 100, offset: int = 0) -> list[SupplierAwardItem]:
+        return self.list_supplier_awards_by_entity_id(self._resolve_entity_id_by_rut(rut), limit=limit, offset=offset)
+
+    def list_supplier_awards_by_entity_id(self, supplier_view_id: str, limit: int = 100, offset: int = 0) -> list[SupplierAwardItem]:
+        with self._session_manager.session() as session:
+            context = self._get_supplier_resource_context(session, supplier_view_id)
+            tax_id = self._preferred_tax_id(context)
+            if not tax_id:
+                return []
+            items = self._history_award_items(session, tax_id)
+            items.extend(self._fact_award_items(session, tax_id))
             items.sort(key=lambda item: item.published_at or datetime.min.replace(tzinfo=UTC), reverse=True)
             return items[offset : offset + limit]
 
-    def _supplier_evidence(self, session, supplier: Supplier) -> list[SupplierEvidenceItem]:
+    def _resolve_entity_id_by_rut(self, rut: str) -> str:
+        result = self._entity_resolution_service.resolve_exact("rut_uy", rut)
+        if result.status != "exact" or result.entity_id is None:
+            raise LookupError("supplier not resolved")
+        return result.entity_id
+
+    def _get_supplier_resource_context(self, session, supplier_view_id: str) -> _SupplierResourceContext:
+        try:
+            entity_uuid = uuid.UUID(str(supplier_view_id))
+        except ValueError as exc:
+            raise LookupError("supplier not found") from exc
+        entity = session.get(Entity, entity_uuid)
+        if entity is None:
+            raise LookupError("supplier not found")
+        supplier_view = session.scalar(
+            select(SupplierView).where(
+                or_(
+                    SupplierView.id == entity_uuid,
+                    SupplierView.entity_id == entity_uuid,
+                )
+            )
+        )
+        supplier = None
+        if supplier_view is not None and supplier_view.supplier_id is not None:
+            supplier = session.get(Supplier, supplier_view.supplier_id)
+        primary_rut_identifier = session.scalar(
+            select(EntityIdentifier)
+            .where(
+                EntityIdentifier.entity_id == entity_uuid,
+                EntityIdentifier.scheme_code == "rut_uy",
+                EntityIdentifier.is_active.is_(True),
+                EntityIdentifier.is_primary.is_(True),
+            )
+            .limit(1)
+        )
+        return _SupplierResourceContext(
+            entity=entity,
+            supplier_view=supplier_view,
+            supplier=supplier,
+            primary_rut_identifier=primary_rut_identifier,
+        )
+
+    def _preferred_tax_id(self, context: _SupplierResourceContext) -> str | None:
+        if context.primary_rut_identifier is not None:
+            return context.primary_rut_identifier.normalized_value
+        if context.supplier_view is not None and context.supplier_view.supplier_tax_id:
+            return normalize_tax_id_value(context.supplier_view.supplier_tax_id)
+        if context.supplier is not None:
+            return normalize_tax_id_value(context.supplier.tax_id)
+        return None
+
+    def _supplier_evidence(self, session, supplier: Supplier | None, *, tax_id: str | None) -> list[SupplierEvidenceItem]:
         evidence: list[SupplierEvidenceItem] = []
-        if supplier.rupe_updated_at:
+        if supplier is not None and supplier.rupe_updated_at:
             evidence.append(
                 SupplierEvidenceItem(
                     source_type="rupe",
@@ -746,12 +872,14 @@ class SupplierQueryService:
                     detail=supplier.rupe_metadata_json.get("resource_name"),
                 )
             )
-        latest_dgi = session.scalar(
-            select(DgiCertificateCheck)
-            .where(DgiCertificateCheck.tax_id == supplier.tax_id)
-            .order_by(DgiCertificateCheck.checked_at.desc())
-            .limit(1)
-        )
+        latest_dgi = None
+        if tax_id:
+            latest_dgi = session.scalar(
+                select(DgiCertificateCheck)
+                .where(DgiCertificateCheck.tax_id == tax_id)
+                .order_by(DgiCertificateCheck.checked_at.desc())
+                .limit(1)
+            )
         if latest_dgi is not None:
             evidence.append(
                 SupplierEvidenceItem(

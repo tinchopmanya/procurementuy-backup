@@ -82,6 +82,50 @@ class SupplierAwardsResponse(BaseModel):
     items: list[SupplierAwardItem]
 
 
+class EntityIdentifierItem(BaseModel):
+    id: str
+    scheme_code: str
+    raw_value: str
+    normalized_value: str
+    is_primary: bool
+    is_active: bool
+    review_status: str
+
+
+class EntityProcurementViewResponse(BaseModel):
+    supplier_view_id: str
+    entity_id: str
+    supplier_id: str | None = None
+    tax_id: str | None = None
+    canonical_name: str | None = None
+    normalized_name: str | None = None
+    rupe_status: str | None = None
+    dgi_cert_status: str | None = None
+    coverage_status: str | None = None
+    last_activity_at: datetime | None = None
+
+
+class EntityDetailResponse(BaseModel):
+    entity_id: str
+    entity_type: str
+    canonical_name: str | None = None
+    normalized_name: str | None = None
+    lifecycle_status: str
+    identifiers: list[EntityIdentifierItem]
+    procurement: EntityProcurementViewResponse | None = None
+
+
+class SupplierLookupCandidateItem(BaseModel):
+    entity_id: str
+    canonical_name: str | None = None
+    normalized_name: str | None = None
+    identifier_id: str
+    scheme_code: str
+    normalized_value: str
+    is_primary: bool
+    review_status: str
+
+
 class EnrichmentSyncResponse(BaseModel):
     source_code: str
     status: str
