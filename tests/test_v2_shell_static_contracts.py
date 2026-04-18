@@ -33,6 +33,9 @@ def test_main_registers_original_and_v2_shell_routes() -> None:
         '"/import-cost-estimator-v1"',
         '"/import-cost-estimator-v1/"',
         '"/import-cost-estimator-v1/index.html"',
+        '"/pricing-intelligence-v1"',
+        '"/pricing-intelligence-v1/"',
+        '"/pricing-intelligence-v1/index.html"',
     ):
         assert route in main_py
 
@@ -48,6 +51,9 @@ def test_main_registers_original_and_v2_shell_routes() -> None:
     assert '"/import-cost-estimator-v1",' in main_py
     assert 'StaticFiles(directory=IMPORT_COST_ESTIMATOR_V1_DIR, html=True)' in main_py
     assert 'name="import-cost-estimator-web-v1"' in main_py
+    assert '"/pricing-intelligence-v1",' in main_py
+    assert 'StaticFiles(directory=PRICING_INTELLIGENCE_LAB_V1_DIR, html=True)' in main_py
+    assert 'name="pricing-intelligence-web-v1"' in main_py
 
 
 def test_v2_shells_keep_real_fetch_flow_and_opt_in_demo_toggle() -> None:

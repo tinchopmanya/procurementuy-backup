@@ -352,6 +352,91 @@ class ProductImportCostEstimatorResponse(BaseModel):
     actions: ProductImportCostActions
 
 
+class ProductPricingIntelligenceMeta(BaseModel):
+    generated_at: datetime
+    tender_id: str
+    context_label: str
+    organization_name: str | None = None
+    window_months: int
+    sources_used: list[str] = Field(default_factory=list)
+
+
+class ProductPricingSummary(BaseModel):
+    confidence: str
+    sample_size: int = 0
+    benchmark_min_price: float | None = None
+    benchmark_median_price: float | None = None
+    benchmark_max_price: float | None = None
+    benchmark_currency: str = "UYU"
+    import_proxy_min_value: float | None = None
+    import_proxy_median_value: float | None = None
+    import_proxy_max_value: float | None = None
+    import_proxy_currency: str = "USD"
+    comparability: str
+    notes: list[str] = Field(default_factory=list)
+
+
+class ProductPricingBenchmarkContext(BaseModel):
+    coverage: str
+    sample_size: int = 0
+    same_organization_matches: int = 0
+    reference_award_price: float | None = None
+    currency: str = "UYU"
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ProductPricingConcentrationTopSupplier(BaseModel):
+    supplier: str
+    awards_count: int = 0
+    amount_uyu: float | None = None
+    share_amount_pct: float = 0.0
+    share_count_pct: float = 0.0
+
+
+class ProductPricingConcentrationContext(BaseModel):
+    coverage: str
+    sample_size: int = 0
+    supplier_count: int = 0
+    top_1_share: float = 0.0
+    top_3_share: float = 0.0
+    notes: list[str] = Field(default_factory=list)
+    top_suppliers: list[ProductPricingConcentrationTopSupplier] = Field(default_factory=list)
+
+
+class ProductPricingImportCostContext(BaseModel):
+    coverage: str
+    sample_size: int = 0
+    currency: str = "USD"
+    origin_countries: list[str] = Field(default_factory=list)
+    ncm_codes: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ProductPricingCoverage(BaseModel):
+    coverage: str
+    sources_available: list[str] = Field(default_factory=list)
+    sources_missing: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
+class ProductPricingActions(BaseModel):
+    product_v2_href: str | None = None
+    award_price_benchmark_href: str | None = None
+    import_cost_estimator_href: str | None = None
+
+
+class ProductPricingIntelligenceResponse(BaseModel):
+    meta: ProductPricingIntelligenceMeta
+    pricing_summary: ProductPricingSummary
+    benchmark_context: ProductPricingBenchmarkContext
+    concentration_context: ProductPricingConcentrationContext
+    import_cost_context: ProductPricingImportCostContext
+    coverage: ProductPricingCoverage
+    warnings: list[str] = Field(default_factory=list)
+    disclaimers: list[str] = Field(default_factory=list)
+    actions: ProductPricingActions
+
+
 class ProductTaxonomyNode(BaseModel):
     id: str
     code: str

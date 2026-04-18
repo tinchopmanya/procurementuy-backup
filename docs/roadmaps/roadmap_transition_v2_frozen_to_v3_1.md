@@ -78,6 +78,7 @@ Slices ya consolidados sobre la base saneada:
 - `risk_radar_web_v2`
 - `competitor_concentration_lab_v1`
 - `import_cost_estimator_v1`
+- `pricing_intelligence_lab_v1`
 
 El criterio común que queda fijado para estos slices es:
 
@@ -87,4 +88,4 @@ El criterio común que queda fijado para estos slices es:
 - degradación honesta a `partial` o `insufficient`
 - sin claims exagerados ni motor opaco adicional
 
-El siguiente slice real de producto después de este bloque pasa a ser evaluar `pricing_intelligence_lab_v1` con el mismo estándar prudente.
+El siguiente paso real del roadmap después de este bloque pasa a ser integrar de forma contextual y poco invasiva estos slices ya consolidados dentro de `product-v2`, antes de abrir nuevos labs.

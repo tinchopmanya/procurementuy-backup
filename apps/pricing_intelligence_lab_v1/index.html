@@ -52,23 +52,6 @@
       .list { display: grid; gap: 10px; margin-top: 10px; }
       .row { padding: 10px 12px; }
       .row-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
-      .band {
-        position: relative;
-        height: 38px;
-        border: 1px solid var(--line);
-        border-radius: 999px;
-        background: linear-gradient(90deg, #294f66 0%, #2f685a 50%, #6e5130 100%);
-        margin-top: 10px;
-      }
-      .band-marker {
-        position: absolute;
-        top: -5px;
-        width: 12px;
-        height: 48px;
-        border-radius: 999px;
-        background: #fff;
-        box-shadow: 0 0 0 2px rgba(0,0,0,.35);
-      }
       .empty, .error, .loading {
         border: 1px dashed var(--line);
         border-radius: 12px;
@@ -87,19 +70,20 @@
       <main class="shell">
         <section class="panel">
           <div class="panel-body">
-            <div class="kicker">Pricing intelligence lab</div>
-            <h1>pricing_intelligence_lab_v1 · prototipo aislado</h1>
-            <p class="helper">Laboratorio standalone para benchmark de precio, competencia y viabilidad comercial en procurement.</p>
+            <div class="kicker">Pricing intelligence</div>
+            <h1>pricing_intelligence_lab_v1 · contexto de pricing evidence-first</h1>
+            <p class="helper">Composición prudente de benchmark histórico, concentración descriptiva e import cost proxy. No es un pricing engine ni recomienda una oferta exacta.</p>
             <div class="toolbar">
               <label>Modo
                 <select id="mode-select">
+                  <option value="live">live</option>
                   <option value="demo">demo</option>
-                  <option value="live_not_implemented">live_not_implemented</option>
                 </select>
               </label>
-              <button id="reload-btn" class="primary" type="button">Cargar laboratorio</button>
+              <button id="reload-btn" class="primary" type="button">Actualizar pricing intelligence</button>
             </div>
             <div id="status" class="helper">Estado: listo</div>
+            <div id="context-summary" class="helper"></div>
           </div>
         </section>
 
@@ -142,110 +126,117 @@
           return "watch";
         }
 
-        function renderModel(model) {
-          const benchmarkMin = model.benchmark.winning_range.min;
-          const benchmarkMax = model.benchmark.winning_range.max;
-          const markerLeft = model.benchmark.reference_offset_pct;
+        function readModeFromLocation() {
+          const params = new URLSearchParams(window.location.search || "");
+          return (params.get("mode") || "live").toLowerCase() === "demo" ? "demo" : "live";
+        }
 
+        function renderContextSummary(context) {
+          const summaryEl = document.getElementById("context-summary");
+          const tenderId = context?.tender_id || context?.tender_external_id || "";
+          if (!summaryEl) return;
+          if (!tenderId && (context?.mode || "live") === "live") {
+            summaryEl.textContent = "Contexto live: falta ?tender_id= o ?tender_external_id= para construir pricing intelligence real.";
+            return;
+          }
+          const parts = [];
+          if (tenderId) parts.push(`Tender: ${tenderId}`);
+          if (context?.organization_name) parts.push(`Organismo: ${context.organization_name}`);
+          if (context?.window_months) parts.push(`Ventana: ${context.window_months} meses`);
+          summaryEl.textContent = parts.length ? `Contexto ${context.mode}: ${parts.join(" · ")}` : "";
+        }
+
+        function renderModel(model) {
           appEl.innerHTML = `
             <section class="panel">
-              <div class="panel-body">
-                <div class="kicker">Objeto analizado</div>
-                <h2>${escapeHtml(model.meta.item_label)}</h2>
-                <div class="chips">
-                  <span class="chip ${toneClass(model.benchmark.evidence_tone)}">Dato histórico: ${escapeHtml(model.benchmark.evidence_strength)}</span>
-                  <span class="chip watch">Proxy mercado: ${escapeHtml(model.market_reference.proxy_quality)}</span>
-                  <span class="chip ${toneClass(model.viability.viability_tone)}">Viabilidad: ${escapeHtml(model.viability.viability_status)}</span>
-                </div>
-                <p class="helper">${escapeHtml(model.meta.market_proxy_note)}</p>
-              </div>
-            </section>
-
-            <section class="panel">
               <div class="panel-body grid-2">
                 <article class="card">
-                  <div class="kicker">Benchmark de precio ganador</div>
-                  <h3>Rango histórico y referencia adjudicada</h3>
+                  <div class="kicker">Resumen de pricing</div>
+                  <h2>${escapeHtml(model.meta.context_label)}</h2>
+                  <p class="helper">Organismo: ${escapeHtml(model.meta.organization_name || "Sin dato")} · Ventana: ${escapeHtml(model.meta.window_months)} meses</p>
+                  <div class="chips">
+                    <span class="chip ${toneClass(model.summary.confidence_tone)}">Confianza ${escapeHtml(model.summary.confidence_label)}</span>
+                    <span class="chip ${toneClass(model.summary.comparability_tone)}">Comparabilidad ${escapeHtml(model.summary.comparability_label)}</span>
+                    <span class="chip watch">Muestra ${escapeHtml(model.summary.sample_size)}</span>
+                  </div>
                   <div class="grid-3" style="margin-top: 10px;">
-                    <div class="metric"><small>Mínimo ganador</small><strong>${escapeHtml(formatMoney(benchmarkMin, model.meta.currency))}</strong></div>
-                    <div class="metric"><small>Referencia adjudicada</small><strong>${escapeHtml(formatMoney(model.benchmark.reference_award_price, model.meta.currency))}</strong></div>
-                    <div class="metric"><small>Máximo ganador</small><strong>${escapeHtml(formatMoney(benchmarkMax, model.meta.currency))}</strong></div>
+                    <div class="metric"><small>Benchmark mínimo</small><strong>${escapeHtml(formatMoney(model.summary.benchmark_min_price, model.summary.benchmark_currency))}</strong></div>
+                    <div class="metric"><small>Benchmark mediana</small><strong>${escapeHtml(formatMoney(model.summary.benchmark_median_price, model.summary.benchmark_currency))}</strong></div>
+                    <div class="metric"><small>Benchmark máximo</small><strong>${escapeHtml(formatMoney(model.summary.benchmark_max_price, model.summary.benchmark_currency))}</strong></div>
                   </div>
-                  <div class="band">
-                    <div class="band-marker" style="left: calc(${escapeHtml(markerLeft)}% - 6px);"></div>
+                  <div class="list">
+                    ${model.summary.notes.map((note) => `<div class="row helper">${escapeHtml(note)}</div>`).join("")}
                   </div>
-                  <p class="helper">Referencia: ${escapeHtml(model.benchmark.reference_buyer)} · ${escapeHtml(model.benchmark.reference_supplier)} · ${escapeHtml(model.benchmark.category)}</p>
                 </article>
 
                 <article class="card">
-                  <div class="kicker">Viabilidad comercial</div>
-                  <h3>Semáforo y banda de margen estimada</h3>
-                  <div class="grid-3" style="margin-top: 10px;">
-                    <div class="metric"><small>Precio propuesto</small><strong>${escapeHtml(formatMoney(model.viability.proposed_price, model.meta.currency))}</strong></div>
-                    <div class="metric"><small>Score viabilidad</small><strong>${escapeHtml(model.viability.viability_score)}</strong></div>
-                    <div class="metric"><small>Margen estimado</small><strong>${escapeHtml(formatPct(model.viability.estimated_margin_band_pct.min))} · ${escapeHtml(formatPct(model.viability.estimated_margin_band_pct.max))}</strong></div>
+                  <div class="kicker">Cobertura</div>
+                  <h3>Fuentes realmente usadas</h3>
+                  <div class="chips">
+                    <span class="chip ${toneClass(model.coverage.coverage_tone)}">Cobertura ${escapeHtml(model.coverage.coverage_label)}</span>
+                    ${model.coverage.sources_available.map((item) => `<span class="chip ok">${escapeHtml(item)}</span>`).join("")}
+                    ${model.coverage.sources_missing.map((item) => `<span class="chip watch">${escapeHtml(item)}</span>`).join("")}
                   </div>
-                  <p class="helper">${escapeHtml(model.viability.rationale)}</p>
-                  <p class="helper">Δ vs referencia histórica: ${escapeHtml(formatPct(model.viability.deltas.vs_historical_reference_pct))} · Δ vs proxy mercado: ${escapeHtml(formatPct(model.viability.deltas.vs_market_proxy_pct))}</p>
+                  ${model.coverage.notes.length ? `<div class="list">${model.coverage.notes.map((note) => `<div class="row helper">${escapeHtml(note)}</div>`).join("")}</div>` : `<div class="empty">Sin notas adicionales de cobertura.</div>`}
                 </article>
               </div>
             </section>
 
             <section class="panel">
-              <div class="panel-body grid-2">
+              <div class="panel-body grid-3">
                 <article class="card">
-                  <div class="kicker">Concentración / competencia</div>
-                  <h3>Ganador recurrente y competidores</h3>
-                  <div class="metric" style="margin-top: 10px;">
-                    <small>Ganador recurrente</small>
-                    <strong>${escapeHtml(model.competition.recurring_winner.supplier_name)}</strong>
-                    <div class="helper">Frecuencia estimada: ${escapeHtml(formatPct(model.competition.recurring_winner.award_frequency_share))}</div>
-                    <div class="helper">Señal de concentración: ${escapeHtml(model.competition.concentration_signal)}</div>
+                  <div class="kicker">Benchmark</div>
+                  <div class="chips">
+                    <span class="chip ${toneClass(model.benchmark.coverage_tone)}">${escapeHtml(model.benchmark.coverage_label)}</span>
+                    <span class="chip watch">Muestra ${escapeHtml(model.benchmark.sample_size)}</span>
                   </div>
-                  ${model.competition.flags.no_competitors ? `<div class="empty" style="margin-top:10px;">Sin competidores trazables suficientes en la muestra actual.</div>` : `
-                    <div class="list">
-                      ${model.competition.top_competitors.map((item) => `
-                        <div class="row">
-                          <div class="row-head">
-                            <strong>${escapeHtml(item.supplier_name)}</strong>
-                            <span>${escapeHtml(item.award_count)} adjudicaciones</span>
-                          </div>
-                          <div class="helper">Share estimado: ${escapeHtml(formatPct(item.estimated_share))}</div>
-                        </div>
-                      `).join("")}
+                  <div class="helper">Mismo organismo: ${escapeHtml(model.benchmark.same_organization_matches)}</div>
+                  <div class="helper">Referencia observada: ${escapeHtml(formatMoney(model.benchmark.reference_award_price, model.benchmark.currency))}</div>
+                  ${model.benchmark.warnings.length ? `<div class="list">${model.benchmark.warnings.map((warning) => `<div class="row helper">${escapeHtml(warning)}</div>`).join("")}</div>` : `<div class="empty">Sin warnings de benchmark.</div>`}
+                </article>
+
+                <article class="card">
+                  <div class="kicker">Concentración descriptiva</div>
+                  <div class="chips">
+                    <span class="chip ${toneClass(model.concentration.coverage_tone)}">${escapeHtml(model.concentration.coverage_label)}</span>
+                    <span class="chip watch">Suppliers ${escapeHtml(model.concentration.supplier_count)}</span>
+                  </div>
+                  <div class="helper">Top 1 share: ${escapeHtml(formatPct(model.concentration.top_1_share))}</div>
+                  <div class="helper">Top 3 share: ${escapeHtml(formatPct(model.concentration.top_3_share))}</div>
+                  ${model.concentration.top_suppliers.length ? `<div class="list">${model.concentration.top_suppliers.map((item) => `
+                    <div class="row">
+                      <div class="row-head">
+                        <strong>${escapeHtml(item.supplier)}</strong>
+                        <span>${escapeHtml(item.awards_count)} adjudicaciones</span>
+                      </div>
+                      <div class="helper">Share monto: ${escapeHtml(formatPct(item.share_amount_pct))} · Share count: ${escapeHtml(formatPct(item.share_count_pct))}</div>
                     </div>
-                  `}
+                  `).join("")}</div>` : `<div class="empty">Sin muestra suficiente para concentración.</div>`}
                 </article>
 
                 <article class="card">
-                  <div class="kicker">Referencia de mercado / importación</div>
-                  <h3>Dato fuerte vs proxy estimado</h3>
-                  <div class="grid-3" style="margin-top: 10px;">
-                    <div class="metric"><small>Proxy mercado</small><strong>${escapeHtml(formatMoney(model.market_reference.estimated_market_price, model.meta.currency))}</strong></div>
-                    <div class="metric"><small>Importado estimado</small><strong>${escapeHtml(formatMoney(model.market_reference.estimated_import_cost, model.meta.currency))}</strong></div>
-                    <div class="metric"><small>Impuestos/logística</small><strong>${escapeHtml(formatMoney(model.market_reference.estimated_taxes_logistics, model.meta.currency))}</strong></div>
+                  <div class="kicker">Import proxy</div>
+                  <div class="chips">
+                    <span class="chip ${toneClass(model.import_cost.coverage_tone)}">${escapeHtml(model.import_cost.coverage_label)}</span>
+                    <span class="chip watch">Muestra ${escapeHtml(model.import_cost.sample_size)}</span>
                   </div>
-                  <div class="list">
-                    ${model.market_reference.source_notes.map((note) => `<div class="row helper">${escapeHtml(note)}</div>`).join("")}
-                  </div>
-                  <p class="helper"><strong>Aclaración:</strong> son proxies y estimaciones; no representan costo real exacto del proveedor.</p>
+                  <div class="helper">NCM: ${escapeHtml(model.import_cost.ncm_codes.join(", ") || "Sin detección")}</div>
+                  <div class="helper">Origen: ${escapeHtml(model.import_cost.origin_countries.join(", ") || "Sin detección")}</div>
+                  ${model.import_cost.warnings.length ? `<div class="list">${model.import_cost.warnings.map((warning) => `<div class="row helper">${escapeHtml(warning)}</div>`).join("")}</div>` : `<div class="empty">Sin warnings de import proxy.</div>`}
                 </article>
               </div>
             </section>
 
             <section class="panel">
               <div class="panel-body">
-                <div class="kicker">Warnings de calidad de dato</div>
-                ${model.quality_warnings.length ? `
-                  <div class="list">
-                    ${model.quality_warnings.map((warning) => `<div class="row helper">${escapeHtml(warning)}</div>`).join("")}
-                  </div>
-                ` : `<div class="empty">Sin warnings adicionales.</div>`}
-                <div class="chips" style="margin-top:12px;">
-                  <span class="chip ${model.flags.partial_coverage ? 'watch' : 'ok'}">Cobertura ${model.flags.partial_coverage ? 'parcial' : 'fuerte'}</span>
+                <div class="kicker">Warnings y disclaimers</div>
+                ${model.warnings.length ? `<div class="list">${model.warnings.map((warning) => `<div class="row helper">${escapeHtml(warning)}</div>`).join("")}</div>` : `<div class="empty">Sin warnings adicionales.</div>`}
+                <div class="list" style="margin-top:10px;">${model.disclaimers.map((item) => `<div class="row helper">${escapeHtml(item)}</div>`).join("")}</div>
+                <div class="helper" style="margin-top: 10px;">
+                  <a href="${escapeHtml(model.actions.product_v2_href)}" target="_blank" rel="noreferrer">Abrir tender relacionado</a>
+                  ${model.actions.award_price_benchmark_href ? ` · <a href="${escapeHtml(model.actions.award_price_benchmark_href)}" target="_blank" rel="noreferrer">Abrir benchmark</a>` : ""}
+                  ${model.actions.import_cost_estimator_href ? ` · <a href="${escapeHtml(model.actions.import_cost_estimator_href)}" target="_blank" rel="noreferrer">Abrir import proxy</a>` : ""}
                 </div>
-                <div class="helper" style="margin-top: 10px;">${escapeHtml(model.actions.notes.join(" "))}</div>
-                <div class="helper" style="margin-top: 6px;"><a href="${escapeHtml(model.actions.product_v2_href)}" target="_blank" rel="noreferrer">Ir a product-v2 (conceptual)</a> · <a href="${escapeHtml(model.actions.graph_v1_href)}" target="_blank" rel="noreferrer">Ir a graph-v1 (conceptual)</a></div>
               </div>
             </section>
           `;
@@ -257,27 +248,24 @@
 
         async function load() {
           const mode = document.getElementById("mode-select").value;
+          const context = window.PricingIntelligenceLabV1DataProvider.readContextFromLocation();
+          renderContextSummary({ ...context, mode });
           statusEl.textContent = `Estado: cargando (${mode})`;
-          appEl.innerHTML = `<section class="panel"><div class="panel-body"><div class="loading">Cargando pricing intelligence lab...</div></div></section>`;
+          appEl.innerHTML = `<section class="panel"><div class="panel-body"><div class="loading">Cargando pricing intelligence...</div></div></section>`;
           try {
-            const raw = await window.PricingIntelligenceLabV1DataProvider.getPricingIntelligenceData({ mode });
+            const raw = await window.PricingIntelligenceLabV1DataProvider.getPricingIntelligenceData({ mode, context });
             const model = window.PricingIntelligenceV1Adapters.adaptPricingIntelligence(raw);
             renderModel(model);
-            statusEl.textContent = `Estado: render ok (${mode})`;
+            statusEl.textContent = `Estado: render ok (${mode}) · cobertura ${model.coverage.coverage_label}`;
           } catch (error) {
             renderError(error);
             statusEl.textContent = `Estado: error controlado (${mode})`;
           }
         }
 
-        document.getElementById("reload-btn").addEventListener("click", () => {
-          load();
-        });
-
-        document.getElementById("mode-select").addEventListener("change", () => {
-          load();
-        });
-
+        document.getElementById("mode-select").value = readModeFromLocation();
+        document.getElementById("reload-btn").addEventListener("click", () => load());
+        document.getElementById("mode-select").addEventListener("change", () => load());
         load();
       })();
     </script>

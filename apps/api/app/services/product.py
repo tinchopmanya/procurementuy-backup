@@ -29,6 +29,15 @@ from app.schemas.product import (
     ProductImportCostProxySummary,
     ProductImportObservedContext,
     ProductImportReferenceSeriesItem,
+    ProductPricingActions,
+    ProductPricingBenchmarkContext,
+    ProductPricingConcentrationContext,
+    ProductPricingConcentrationTopSupplier,
+    ProductPricingCoverage,
+    ProductPricingImportCostContext,
+    ProductPricingIntelligenceMeta,
+    ProductPricingIntelligenceResponse,
+    ProductPricingSummary,
     ProductSupplierEvidenceSummary,
     ProductSupplierProfileResponse,
     ProductSupplierRecentAwardItem,
@@ -719,6 +728,74 @@ class ProductTenderQueryService:
                 documents=documents,
                 page_rows=page_rows,
                 fact_rows=fact_rows,
+            )
+
+    def get_pricing_intelligence(
+        self,
+        tender_id_or_external_id: str,
+        *,
+        workspace_context: WorkspaceContext,
+        organization_name: str | None = None,
+        window_months: int = 24,
+    ) -> ProductPricingIntelligenceResponse:
+        del workspace_context
+        with self._session_manager.session() as session:
+            tender = self._get_tender(session, tender_id_or_external_id)
+            resolved_organization_name = organization_name or self._load_organization_name(session, tender.id)
+            benchmark = self._build_award_price_benchmark(
+                session,
+                tender=tender,
+                organization_name=resolved_organization_name,
+                window_months=window_months,
+                supplier_tax_id=None,
+                comparison_key=None,
+            )
+            documents = session.scalars(
+                select(Document)
+                .where(Document.tender_id == tender.id)
+                .order_by(Document.downloaded_at.desc(), Document.created_at.desc())
+            ).all()
+            page_rows = session.execute(
+                select(
+                    Document.id.label("document_id"),
+                    Document.downloaded_at.label("downloaded_at"),
+                    Document.source_url.label("source_url"),
+                    DocumentPageText.page_number.label("page_number"),
+                    DocumentPageText.text_content.label("text_content"),
+                )
+                .join(DocumentPageText, DocumentPageText.document_id == Document.id)
+                .where(Document.tender_id == tender.id)
+                .order_by(Document.downloaded_at.desc(), DocumentPageText.page_number.asc())
+            ).all()
+            fact_rows = session.execute(
+                select(
+                    Document.id.label("document_id"),
+                    Document.downloaded_at.label("downloaded_at"),
+                    Document.source_url.label("source_url"),
+                    ExtractedFact.page_from.label("page_from"),
+                    ExtractedFact.source_snippet.label("source_snippet"),
+                )
+                .join(ExtractedFact, ExtractedFact.document_id == Document.id)
+                .where(
+                    Document.tender_id == tender.id,
+                    ExtractedFact.source_snippet.is_not(None),
+                    ExtractedFact.source_snippet != "",
+                )
+                .order_by(Document.downloaded_at.desc(), ExtractedFact.created_at.asc())
+            ).all()
+            import_cost = self._build_import_cost_estimator(
+                tender=tender,
+                organization_name=resolved_organization_name,
+                documents=documents,
+                page_rows=page_rows,
+                fact_rows=fact_rows,
+            )
+            return self._build_pricing_intelligence(
+                tender=tender,
+                organization_name=resolved_organization_name,
+                window_months=window_months,
+                benchmark=benchmark,
+                import_cost=import_cost,
             )
 
     def get_taxonomy_tree(
@@ -2183,6 +2260,221 @@ class ProductTenderQueryService:
                 award_price_benchmark_href=f"/award-price-benchmark-v1/?tender_id={tender.external_id}&mode=live",
             ),
         )
+
+    def _build_pricing_intelligence(
+        self,
+        *,
+        tender: Tender,
+        organization_name: str | None,
+        window_months: int,
+        benchmark: ProductAwardPriceBenchmarkResponse,
+        import_cost: ProductImportCostEstimatorResponse,
+    ) -> ProductPricingIntelligenceResponse:
+        concentration = self._build_pricing_concentration_context(benchmark)
+        benchmark_coverage = benchmark.coverage.coverage
+        import_coverage = import_cost.coverage.coverage
+        confidence = self._classify_pricing_intelligence_confidence(
+            benchmark_coverage=benchmark_coverage,
+            import_coverage=import_coverage,
+            benchmark_sample_size=benchmark.benchmark_summary.sample_size,
+            import_sample_size=import_cost.cost_proxy_summary.sample_size,
+        )
+
+        warnings: list[str] = []
+        notes: list[str] = []
+        sources_used = ["award_price_benchmark", "import_cost_proxy"]
+        sources_missing: list[str] = []
+
+        if benchmark_coverage == "strong":
+            notes.append("El benchmark historico aporta una referencia principal usable para este tender.")
+        elif benchmark_coverage == "partial":
+            warnings.append("El benchmark historico es parcial; usarlo como ancla orientativa y no como precio objetivo.")
+        else:
+            warnings.append("No hay benchmark historico suficientemente comparable para sostener una lectura fuerte.")
+            sources_missing.append("benchmark_strong")
+
+        if import_coverage == "strong":
+            notes.append("El contexto importador observable refuerza la lectura de pricing con evidencia documental.")
+        elif import_coverage == "partial":
+            warnings.append("El proxy importador es parcial; sirve como contexto, no como costo real.")
+        else:
+            warnings.append("No hay suficiente contexto importador observable para reforzar la lectura de pricing.")
+            sources_missing.append("import_context_strong")
+
+        if benchmark_coverage == "strong" and import_coverage in {"partial", "insufficient"}:
+            notes.append("La lectura depende principalmente de benchmark historico; el contexto importador no alcanza para ajuste fuerte.")
+        if benchmark_coverage in {"partial", "insufficient"} and import_coverage == "strong":
+            notes.append("La lectura depende mas del contexto importador que del benchmark historico.")
+        if benchmark.benchmark_summary.sample_size and concentration.supplier_count <= 2:
+            warnings.append("La muestra comparable tiene pocos suppliers; la concentracion descriptiva puede sobrerreaccionar.")
+        if concentration.coverage != "insufficient":
+            sources_used.append("concentration_context")
+        else:
+            sources_missing.append("concentration_context")
+        if concentration.coverage == "high":
+            notes.append("La concentracion observada puede afectar la interpretacion del benchmark historico.")
+
+        pricing_notes = [
+            f"Fuentes usadas: {', '.join(sources_used)}.",
+            "No devuelve target price exacto ni recomendacion automatica de oferta.",
+        ]
+        pricing_notes.extend(notes)
+
+        return ProductPricingIntelligenceResponse(
+            meta=ProductPricingIntelligenceMeta(
+                generated_at=datetime.now(UTC),
+                tender_id=tender.external_id,
+                context_label=tender.title or "Pricing intelligence",
+                organization_name=organization_name,
+                window_months=max(1, min(window_months, 60)),
+                sources_used=sources_used,
+            ),
+            pricing_summary=ProductPricingSummary(
+                confidence=confidence,
+                sample_size=max(
+                    benchmark.benchmark_summary.sample_size,
+                    import_cost.cost_proxy_summary.sample_size,
+                ),
+                benchmark_min_price=benchmark.benchmark_summary.min_price,
+                benchmark_median_price=benchmark.benchmark_summary.median_price,
+                benchmark_max_price=benchmark.benchmark_summary.max_price,
+                benchmark_currency=benchmark.meta.currency,
+                import_proxy_min_value=import_cost.cost_proxy_summary.min_reference_value,
+                import_proxy_median_value=import_cost.cost_proxy_summary.median_reference_value,
+                import_proxy_max_value=import_cost.cost_proxy_summary.max_reference_value,
+                import_proxy_currency=import_cost.meta.currency,
+                comparability=benchmark.benchmark_summary.comparability,
+                notes=self._dedupe_text_values(pricing_notes),
+            ),
+            benchmark_context=ProductPricingBenchmarkContext(
+                coverage=benchmark.coverage.coverage,
+                sample_size=benchmark.benchmark_summary.sample_size,
+                same_organization_matches=benchmark.coverage.same_organization_matches,
+                reference_award_price=benchmark.benchmark_summary.reference_award_price,
+                currency=benchmark.meta.currency,
+                warnings=self._dedupe_text_values(benchmark.warnings),
+            ),
+            concentration_context=concentration,
+            import_cost_context=ProductPricingImportCostContext(
+                coverage=import_cost.coverage.coverage,
+                sample_size=import_cost.cost_proxy_summary.sample_size,
+                currency=import_cost.meta.currency,
+                origin_countries=import_cost.cost_proxy_summary.origin_countries,
+                ncm_codes=import_cost.cost_proxy_summary.ncm_codes,
+                warnings=self._dedupe_text_values(import_cost.warnings),
+            ),
+            coverage=ProductPricingCoverage(
+                coverage=confidence,
+                sources_available=sources_used,
+                sources_missing=sources_missing,
+                notes=self._dedupe_text_values(notes),
+            ),
+            warnings=self._dedupe_text_values(warnings),
+            disclaimers=[
+                "Pricing intelligence v1 resume contexto observable de pricing; no es un pricing engine.",
+                "No devuelve precio objetivo exacto ni recomendacion automatica de oferta final.",
+                "Las fuentes pueden tener cobertura parcial o contradicciones; leer siempre benchmark, concentracion e import proxy en conjunto.",
+            ],
+            actions=ProductPricingActions(
+                product_v2_href=f"/product-v2/#/tenders/{tender.external_id}",
+                award_price_benchmark_href=f"/award-price-benchmark-v1/?tender_id={tender.external_id}&mode=live",
+                import_cost_estimator_href=f"/import-cost-estimator-v1/?tender_id={tender.external_id}&mode=live",
+            ),
+        )
+
+    def _build_pricing_concentration_context(
+        self,
+        benchmark: ProductAwardPriceBenchmarkResponse,
+    ) -> ProductPricingConcentrationContext:
+        if not benchmark.historical_series:
+            return ProductPricingConcentrationContext(
+                coverage="insufficient",
+                sample_size=0,
+                supplier_count=0,
+                top_1_share=0.0,
+                top_3_share=0.0,
+                notes=["No hay muestra historica comparable suficiente para describir concentracion."],
+                top_suppliers=[],
+            )
+
+        by_supplier: dict[str, dict[str, float | int | None | str]] = {}
+        total_amount = 0.0
+        total_count = 0
+        for item in benchmark.historical_series:
+            supplier = item.supplier or "Proveedor sin nombre"
+            record = by_supplier.setdefault(
+                supplier,
+                {
+                    "supplier": supplier,
+                    "awards_count": 0,
+                    "amount_uyu": 0.0,
+                },
+            )
+            record["awards_count"] = int(record["awards_count"] or 0) + 1
+            if item.award_price is not None:
+                record["amount_uyu"] = float(record["amount_uyu"] or 0.0) + float(item.award_price)
+                total_amount += float(item.award_price)
+            total_count += 1
+
+        ranked = sorted(
+            by_supplier.values(),
+            key=lambda row: (float(row["amount_uyu"] or 0.0), int(row["awards_count"] or 0)),
+            reverse=True,
+        )
+        top_suppliers = [
+            ProductPricingConcentrationTopSupplier(
+                supplier=str(row["supplier"]),
+                awards_count=int(row["awards_count"] or 0),
+                amount_uyu=float(row["amount_uyu"] or 0.0) if total_amount else None,
+                share_amount_pct=(float(row["amount_uyu"] or 0.0) / total_amount) if total_amount else 0.0,
+                share_count_pct=(int(row["awards_count"] or 0) / total_count) if total_count else 0.0,
+            )
+            for row in ranked[:5]
+        ]
+        top_1_share = top_suppliers[0].share_amount_pct if top_suppliers else 0.0
+        top_3_share = sum(item.share_amount_pct for item in top_suppliers[:3])
+        if total_count < 3 or len(ranked) < 2:
+            coverage = "insufficient"
+        elif top_1_share >= 0.6 or top_3_share >= 0.9:
+            coverage = "high"
+        else:
+            coverage = "medium"
+
+        notes = []
+        if coverage == "high":
+            notes.append("La muestra comparable esta concentrada en pocos suppliers visibles.")
+        elif coverage == "medium":
+            notes.append("La muestra comparable muestra concentracion descriptiva moderada.")
+        else:
+            notes.append("La muestra comparable es demasiado chica para leer concentracion con confianza.")
+
+        return ProductPricingConcentrationContext(
+            coverage=coverage,
+            sample_size=total_count,
+            supplier_count=len(ranked),
+            top_1_share=top_1_share,
+            top_3_share=top_3_share,
+            notes=notes,
+            top_suppliers=top_suppliers,
+        )
+
+    def _classify_pricing_intelligence_confidence(
+        self,
+        *,
+        benchmark_coverage: str,
+        import_coverage: str,
+        benchmark_sample_size: int,
+        import_sample_size: int,
+    ) -> str:
+        if benchmark_coverage == "strong" and benchmark_sample_size >= 5:
+            if import_coverage in {"strong", "partial"}:
+                return "strong"
+            return "partial"
+        if benchmark_coverage == "partial" or import_coverage == "partial":
+            return "partial"
+        if import_coverage == "strong" and import_sample_size >= 2:
+            return "partial"
+        return "insufficient"
 
     def _collect_import_context_from_text(
         self,

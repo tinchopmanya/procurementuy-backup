@@ -18,6 +18,7 @@ GRAPH_WEB_V1_DIR = Path(__file__).resolve().parents[2] / "graph_web_v1"
 SUPPLIER_WEB_V2_DIR = Path(__file__).resolve().parents[2] / "supplier_web_v2"
 AWARD_PRICE_BENCHMARK_LAB_V1_DIR = Path(__file__).resolve().parents[2] / "award_price_benchmark_lab_v1"
 IMPORT_COST_ESTIMATOR_V1_DIR = Path(__file__).resolve().parents[2] / "import_cost_estimator_v1"
+PRICING_INTELLIGENCE_LAB_V1_DIR = Path(__file__).resolve().parents[2] / "pricing_intelligence_lab_v1"
 
 
 def _render_shell(index_path: Path) -> HTMLResponse:
@@ -109,6 +110,18 @@ def create_app() -> FastAPI:
             "/import-cost-estimator-v1",
             StaticFiles(directory=IMPORT_COST_ESTIMATOR_V1_DIR, html=True),
             name="import-cost-estimator-web-v1",
+        )
+    if PRICING_INTELLIGENCE_LAB_V1_DIR.exists():
+        @application.get("/pricing-intelligence-v1", include_in_schema=False)
+        @application.get("/pricing-intelligence-v1/", include_in_schema=False)
+        @application.get("/pricing-intelligence-v1/index.html", include_in_schema=False)
+        def pricing_intelligence_shell_v1() -> HTMLResponse:
+            return _render_shell(PRICING_INTELLIGENCE_LAB_V1_DIR / "index.html")
+
+        application.mount(
+            "/pricing-intelligence-v1",
+            StaticFiles(directory=PRICING_INTELLIGENCE_LAB_V1_DIR, html=True),
+            name="pricing-intelligence-web-v1",
         )
     return application
 

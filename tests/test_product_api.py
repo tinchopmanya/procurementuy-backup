@@ -1077,6 +1077,76 @@ def test_product_import_cost_estimator_endpoint_returns_insufficient_when_no_imp
     assert any("No hay documentos asociados" in warning for warning in payload["warnings"])
 
 
+def test_product_pricing_intelligence_endpoint_returns_rich_signal_when_benchmark_and_import_proxy_are_available() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    seed_import_cost_observed_context(
+        session_manager,
+        tender_external_id="arce-current-calls:product-1",
+        snippets=[
+            (3, "NCM 9018.90.99. Origen China. Precio FOB unitario USD 1750."),
+            (4, "Referencia CIF USD 1890 por unidad para equipo equivalente."),
+            (5, "Oferta importada. Origen China. FOB USD 1650 sujeto a volumen."),
+        ],
+    )
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/pricing-intelligence?tender_id=arce-current-calls:product-1&window_months=24")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["pricing_summary"]["confidence"] == "strong"
+    assert payload["benchmark_context"]["coverage"] == "strong"
+    assert payload["import_cost_context"]["coverage"] == "strong"
+    assert payload["coverage"]["coverage"] == "strong"
+    assert "award_price_benchmark" in payload["meta"]["sources_used"]
+    assert "import_cost_proxy" in payload["meta"]["sources_used"]
+    assert payload["concentration_context"]["sample_size"] >= 5
+    assert "deberias ofertar" not in str(payload).lower()
+
+
+def test_product_pricing_intelligence_endpoint_degrades_to_partial_when_only_benchmark_supports_the_reading() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/pricing-intelligence?tender_id=arce-current-calls:product-1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["pricing_summary"]["confidence"] == "partial"
+    assert payload["benchmark_context"]["coverage"] == "strong"
+    assert payload["import_cost_context"]["coverage"] == "insufficient"
+    assert any("contexto importador" in warning.lower() for warning in payload["warnings"])
+
+
+def test_product_pricing_intelligence_endpoint_returns_insufficient_when_no_comparable_signals_exist() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/pricing-intelligence?tender_id=arce-current-calls:product-2")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["pricing_summary"]["confidence"] == "insufficient"
+    assert payload["benchmark_context"]["coverage"] == "insufficient"
+    assert payload["import_cost_context"]["coverage"] == "insufficient"
+    assert payload["coverage"]["coverage"] == "insufficient"
+    assert any("No hay benchmark historico" in warning for warning in payload["warnings"])
+
+
+def test_pricing_intelligence_isolated_route_serves_demo_shell() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/pricing-intelligence-v1/?mode=demo")
+
+    assert response.status_code == 200
+    assert "pricing_intelligence_lab_v1" in response.text
+
+
 def test_import_cost_estimator_isolated_route_serves_demo_shell() -> None:
     session_manager = build_session_manager()
     seed_product_fixture(session_manager)
