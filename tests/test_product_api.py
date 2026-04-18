@@ -1195,6 +1195,98 @@ def test_product_intelligence_overview_endpoint_returns_insufficient_when_contex
     assert payload["risk_radar"]["coverage"] == "insufficient"
 
 
+def test_product_risk_radar_endpoint_returns_traceable_operational_signal() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    with session_manager.session() as session:
+        document = session.scalar(select(Document).where(Document.file_name == "pliego_1.pdf"))
+        extraction_run = session.scalar(select(ExtractionRun).where(ExtractionRun.extractor_name == "deterministic_rules_v1"))
+        assert document is not None
+        assert extraction_run is not None
+        session.add_all(
+            [
+                ExtractedFact(
+                    extraction_run_id=extraction_run.id,
+                    document_id=document.id,
+                    fact_name="guarantee_amount",
+                    fact_value="5%",
+                    fact_value_text="Garantia de mantenimiento de oferta del 5%",
+                    source_snippet="Garantia de mantenimiento de oferta del 5%.",
+                    page_from=3,
+                    page_to=3,
+                    confidence=0.91,
+                    extractor_name="deterministic_rules_v1",
+                ),
+                ExtractedFact(
+                    extraction_run_id=extraction_run.id,
+                    document_id=document.id,
+                    fact_name="penalty_clause",
+                    fact_value="multa diaria",
+                    fact_value_text="Se aplicaran multas diarias por incumplimiento.",
+                    source_snippet="Se aplicaran multas diarias por incumplimiento.",
+                    page_from=4,
+                    page_to=4,
+                    confidence=0.88,
+                    extractor_name="deterministic_rules_v1",
+                ),
+            ]
+        )
+        session.commit()
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/risk-radar?tender_id=arce-current-calls:product-1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["items"]
+    assert payload["items"][0]["tender_id"] == "arce-current-calls:product-1"
+    assert payload["items"][0]["severity"] in {"alta", "media"}
+    assert payload["items"][0]["coverage_status"] in {"parcial", "suficiente"}
+    assert "garantia" in payload["items"][0]["traceability"]["reason_codes"]
+
+
+def test_product_risk_radar_endpoint_returns_incomplete_coverage_when_tender_has_no_document_signal() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/risk-radar?tender_id=arce-current-calls:product-2")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["items"][0]["coverage_status"] == "incompleta"
+    assert "evidencia_incompleta" in payload["items"][0]["traceability"]["reason_codes"]
+
+
+def test_product_competitor_concentration_endpoint_returns_live_descriptive_reading() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/competitor-concentration?tender_id=arce-current-calls:product-1&window_months=24")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["concentration_summary"]["total_awards_analyzed"] >= 5
+    assert payload["concentration_summary"]["concentration_level"] in {"alta", "media", "insuficiente"}
+    assert len(payload["competitor_ranking"]) >= 3
+    assert "colusion" not in str(payload).lower()
+
+
+def test_product_competitor_concentration_endpoint_returns_insufficient_when_no_comparable_history_exists() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/competitor-concentration?tender_id=arce-current-calls:product-2")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["concentration_summary"]["concentration_level"] == "insuficiente"
+    assert payload["concentration_summary"]["total_awards_analyzed"] == 0
+    assert payload["competitor_ranking"] == []
+
+
 def test_pricing_intelligence_isolated_route_serves_demo_shell() -> None:
     session_manager = build_session_manager()
     seed_product_fixture(session_manager)
@@ -1215,7 +1307,7 @@ def test_risk_radar_isolated_route_serves_demo_shell() -> None:
 
     assert response.status_code == 200
     assert "risk-radar-v2" in response.text
-    assert "Radar de riesgos" in response.text
+    assert "riesgo operativo por tender" in response.text
 
 
 def test_competitor_concentration_isolated_route_serves_demo_shell() -> None:

@@ -852,7 +852,7 @@
         if (!tenderId) return "";
         const params = new URLSearchParams();
         params.set("tender_id", tenderId);
-        params.set("mode", "demo");
+        params.set("mode", "live");
         return `/risk-radar-v2/?${params.toString()}`;
       }
 
@@ -861,7 +861,9 @@
         if (!tenderId) return "";
         const params = new URLSearchParams();
         params.set("tender_id", tenderId);
-        params.set("mode", "demo");
+        if (detail?.org_name) params.set("organization_name", detail.org_name);
+        params.set("window_months", "24");
+        params.set("mode", "live");
         return `/competitor-concentration-v1/?${params.toString()}`;
       }
 

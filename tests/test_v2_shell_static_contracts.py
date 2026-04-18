@@ -154,6 +154,8 @@ def test_v2_shells_define_demo_harness_scenarios_and_banner() -> None:
 def test_v2_adapters_layer_exists_and_is_used_by_live_and_demo_paths() -> None:
     web_adapters = _read("apps/web_v2/adapters.js")
     product_adapters = _read("apps/product_web_v2/adapters.js")
+    competitor_provider = _read("apps/competitor_concentration_lab_v1/data_provider.js")
+    risk_provider = _read("apps/risk_radar_web_v2/data_provider.js")
     web_v2 = _read("apps/web_v2/index.html")
     product_v2 = _read("apps/product_web_v2/index.html")
 
@@ -178,6 +180,10 @@ def test_v2_adapters_layer_exists_and_is_used_by_live_and_demo_paths() -> None:
     assert "ADAPTERS.adaptIntelligenceOverview" in product_v2
     assert "ADAPTERS.adaptSummaryPayload" in product_v2
     assert "ADAPTERS.adaptAnswerPayload" in product_v2
+    assert "/api/v1/product/competitor-concentration" in competitor_provider
+    assert "live_not_implemented" not in competitor_provider
+    assert "/api/v1/product/risk-radar" in risk_provider
+    assert "live_not_implemented" not in risk_provider
 
 
 def test_graph_v1_surface_contract_and_demo_scaffold_exist() -> None:

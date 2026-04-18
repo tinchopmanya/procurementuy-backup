@@ -99,3 +99,21 @@ Lo que queda pendiente después de este milestone ya no es abrir otro lab aislad
 - validar UX/uso real de la vista integrada en `product-v2`
 - decidir qué deep links deben seguir expuestos como labs y cuáles merecen absorción adicional
 - cerrar el gap de live real en los slices que todavía dependen de demo shell para drill-down
+
+Estado después de la estabilización de drill-downs:
+
+- `integrated_and_live`
+  - `award_price_benchmark_lab_v1`
+  - `import_cost_estimator_v1`
+  - `pricing_intelligence_lab_v1`
+- `integrated_with_live_minimum`
+  - `risk_radar_web_v2`
+  - `competitor_concentration_lab_v1`
+- `integrated_but_demo_shell`
+  - ninguno de los drill-downs actualmente enlazados desde `product-v2`
+
+Con esto, la etapa de consolidación de slices prudentes dentro de `product-v2` queda prácticamente cerrada a nivel técnico. Lo siguiente deja de ser abrir capacidades nuevas y pasa a ser consolidación de producto:
+
+- validación UX/manual de la experiencia principal integrada
+- decidir qué drill-downs se absorben más dentro de `product-v2`
+- ordenar navegación y priorización de uso real sobre la experiencia principal ya unificada

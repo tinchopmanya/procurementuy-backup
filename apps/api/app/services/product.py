@@ -16,6 +16,12 @@ from app.schemas.product import (
     ProductAwardPriceBenchmarkSeriesItem,
     ProductAwardPriceBenchmarkSummary,
     ProductCodeLabelOption,
+    ProductCompetitorConcentrationMeta,
+    ProductCompetitorConcentrationResponse,
+    ProductCompetitorConcentrationSummary,
+    ProductCompetitorProductReading,
+    ProductCompetitorRankingItem,
+    ProductDependencyHotspotItem,
     ProductDocumentAskResponse,
     ProductDocumentEvidenceItem,
     ProductDocumentKeyFactItem,
@@ -49,6 +55,9 @@ from app.schemas.product import (
     ProductPricingIntelligenceMeta,
     ProductPricingIntelligenceResponse,
     ProductPricingSummary,
+    ProductRiskRadarItem,
+    ProductRiskRadarResponse,
+    ProductRiskRadarTraceability,
     ProductSupplierEvidenceSummary,
     ProductSupplierProfileResponse,
     ProductSupplierRecentAwardItem,
@@ -829,6 +838,61 @@ class ProductTenderQueryService:
             pricing=pricing,
             window_months=window_months,
         )
+
+    def get_risk_radar(
+        self,
+        tender_id_or_external_id: str,
+        *,
+        workspace_context: WorkspaceContext,
+    ) -> ProductRiskRadarResponse:
+        detail = self.get_tender(tender_id_or_external_id, workspace_context=workspace_context)
+        with self._session_manager.session() as session:
+            tender = self._get_tender(session, tender_id_or_external_id)
+            fact_rows = session.execute(
+                select(
+                    ExtractedFact.fact_name.label("fact_name"),
+                    ExtractedFact.source_snippet.label("source_snippet"),
+                    ExtractedFact.page_from.label("page_from"),
+                    Document.title.label("document_title"),
+                )
+                .join(Document, Document.id == ExtractedFact.document_id)
+                .where(
+                    Document.tender_id == tender.id,
+                    ExtractedFact.source_snippet.is_not(None),
+                    ExtractedFact.source_snippet != "",
+                )
+                .order_by(ExtractedFact.confidence.desc(), ExtractedFact.created_at.asc())
+            ).all()
+        return self._build_risk_radar_response(detail, fact_rows=fact_rows)
+
+    def get_competitor_concentration(
+        self,
+        tender_id_or_external_id: str,
+        *,
+        workspace_context: WorkspaceContext,
+        organization_name: str | None = None,
+        window_months: int = 24,
+    ) -> ProductCompetitorConcentrationResponse:
+        del workspace_context
+        with self._session_manager.session() as session:
+            tender = self._get_tender(session, tender_id_or_external_id)
+            resolved_organization_name = organization_name or self._load_organization_name(session, tender.id)
+            benchmark = self._build_award_price_benchmark(
+                session,
+                tender=tender,
+                organization_name=resolved_organization_name,
+                window_months=window_months,
+                supplier_tax_id=None,
+                comparison_key=None,
+            )
+            concentration = self._build_pricing_concentration_context(benchmark)
+            return self._build_competitor_concentration_response(
+                tender=tender,
+                organization_name=resolved_organization_name,
+                window_months=window_months,
+                benchmark=benchmark,
+                concentration=concentration,
+            )
 
     def get_taxonomy_tree(
         self,
@@ -2502,8 +2566,8 @@ class ProductTenderQueryService:
             deep_links=ProductIntelligenceOverviewDeepLinks(
                 pricing_intelligence_href=f"/pricing-intelligence-v1/?{context_query}",
                 award_price_benchmark_href=f"/award-price-benchmark-v1/?{context_query}",
-                risk_radar_href=f"/risk-radar-v2/?tender_id={tender_detail.id}&mode=demo",
-                competitor_concentration_href=f"/competitor-concentration-v1/?tender_id={tender_detail.id}&mode=demo",
+                risk_radar_href=f"/risk-radar-v2/?tender_id={tender_detail.id}&mode=live",
+                competitor_concentration_href=f"/competitor-concentration-v1/?tender_id={tender_detail.id}&organization_name={pricing.meta.organization_name or ''}&window_months={max(1, min(window_months, 60))}&mode=live",
                 import_cost_estimator_href=f"/import-cost-estimator-v1/?tender_id={tender_detail.id}&mode=live",
             ),
         )
@@ -2604,6 +2668,193 @@ class ProductTenderQueryService:
             sources_available=sources_available,
             sources_missing=sources_missing,
             notes=self._dedupe_text_values(notes),
+        )
+
+    def _build_risk_radar_response(
+        self,
+        tender_detail: ProductTenderDetailResponse,
+        *,
+        fact_rows,
+    ) -> ProductRiskRadarResponse:
+        coverage_strength = tender_detail.coverage_summary.evidence_strength
+        coverage_status = "incompleta"
+        if coverage_strength == "high":
+            coverage_status = "suficiente"
+        elif coverage_strength in {"medium", "partial"} or tender_detail.coverage_summary.documents_parsed:
+            coverage_status = "parcial"
+
+        reason_codes: list[str] = []
+        snippet = None
+        page_from = None
+        source_label = None
+        for row in fact_rows:
+            fact_name = str(row.fact_name or "").lower()
+            if "guarantee" in fact_name or "garantia" in fact_name:
+                reason_codes.append("garantia")
+            elif "penalty" in fact_name or "multa" in fact_name or "penal" in fact_name:
+                reason_codes.append("multa_penalidad")
+            elif "evaluation" in fact_name or "criterion" in fact_name or "criterio" in fact_name:
+                reason_codes.append("criterio_evaluacion")
+            if not snippet and row.source_snippet:
+                snippet = row.source_snippet
+                page_from = row.page_from
+                source_label = row.document_title
+        for fact in tender_detail.key_facts:
+            fact_type = (fact.fact_type or "").lower()
+            if "guarantee" in fact_type or "garantia" in fact_type:
+                reason_codes.append("garantia")
+            elif "penalty" in fact_type or "multa" in fact_type or "penal" in fact_type:
+                reason_codes.append("multa_penalidad")
+            elif "evaluation" in fact_type or "criterion" in fact_type or "criterio" in fact_type:
+                reason_codes.append("criterio_evaluacion")
+            if not snippet and fact.snippet:
+                snippet = fact.snippet
+                page_from = fact.page_from
+                source_label = fact.document_title
+        days_to_deadline = None
+        if tender_detail.published_at and tender_detail.deadline:
+            days_to_deadline = max(0, int((tender_detail.deadline - tender_detail.published_at).total_seconds() // 86400))
+            if days_to_deadline <= 10:
+                reason_codes.append("plazo_corto")
+        if tender_detail.coverage_summary.documents_pending or tender_detail.coverage_summary.extraction_completeness in {"none", "partial"}:
+            reason_codes.append("evidencia_incompleta")
+        reason_codes = self._dedupe_text_values(reason_codes)
+
+        weights = {
+            "plazo_corto": 22,
+            "garantia": 18,
+            "multa_penalidad": 18,
+            "criterio_evaluacion": 14,
+            "evidencia_incompleta": 24,
+        }
+        score = sum(weights.get(code, 10) for code in reason_codes)
+        if coverage_status == "parcial":
+            score += 8
+        elif coverage_status == "incompleta":
+            score += 18
+        score = max(0, min(score, 100))
+        primary_risk_type = reason_codes[0] if reason_codes else "evidencia_incompleta"
+        if score >= 75:
+            severity = "alta"
+        elif score >= 45:
+            severity = "media"
+        else:
+            severity = "baja"
+        warnings = list(tender_detail.coverage_summary.important_gaps)
+        if days_to_deadline is not None and days_to_deadline <= 10:
+            warnings.append("El plazo entre publicacion y cierre es corto para una lectura comoda del expediente.")
+        if not snippet:
+            snippet = "No se detecto evidencia puntual suficiente; la lectura se apoya en coverage documental y faltantes visibles."
+            source_label = "Coverage documental"
+        item = ProductRiskRadarItem(
+            tender_id=tender_detail.id,
+            tender_title=tender_detail.title,
+            org_name=tender_detail.org_name,
+            published_at=tender_detail.published_at,
+            deadline_at=tender_detail.deadline,
+            risk_score=score,
+            primary_risk_type=primary_risk_type,
+            severity=severity,
+            coverage_status=coverage_status,
+            traceability=ProductRiskRadarTraceability(
+                reason_codes=reason_codes or ["evidencia_incompleta"],
+                best_snippet=snippet,
+                source_label=source_label,
+                page_from=page_from,
+            ),
+            warnings=self._dedupe_text_values(warnings),
+        )
+        return ProductRiskRadarResponse(
+            fetched_at=datetime.now(UTC),
+            items=[item],
+            warnings=self._dedupe_text_values(warnings),
+            disclaimers=[
+                "Risk radar v2 resume seÃ±ales operativas observables y coverage documental; no implica fraude, corrupcion ni causalidad.",
+                "Si la cobertura es parcial o incompleta, la lectura se debe tomar como exploratoria.",
+            ],
+        )
+
+    def _build_competitor_concentration_response(
+        self,
+        *,
+        tender: Tender,
+        organization_name: str | None,
+        window_months: int,
+        benchmark: ProductAwardPriceBenchmarkResponse,
+        concentration: ProductPricingConcentrationContext,
+    ) -> ProductCompetitorConcentrationResponse:
+        coverage = concentration.coverage
+        if coverage == "high":
+            level = "alta"
+            data_strength = "fuerte"
+        elif coverage == "medium":
+            level = "media"
+            data_strength = "parcial"
+        else:
+            level = "insuficiente"
+            data_strength = "debil"
+        ranking = [
+            ProductCompetitorRankingItem(
+                supplier_name=item.supplier,
+                wins=item.awards_count,
+                share=item.share_amount_pct if item.share_amount_pct else item.share_count_pct,
+                last_award_at=benchmark.historical_series[index].date if index < len(benchmark.historical_series) else None,
+                dominance_signal="alta" if (item.share_amount_pct if item.share_amount_pct else item.share_count_pct) >= 0.5 else "media" if (item.share_amount_pct if item.share_amount_pct else item.share_count_pct) >= 0.25 else "baja",
+            )
+            for index, item in enumerate(concentration.top_suppliers)
+        ]
+        recurring = ranking[0] if ranking else None
+        org_scope = organization_name or "Universo observado"
+        commercial_warnings = list(concentration.notes)
+        if benchmark.coverage.coverage != "strong":
+            commercial_warnings.append("La muestra comparable no es lo suficientemente fuerte como para leer estructura competitiva con alta confianza.")
+        if concentration.supplier_count <= 2:
+            commercial_warnings.append("El universo visible tiene pocos suppliers; la lectura de concentracion puede sobrerreaccionar.")
+        product_reading = ProductCompetitorProductReading(
+            historical_fact=(
+                f"Se observaron {benchmark.benchmark_summary.sample_size} adjudicaciones comparables y {concentration.supplier_count} suppliers visibles."
+                if benchmark.benchmark_summary.sample_size
+                else "No hay adjudicaciones comparables suficientes para una lectura descriptiva fuerte."
+            ),
+            interpretative_signal=(
+                "La concentracion observada describe reparto visible de adjudicaciones, no estructura completa de mercado."
+            ),
+            commercial_warning=(
+                "La lectura sirve como contexto competitivo; no implica irregularidad ni coordinacion anticompetitiva por si sola."
+            ),
+        )
+        return ProductCompetitorConcentrationResponse(
+            meta=ProductCompetitorConcentrationMeta(
+                generated_at=datetime.now(UTC),
+                analysis_period=f"ultimos {max(1, min(window_months, 60))} meses",
+                category=tender.title or "Tender",
+                organization_scope=org_scope,
+            ),
+            concentration_summary=ProductCompetitorConcentrationSummary(
+                concentration_level=level,
+                recurring_winner=recurring.supplier_name if recurring else None,
+                recurring_winner_share=recurring.share if recurring else 0.0,
+                recurring_winner_wins=recurring.wins if recurring else 0,
+                total_awards_analyzed=benchmark.benchmark_summary.sample_size,
+                data_strength=data_strength,
+            ),
+            competitor_ranking=ranking,
+            dependency_hotspots=[
+                ProductDependencyHotspotItem(
+                    organization=org_scope,
+                    category=tender.title or "Tender",
+                    top_supplier=recurring.supplier_name,
+                    top_supplier_share=recurring.share,
+                    warning="La concentracion observada se apoya solo en adjudicaciones comparables visibles en esta ventana.",
+                )
+                for recurring in ranking[:1]
+            ],
+            product_reading=product_reading,
+            commercial_warnings=self._dedupe_text_values(commercial_warnings),
+            disclaimers=[
+                "La concentracion historica observada no constituye prueba de coordinacion anticompetitiva ni irregularidad.",
+                "Describe solo el universo comparable visible bajo los filtros actuales y puede degradar a parcial o insuficiente.",
+            ],
         )
 
     def _build_pricing_concentration_context(

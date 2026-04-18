@@ -18,6 +18,7 @@
     const normalized = text(level, "media").toLowerCase();
     if (normalized === "baja") return "ok";
     if (normalized === "alta") return "risk";
+    if (normalized === "insuficiente") return "watch";
     return "watch";
   }
 
@@ -114,7 +115,7 @@
         : [],
       actions: adaptActions(),
       flags: {
-        partial_coverage: text(raw?.concentration_summary?.data_strength, "parcial").toLowerCase() !== "fuerte",
+        partial_coverage: !["fuerte", "suficiente"].includes(text(raw?.concentration_summary?.data_strength, "parcial").toLowerCase()),
       },
     };
   }

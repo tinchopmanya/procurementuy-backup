@@ -437,6 +437,82 @@ class ProductPricingIntelligenceResponse(BaseModel):
     actions: ProductPricingActions
 
 
+class ProductRiskRadarTraceability(BaseModel):
+    reason_codes: list[str] = Field(default_factory=list)
+    best_snippet: str | None = None
+    source_label: str | None = None
+    page_from: int | None = None
+
+
+class ProductRiskRadarItem(BaseModel):
+    tender_id: str
+    tender_title: str
+    org_name: str | None = None
+    published_at: datetime | None = None
+    deadline_at: datetime | None = None
+    risk_score: int = 0
+    primary_risk_type: str
+    severity: str
+    coverage_status: str
+    traceability: ProductRiskRadarTraceability
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ProductRiskRadarResponse(BaseModel):
+    fetched_at: datetime
+    items: list[ProductRiskRadarItem] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    disclaimers: list[str] = Field(default_factory=list)
+
+
+class ProductCompetitorConcentrationMeta(BaseModel):
+    generated_at: datetime
+    analysis_period: str
+    category: str
+    organization_scope: str
+
+
+class ProductCompetitorConcentrationSummary(BaseModel):
+    concentration_level: str
+    recurring_winner: str | None = None
+    recurring_winner_share: float = 0.0
+    recurring_winner_wins: int = 0
+    total_awards_analyzed: int = 0
+    data_strength: str
+
+
+class ProductCompetitorRankingItem(BaseModel):
+    supplier_name: str
+    wins: int = 0
+    share: float = 0.0
+    last_award_at: datetime | None = None
+    dominance_signal: str
+
+
+class ProductDependencyHotspotItem(BaseModel):
+    organization: str
+    category: str
+    top_supplier: str
+    top_supplier_share: float = 0.0
+    warning: str
+
+
+class ProductCompetitorProductReading(BaseModel):
+    historical_fact: str
+    interpretative_signal: str
+    commercial_warning: str
+
+
+class ProductCompetitorConcentrationResponse(BaseModel):
+    meta: ProductCompetitorConcentrationMeta
+    concentration_summary: ProductCompetitorConcentrationSummary
+    competitor_ranking: list[ProductCompetitorRankingItem] = Field(default_factory=list)
+    dependency_hotspots: list[ProductDependencyHotspotItem] = Field(default_factory=list)
+    product_reading: ProductCompetitorProductReading
+    commercial_warnings: list[str] = Field(default_factory=list)
+    disclaimers: list[str] = Field(default_factory=list)
+
+
 class ProductIntelligenceOverviewMeta(BaseModel):
     generated_at: datetime
     tender_id: str
