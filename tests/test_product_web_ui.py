@@ -66,7 +66,9 @@ def test_product_ui_v2_is_served_from_api_with_demo_toggle_off_by_default() -> N
     assert "/api/v1/product/filters/options" in response.text
     assert "/api/v1/product/intelligence-overview" in response.text
     assert "Tender dossier / decision workspace" in response.text
-    assert "Intelligence overview" in response.text
+    assert "Resumen de inteligencia observable" in response.text
+    assert "Profundizar solo si hace falta" in response.text
+    assert "Cobertura actual" in response.text
     assert "Decision y cobertura" in response.text
     assert "Documentos clave para decidir" in response.text
     assert "Hallazgos clave" in response.text
@@ -85,6 +87,9 @@ def test_product_ui_v2_is_served_from_api_with_demo_toggle_off_by_default() -> N
     assert "buildImportCostEstimatorHref" in response.text
     assert "buildCompetitorConcentrationHref" in response.text
     assert "buildRiskRadarHref" in response.text
+    assert "Abrir detalle de pricing" in response.text
+    assert "Abrir radar de riesgo" in response.text
+    assert "Abrir proxy de importacion" in response.text
     assert "/pricing-intelligence-v1/" in response.text
     assert "/import-cost-estimator-v1/" in response.text
     assert "/award-price-benchmark-v1/" in response.text
