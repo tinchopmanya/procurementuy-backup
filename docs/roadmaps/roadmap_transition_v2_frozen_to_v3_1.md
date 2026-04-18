@@ -124,3 +124,12 @@ Con esto, la etapa de integracion prudente de slices dentro de `product-v2` pued
 - validar UX/manual con uso real y feedback corto
 - decidir si `risk_radar_web_v2` merece una absorcion adicional dentro del detail principal
 - sostener benchmark, import y concentracion como drill-downs estables mientras sigan aportando mas como profundidad que como resumen
+
+Despues del ajuste chico de cierre en `product-v2`, la decision queda cerrada asi:
+
+- `risk_radar_web_v2` permanece como drill-down estable de trazabilidad
+- `product-v2` absorbe de forma compacta solo las dos señales que demostraron valor inmediato:
+  - `plazo_corto`
+  - `cobertura documental incompleta` o `sin cobertura documental`
+
+Con esto, la etapa puede considerarse practicamente cerrada a nivel de producto y UX principal. Lo siguiente deja de ser construccion y pasa a ser validacion de uso real y priorizacion de mejoras menores.

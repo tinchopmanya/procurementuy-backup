@@ -67,6 +67,11 @@ def test_product_ui_v2_is_served_from_api_with_demo_toggle_off_by_default() -> N
     assert "/api/v1/product/intelligence-overview" in response.text
     assert "Tender dossier / decision workspace" in response.text
     assert "Resumen de inteligencia observable" in response.text
+    assert "buildOverviewRiskHighlights" in response.text
+    assert "Señales rapidas de riesgo" in response.text
+    assert "Plazo corto" in response.text
+    assert "Cobertura documental incompleta" in response.text
+    assert "Sin cobertura documental" in response.text
     assert "Profundizar solo si hace falta" in response.text
     assert "Cobertura actual" in response.text
     assert "Decision y cobertura" in response.text

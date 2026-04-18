@@ -806,6 +806,54 @@
         return `UYU ${parsed.toLocaleString("es-UY")}`;
       }
 
+      function buildOverviewRiskHighlights(detail, overview) {
+        const coverageSummary = detail?.coverage_summary || {};
+        const risk = overview?.risk_radar || {};
+        const signalSet = new Set((risk.key_signals || []).map((item) => String(item || "").toLowerCase()));
+        const highlights = [];
+
+        const documentsTotal = Number(coverageSummary.documents_total || 0);
+        const documentsPending = Number(coverageSummary.documents_pending || 0);
+        const extractionCompleteness = String(coverageSummary.extraction_completeness || "").toLowerCase();
+        const publishedAt = detail?.published_at ? new Date(detail.published_at) : null;
+        const deadlineAt = detail?.deadline_at ? new Date(detail.deadline_at) : null;
+        const validDates =
+          publishedAt instanceof Date && !Number.isNaN(publishedAt.getTime()) &&
+          deadlineAt instanceof Date && !Number.isNaN(deadlineAt.getTime());
+        const daysToDeadline = validDates ? Math.ceil((deadlineAt - publishedAt) / 86400000) : null;
+        const hasShortDeadline = signalSet.has("plazo_corto") || (daysToDeadline !== null && daysToDeadline <= 7);
+
+        if (hasShortDeadline) {
+          highlights.push({
+            tone: "accent",
+            label: "Plazo corto",
+            description: "La ventana entre publicacion y cierre es corta para revisar el expediente con comodidad.",
+          });
+        }
+
+        if (documentsTotal === 0 || extractionCompleteness === "none") {
+          highlights.push({
+            tone: "accent",
+            label: "Sin cobertura documental",
+            description: "No hay documentos visibles para sostener una lectura documental mas fuerte.",
+          });
+        } else if (
+          documentsPending > 0 ||
+          extractionCompleteness === "partial" ||
+          extractionCompleteness === "low" ||
+          signalSet.has("documents_pending") ||
+          signalSet.has("partial_extraction")
+        ) {
+          highlights.push({
+            tone: "accent",
+            label: "Cobertura documental incompleta",
+            description: "Hay documentos pendientes o extraccion parcial, asi que la lectura sigue siendo exploratoria.",
+          });
+        }
+
+        return highlights;
+      }
+
       function formatFactConfidence(value) {
         if (value === null || value === undefined || value === "") return "Sin confianza";
         const parsed = Number(value);
@@ -917,6 +965,7 @@
         const concentration = overview.competitor_concentration || {};
         const importProxy = overview.import_cost_proxy || {};
         const coverage = overview.coverage || {};
+        const riskHighlights = buildOverviewRiskHighlights(detail, overview);
         const overviewLinks = [
           { href: deepLinks.pricing_intelligence_href || buildPricingIntelligenceHref(detail), label: "Abrir detalle de pricing" },
           { href: deepLinks.award_price_benchmark_href || buildAwardBenchmarkHref(detail), label: "Abrir benchmark historico" },
@@ -935,6 +984,17 @@
                 <span class="chip ${coverage.coverage === "strong" ? "success" : coverage.coverage === "partial" ? "accent" : ""}">Cobertura actual ${escapeHtml(coverage.coverage || "insufficient")}</span>
                 <span class="chip">Fuentes visibles ${escapeHtml(String((overview.meta?.sources_used || []).length))}</span>
               </div>
+              ${riskHighlights.length ? `
+                <div class="mini-list" style="margin-top:12px;">
+                  <div class="section-kicker">Señales rapidas de riesgo</div>
+                  ${riskHighlights.map((item) => `
+                    <div class="warning-item">
+                      <strong>${escapeHtml(item.label)}</strong>
+                      <div class="helper" style="margin-top:4px;">${escapeHtml(item.description)}</div>
+                    </div>
+                  `).join("")}
+                </div>
+              ` : ""}
               <div class="section-grid" style="margin-top:12px;">
                 <div class="panel" style="box-shadow:none;">
                   <div class="panel-body">

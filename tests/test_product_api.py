@@ -1195,6 +1195,37 @@ def test_product_intelligence_overview_endpoint_returns_insufficient_when_contex
     assert payload["risk_radar"]["coverage"] == "insufficient"
 
 
+def test_product_intelligence_overview_exposes_compact_document_coverage_signal_for_main_detail() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/intelligence-overview?tender_id=arce-current-calls:product-1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert "documents_pending" in payload["risk_radar"]["key_signals"]
+    assert "partial_extraction" in payload["risk_radar"]["key_signals"]
+
+
+def test_product_intelligence_overview_clears_compact_document_coverage_signal_when_documents_are_complete() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    with session_manager.session() as session:
+        pending_doc = session.scalar(select(Document).where(Document.file_name == "anexo_1.pdf"))
+        assert pending_doc is not None
+        pending_doc.text_extraction_status = "completed"
+        session.commit()
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/intelligence-overview?tender_id=arce-current-calls:product-1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert "documents_pending" not in payload["risk_radar"]["key_signals"]
+    assert "partial_extraction" not in payload["risk_radar"]["key_signals"]
+
+
 def test_product_risk_radar_endpoint_returns_traceable_operational_signal() -> None:
     session_manager = build_session_manager()
     seed_product_fixture(session_manager)
@@ -1243,6 +1274,27 @@ def test_product_risk_radar_endpoint_returns_traceable_operational_signal() -> N
     assert payload["items"][0]["severity"] in {"alta", "media"}
     assert payload["items"][0]["coverage_status"] in {"parcial", "suficiente"}
     assert "garantia" in payload["items"][0]["traceability"]["reason_codes"]
+
+
+def test_product_risk_radar_endpoint_detects_short_deadline_signal() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    with session_manager.session() as session:
+        tender = session.scalar(select(Tender).where(Tender.external_id == "arce-current-calls:product-1"))
+        assert tender is not None
+        tender.closing_at = datetime(2026, 4, 15, 12, 0, tzinfo=UTC)
+        pending_doc = session.scalar(select(Document).where(Document.file_name == "anexo_1.pdf"))
+        assert pending_doc is not None
+        pending_doc.text_extraction_status = "completed"
+        session.commit()
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/risk-radar?tender_id=arce-current-calls:product-1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert "plazo_corto" in payload["items"][0]["traceability"]["reason_codes"]
+    assert payload["items"][0]["primary_risk_type"] == "plazo_corto"
 
 
 def test_product_risk_radar_endpoint_returns_incomplete_coverage_when_tender_has_no_document_signal() -> None:

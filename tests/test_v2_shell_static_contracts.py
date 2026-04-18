@@ -294,6 +294,11 @@ def test_product_v2_exposes_contextual_link_to_award_benchmark_route_without_emb
     assert 'params.set("supplier_tax_id", detail.supplier_summary.rut);' in product_v2
     assert 'return `/award-price-benchmark-v1/?${params.toString()}`;' in product_v2
     assert "Resumen de inteligencia observable" in product_v2
+    assert "buildOverviewRiskHighlights" in product_v2
+    assert "Señales rapidas de riesgo" in product_v2
+    assert "Plazo corto" in product_v2
+    assert "Cobertura documental incompleta" in product_v2
+    assert "Sin cobertura documental" in product_v2
     assert "Profundizar solo si hace falta" in product_v2
     assert "Abrir detalle de pricing" in product_v2
     assert "Abrir radar de riesgo" in product_v2
