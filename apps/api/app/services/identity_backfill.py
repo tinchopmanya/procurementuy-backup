@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import uuid
+from collections import Counter
 from dataclasses import dataclass
 
 from sqlalchemy import select
 
 from app.services.identity import IdentifierNormalizationError, normalize_rut_uy
-from procurement_db.models import Entity, EntityIdentifier, EntityIdentifierConflict, Supplier, SupplierView
+from procurement_db.models import Entity, EntityIdentifier, EntityIdentifierConflict, EntityMatchReview, Supplier, SupplierView
 
 
 BACKFILL_SOURCE = "suppliers_backfill_v31_block2"
@@ -19,6 +20,7 @@ class IdentityBackfillResult:
     entities_existing: int
     identifiers_created: int
     identifiers_existing: int
+    ambiguous_identifiers_skipped: int
     supplier_views_created: int
     supplier_views_existing: int
     conflicts_created: int
@@ -45,6 +47,7 @@ class IdentityBackfillService:
             "entities_existing": 0,
             "identifiers_created": 0,
             "identifiers_existing": 0,
+            "ambiguous_identifiers_skipped": 0,
             "supplier_views_created": 0,
             "supplier_views_existing": 0,
             "conflicts_created": 0,
@@ -54,6 +57,7 @@ class IdentityBackfillService:
             "applied": apply,
         }
         with self._session_manager.session() as session:
+            ambiguous_identifier_counts = self._load_ambiguous_identifier_counts(session)
             stmt = select(Supplier).order_by(Supplier.created_at.asc(), Supplier.id.asc())
             if supplier_id is not None:
                 stmt = stmt.where(Supplier.id == supplier_id)
@@ -72,16 +76,26 @@ class IdentityBackfillService:
                     counters["supplier_views_created"] += 1
                 else:
                     counters["supplier_views_existing"] += 1
-                identifier_created, identifier_existing, conflict_created, conflict_existing, invalid_identifier = self._ensure_primary_rut_identifier(
+                (
+                    identifier_created,
+                    identifier_existing,
+                    ambiguous_identifier_skipped,
+                    conflict_created,
+                    conflict_existing,
+                    invalid_identifier,
+                ) = self._ensure_primary_rut_identifier(
                     session,
                     supplier=supplier,
                     entity=entity,
                     supplier_view=supplier_view,
+                    ambiguous_identifier_counts=ambiguous_identifier_counts,
                 )
                 if identifier_created:
                     counters["identifiers_created"] += 1
                 if identifier_existing:
                     counters["identifiers_existing"] += 1
+                if ambiguous_identifier_skipped:
+                    counters["ambiguous_identifiers_skipped"] += 1
                 if conflict_created:
                     counters["conflicts_created"] += 1
                 if conflict_existing:
@@ -179,11 +193,24 @@ class IdentityBackfillService:
         supplier: Supplier,
         entity: Entity,
         supplier_view: SupplierView,
-    ) -> tuple[bool, bool, bool, bool, bool]:
+        ambiguous_identifier_counts: dict[str, int],
+    ) -> tuple[bool, bool, bool, bool, bool, bool]:
         try:
             normalized_value = normalize_rut_uy(supplier.tax_id)
         except IdentifierNormalizationError:
-            return False, False, False, False, True
+            return False, False, False, False, False, True
+
+        if ambiguous_identifier_counts.get(normalized_value, 0) > 1:
+            self._ensure_match_review(
+                session,
+                normalized_value=normalized_value,
+                candidate_count=ambiguous_identifier_counts[normalized_value],
+                supplier=supplier,
+            )
+            if supplier_view.supplier_tax_id is None:
+                supplier_view.supplier_tax_id = supplier.tax_id
+                session.flush()
+            return False, False, True, False, False, False
 
         existing_for_entity = session.scalar(
             select(EntityIdentifier).where(
@@ -203,7 +230,7 @@ class IdentityBackfillService:
             if updated:
                 existing_for_entity.metadata_json = self._merge_trace_metadata(existing_for_entity.metadata_json, supplier)
                 session.flush()
-            return False, True, False, False, False
+            return False, True, False, False, False, False
 
         conflicting_identifier = session.scalar(
             select(EntityIdentifier).where(
@@ -224,7 +251,7 @@ class IdentityBackfillService:
             if supplier_view.supplier_tax_id is None:
                 supplier_view.supplier_tax_id = supplier.tax_id
                 session.flush()
-            return False, False, conflict_created, conflict_existing, False
+            return False, False, False, conflict_created, conflict_existing, False
 
         identifier = EntityIdentifier(
             id=self._deterministic_uuid("entity_identifier", str(entity.id), "rut_uy", normalized_value),
@@ -242,7 +269,18 @@ class IdentityBackfillService:
         )
         session.add(identifier)
         session.flush()
-        return True, False, False, False, False
+        return True, False, False, False, False, False
+
+    def _load_ambiguous_identifier_counts(self, session) -> dict[str, int]:
+        normalized_counts: Counter[str] = Counter()
+        rows = session.execute(select(Supplier.id, Supplier.tax_id)).all()
+        for _, tax_id in rows:
+            try:
+                normalized_value = normalize_rut_uy(tax_id)
+            except IdentifierNormalizationError:
+                continue
+            normalized_counts[normalized_value] += 1
+        return {normalized_value: count for normalized_value, count in normalized_counts.items() if count > 1}
 
     def _ensure_conflict(self, session, *, normalized_value: str, left_entity_id, right_entity_id, supplier: Supplier) -> tuple[bool, bool]:
         ordered_ids = sorted([str(left_entity_id), str(right_entity_id)])
@@ -273,6 +311,34 @@ class IdentityBackfillService:
         )
         session.flush()
         return True, False
+
+    def _ensure_match_review(self, session, *, normalized_value: str, candidate_count: int, supplier: Supplier) -> None:
+        review_key = f"rut_uy:{normalized_value}:supplier_backfill"
+        existing = session.scalar(select(EntityMatchReview).where(EntityMatchReview.review_key == review_key))
+        if existing is not None:
+            updated = False
+            if existing.candidate_count != candidate_count:
+                existing.candidate_count = candidate_count
+                updated = True
+            if existing.status != "open":
+                existing.status = "open"
+                updated = True
+            if updated:
+                session.flush()
+            return
+        session.add(
+            EntityMatchReview(
+                id=self._deterministic_uuid("entity_match_review", normalized_value),
+                review_key=review_key,
+                scheme_code="rut_uy",
+                normalized_value=normalized_value,
+                candidate_count=candidate_count,
+                status="open",
+                decision=None,
+                notes=f"Backfill skipped ambiguous normalized rut_uy derived from supplier {supplier.id}.",
+            )
+        )
+        session.flush()
 
     def _build_trace_metadata(self, supplier: Supplier) -> dict:
         return {

@@ -52,10 +52,20 @@ Lo siguiente debe seguir funcionando a nivel de surface y contrato:
 Guardrails mínimos de transición:
 
 - el backfill debe preservar la cobertura actual de suppliers
+- los normalized identifiers ambiguos deben saltarse y quedar marcados para review antes de cualquier apply más amplio
 - los aliases deben preservar los response shapes actuales
 - los jobs deben dejar de escribir identidad por atajos legacy
 - el grafo debe mejorar o al menos preservar el comportamiento actual de la surface
 - los tests de regresión deben cubrir contratos ya validados en la baseline
+
+Estado operativo del gate de backfill:
+
+- bloque 1: tablas y resolver base
+- bloque 2: backfill aditivo
+- bloque 3: comando operativo con `dry-run` / `apply`
+- hardening pre-apply: los duplicated normalized identifiers no generan bindings ambiguos y quedan en carril de review
+- canary apply chico validado antes de cualquier escritura más amplia
+- siguiente milestone real: aliases de lectura sobre resolver y luego reproyección de graph
 
 ## F. Criterio de done
 

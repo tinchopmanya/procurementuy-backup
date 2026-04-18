@@ -58,6 +58,7 @@ def summarize_result(result: IdentityBackfillResult) -> dict[str, int | bool]:
         "supplier_views_existing": result.supplier_views_existing,
         "identifiers_created": result.identifiers_created,
         "identifiers_existing": result.identifiers_existing,
+        "ambiguous_identifiers_skipped": result.ambiguous_identifiers_skipped,
         "conflicts_created": result.conflicts_created,
         "conflicts_existing": result.conflicts_existing,
         "invalid_identifiers_skipped": result.invalid_identifiers_skipped,

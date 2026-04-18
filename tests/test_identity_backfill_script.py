@@ -15,7 +15,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from procurement_db.base import Base
-from procurement_db.models import Entity, EntityIdentifier, EntityIdentifierConflict, IdentifierSchemeCatalog, Supplier, SupplierView
+from procurement_db.models import Entity, EntityIdentifier, EntityIdentifierConflict, EntityMatchReview, IdentifierSchemeCatalog, Supplier, SupplierView
 
 
 SCRIPT_PATH = Path("scripts/run_identity_backfill.py").resolve()
@@ -107,6 +107,7 @@ def test_run_identity_backfill_dry_run_prints_metrics_without_writes() -> None:
     summary = json.loads(output.split("identity_backfill_summary=", 1)[1].strip())
     assert summary["entities_created"] == 1
     assert summary["applied"] is False
+    assert summary["ambiguous_identifiers_skipped"] == 0
     with session_manager.session() as session:
         assert session.scalar(select(func.count()).select_from(Entity)) == 0
 
@@ -139,9 +140,10 @@ def test_run_identity_backfill_apply_writes_and_reports_conflicts() -> None:
     assert "identity_backfill_summary=" in output
     with session_manager.session() as session:
         assert session.scalar(select(func.count()).select_from(Entity)) == 2
-        assert session.scalar(select(func.count()).select_from(EntityIdentifier)) == 1
+        assert session.scalar(select(func.count()).select_from(EntityIdentifier)) == 0
         assert session.scalar(select(func.count()).select_from(SupplierView)) == 2
-        assert session.scalar(select(func.count()).select_from(EntityIdentifierConflict)) == 1
+        assert session.scalar(select(func.count()).select_from(EntityIdentifierConflict)) == 0
+        assert session.scalar(select(func.count()).select_from(EntityMatchReview)) == 1
 
 
 def test_main_defaults_to_dry_run_and_limit_is_honored() -> None:
