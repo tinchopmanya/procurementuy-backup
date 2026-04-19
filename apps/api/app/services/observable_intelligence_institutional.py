@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.schemas.observable_intelligence import ObservableIntelligenceAdapterPreview
 from app.services.observable_intelligence import ObservableIntelligenceBuilder
 from app.services.observable_intelligence_language import ObservableIntelligenceLanguage
+from app.services.observable_intelligence_summary import ObservableIntelligenceSummaryBuilder
 from app.services.supplier import collect_tender_enrichment_map
 from procurement_db.models import TcrResolution, Tender
 
@@ -121,8 +122,13 @@ class InstitutionalObservableIntelligenceService:
                     )
                 )
 
-            summary = ObservableIntelligenceLanguage.overview_summary(
-                coverage,
+            summary = ObservableIntelligenceSummaryBuilder.build_overview_summary(
+                coverage_level=coverage,
+                confidence_level=coverage,
+                warning_count=len(warnings),
+                signal_count=len(signals),
+                has_visible_evidence=bool(rows),
+                insufficiency_markers=(0 if rows else 1) + rows_without_summary,
                 strong_subject="Hay contexto institucional observable suficiente para una lectura inicial del organismo.",
                 partial_subject="Hay contexto institucional parcial que sirve como referencia complementaria.",
                 insufficient_subject="No hay contexto institucional suficiente para una lectura observable firme.",

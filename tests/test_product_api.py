@@ -1177,6 +1177,8 @@ def test_product_intelligence_overview_endpoint_degrades_to_partial_when_only_pr
     assert payload["pricing_intelligence"]["confidence"] == "partial"
     assert payload["award_price_benchmark"]["coverage"] == "strong"
     assert payload["import_cost_proxy"]["coverage"] == "insufficient"
+    assert "Hay contexto observable parcial" in payload["opportunity_overview"]["summary"]
+    assert "senales visibles" in payload["opportunity_overview"]["summary"]
     assert any("importador" in warning.lower() or "import" in warning.lower() for warning in payload["warnings"])
 
 
@@ -1194,6 +1196,7 @@ def test_product_intelligence_overview_endpoint_returns_insufficient_when_contex
     assert payload["award_price_benchmark"]["coverage"] == "insufficient"
     assert payload["import_cost_proxy"]["coverage"] == "insufficient"
     assert payload["risk_radar"]["coverage"] == "insufficient"
+    assert "contexto observable sigue siendo insuficiente" in payload["opportunity_overview"]["summary"].lower()
 
 
 def test_product_service_builds_reusable_observable_intelligence_overview_contract() -> None:

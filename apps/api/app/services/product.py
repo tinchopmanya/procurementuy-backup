@@ -85,6 +85,7 @@ from app.schemas.product import (
 from app.schemas.observable_intelligence import ObservableIntelligenceOverview, ObservableSignal
 from app.services.observable_intelligence import ObservableIntelligenceBuilder
 from app.services.observable_intelligence_language import ObservableIntelligenceLanguage
+from app.services.observable_intelligence_summary import ObservableIntelligenceSummaryBuilder
 from app.services.supplier import SupplierQueryService, collect_tender_enrichment_map
 from app.services.workspace import WorkspaceContext
 from procurement_db.models import Document, DocumentPageText, DocumentSegment, ExtractedFact, SupplierAwardHistory, Tender, TenderScore
@@ -2604,6 +2605,18 @@ class ProductTenderQueryService:
             ("mode", "live"),
         ]
         context_query = "&".join(f"{key}={value}" for key, value in context_query_parts if value)
+
+        opportunity_summary = ObservableIntelligenceSummaryBuilder.build_overview_summary(
+            coverage_level=coverage.coverage,
+            confidence_level=pricing.pricing_summary.confidence,
+            warning_count=len(self._dedupe_text_values([*pricing.warnings, *risk.notes])),
+            signal_count=len(risk.key_signals),
+            has_visible_evidence=risk.coverage in {"strong", "partial"},
+            insufficiency_markers=len(coverage.sources_missing),
+            strong_subject="Hay suficiente contexto observable para una primera lectura unificada.",
+            partial_subject="Hay contexto observable parcial y conviene profundizar en los slices aislados.",
+            insufficient_subject="El contexto observable sigue siendo insuficiente para una lectura firme; se muestran solo senales parciales.",
+        )
 
         return ObservableIntelligenceBuilder.build_intelligence_overview(
             summary=opportunity_summary,

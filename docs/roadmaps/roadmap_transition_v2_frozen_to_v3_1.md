@@ -277,3 +277,40 @@ Con el segundo adapter ya validado, el paso siguiente baja el acoplamiento resid
 - el nucleo reusable deja de depender del lenguaje de licitaciones incluso en summaries base, coverage y warnings genericos
 - la frontera core vs adapter queda mas clara y mas facil de testear
 - la compatibilidad de licitaciones y del piloto TCR se preserva
+
+## M. Builder neutral para summaries compuestos
+
+Con la capa de lenguaje base ya neutralizada, el siguiente paso baja el ultimo acoplamiento semantico fuerte: la frase compuesta de primer nivel que abre cada overview.
+
+### Lo que pasa al core
+
+- builder reusable en:
+  - `apps/api/app/services/observable_intelligence_summary.py`
+- responsabilidades:
+  - resolver un nivel compuesto base a partir de `coverage_level` y `confidence_level`
+  - agregar un sufijo neutral segun:
+    - warnings visibles
+    - senales observadas
+    - evidencia visible
+    - markers de insuficiencia
+
+### Lo que se mantiene en adapters
+
+- los `strong_subject`, `partial_subject` e `insufficient_subject` que sigan siendo utiles para la vertical
+- summaries especificos de pricing, benchmark, import proxy, risk radar y contexto institucional
+
+### Como se aplica
+
+- licitaciones usa el builder neutral para el summary principal del overview, manteniendo en adapter el framing procurement-specific
+- el piloto institucional TCR usa el mismo builder con subjects propios de contexto institucional
+
+### Acoplamiento residual que queda
+
+- el adapter publico de licitaciones sigue siendo el punto donde se decide la composicion final del overview
+- el lenguaje de negocio visible para usuario final sigue siendo vertical-specific a proposito
+
+### Resultado
+
+- el core reusable ya no depende del dominio para coverage, warnings, labels ni summaries compuestos base
+- la frontera core vs adapter queda validada con dos adapters distintos
+- lo pendiente pasa a ser ergonomia y posible consolidacion adicional de helpers, no semantica estructural del nucleo

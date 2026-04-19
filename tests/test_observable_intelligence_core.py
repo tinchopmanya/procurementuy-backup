@@ -1,5 +1,6 @@
 from app.services.observable_intelligence import ObservableIntelligenceBuilder
 from app.services.observable_intelligence_language import ObservableIntelligenceLanguage
+from app.services.observable_intelligence_summary import ObservableIntelligenceSummaryBuilder
 
 
 def test_observable_intelligence_builder_dedupes_contract_values() -> None:
@@ -101,4 +102,43 @@ def test_observable_intelligence_language_neutral_helpers_remain_deterministic()
     assert (
         ObservableIntelligenceLanguage.missing_observed_context_warning("registros institucionales")
         == "No se observaron datos suficientes de registros institucionales en el contexto actual."
+    )
+
+
+def test_observable_intelligence_summary_builder_composes_neutral_overview_summaries() -> None:
+    assert (
+        ObservableIntelligenceSummaryBuilder.resolve_summary_level(
+            coverage_level="strong",
+            confidence_level="partial",
+        )
+        == "partial"
+    )
+    assert (
+        ObservableIntelligenceSummaryBuilder.build_overview_summary(
+            coverage_level="partial",
+            confidence_level="partial",
+            insufficiency_markers=1,
+            signal_count=2,
+        )
+        == "Hay contexto observable parcial y conviene profundizar en el detalle. "
+        "Parte del contexto visible sigue condicionado por coverage incompleta."
+    )
+    assert (
+        ObservableIntelligenceSummaryBuilder.build_overview_summary(
+            coverage_level="strong",
+            confidence_level="strong",
+            has_visible_evidence=True,
+        )
+        == "Hay suficiente contexto observable para una lectura inicial. "
+        "Hay senales observables visibles para contextualizar la lectura."
+    )
+    assert (
+        ObservableIntelligenceSummaryBuilder.build_overview_summary(
+            coverage_level="insufficient",
+            confidence_level="insufficient",
+            warning_count=1,
+            insufficiency_markers=1,
+        )
+        == "El contexto observable sigue siendo insuficiente para una lectura firme. "
+        "Conviene evitar conclusiones fuertes hasta contar con mejor coverage o evidencia visible."
     )
