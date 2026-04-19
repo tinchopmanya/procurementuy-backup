@@ -1,0 +1,81 @@
+from app.services.observable_intelligence import ObservableIntelligenceBuilder
+
+
+def test_observable_intelligence_builder_dedupes_contract_values() -> None:
+    coverage = ObservableIntelligenceBuilder.build_coverage_summary(
+        coverage="partial",
+        sources_available=["pricing_intelligence", "pricing_intelligence", "risk_summary"],
+        sources_missing=["award_price_benchmark", "award_price_benchmark"],
+        notes=["Falta benchmark fuerte.", "Falta benchmark fuerte.", "Coverage documental parcial."],
+    )
+
+    assert coverage.coverage == "partial"
+    assert coverage.sources_available == ["pricing_intelligence", "risk_summary"]
+    assert coverage.sources_missing == ["award_price_benchmark"]
+    assert coverage.notes == ["Falta benchmark fuerte.", "Coverage documental parcial."]
+
+
+def test_observable_intelligence_builder_builds_overview_with_blocks_actions_and_links() -> None:
+    overview = ObservableIntelligenceBuilder.build_intelligence_overview(
+        summary="Hay suficiente contexto observable para una lectura inicial.",
+        confidence_level="partial",
+        notes=["Abrir slices solo si hace falta mayor trazabilidad."],
+        coverage=ObservableIntelligenceBuilder.build_coverage_summary(
+            coverage="partial",
+            sources_available=["pricing_intelligence", "risk_summary"],
+            sources_missing=["import_cost_proxy"],
+            notes=["El proxy importador sigue incompleto."],
+        ),
+        warnings=ObservableIntelligenceBuilder.build_warnings(
+            ["Hay contexto parcial.", "Hay contexto parcial."],
+            code="partial_context",
+        ),
+        disclaimers=ObservableIntelligenceBuilder.build_disclaimers(
+            ["No reemplaza criterio comercial.", "No reemplaza criterio comercial."]
+        ),
+        actions=[
+            ObservableIntelligenceBuilder.build_action(
+                key="product_v2",
+                label="Abrir tender",
+                href="/product-v2/#/tender/demo-1",
+            )
+        ],
+        deep_links=[
+            ObservableIntelligenceBuilder.build_deep_link(
+                key="risk_radar",
+                label="Abrir radar",
+                href="/risk-radar-v2/?tender_id=demo-1&mode=live",
+            )
+        ],
+        blocks=[
+            ObservableIntelligenceBuilder.build_insight_block(
+                key="risk_radar",
+                title="Risk radar",
+                confidence="partial",
+                coverage="partial",
+                summary="La cobertura documental sigue incompleta.",
+                notes=["Todavia hay un documento pendiente."],
+                signals=[
+                    ObservableIntelligenceBuilder.build_signal(
+                        code="cobertura_documental_incompleta",
+                        label="Cobertura documental incompleta",
+                        summary="Queda un documento sin parsear.",
+                        severity="medium",
+                        evidence=ObservableIntelligenceBuilder.build_evidence_reference(
+                            source_label="Coverage documental",
+                            snippet="1 documento pendiente",
+                            href="/product-v2/#/tender/demo-1",
+                        ),
+                    )
+                ],
+            )
+        ],
+    )
+
+    assert overview.confidence_level == "partial"
+    assert overview.coverage.sources_missing == ["import_cost_proxy"]
+    assert overview.warnings[0].code == "partial_context"
+    assert overview.disclaimers[0].message == "No reemplaza criterio comercial."
+    assert overview.actions[0].key == "product_v2"
+    assert overview.deep_links[0].key == "risk_radar"
+    assert overview.blocks[0].signals[0].code == "cobertura_documental_incompleta"

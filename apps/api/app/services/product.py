@@ -82,6 +82,8 @@ from app.schemas.product import (
     ProductTenderSupplierSnapshot,
     ProductTenderSupplierSummary,
 )
+from app.schemas.observable_intelligence import ObservableIntelligenceOverview, ObservableSignal
+from app.services.observable_intelligence import ObservableIntelligenceBuilder
 from app.services.supplier import SupplierQueryService, collect_tender_enrichment_map
 from app.services.workspace import WorkspaceContext
 from procurement_db.models import Document, DocumentPageText, DocumentSegment, ExtractedFact, SupplierAwardHistory, Tender, TenderScore
@@ -2500,6 +2502,18 @@ class ProductTenderQueryService:
             pricing_coverage=pricing.coverage.coverage,
             risk_coverage=risk.coverage,
         )
+        observable_overview = self._build_observable_intelligence_overview(
+            tender_detail=tender_detail,
+            pricing=pricing,
+            benchmark=benchmark,
+            concentration=concentration,
+            import_cost=import_cost,
+            risk=risk,
+            coverage=coverage,
+            window_months=window_months,
+        )
+        actions = self._adapt_observable_actions(observable_overview)
+        deep_links = self._adapt_observable_deep_links(observable_overview)
 
         warnings = self._dedupe_text_values([*pricing.warnings, *risk.notes])
         disclaimers = self._dedupe_text_values(
@@ -2539,9 +2553,9 @@ class ProductTenderQueryService:
                 sources_used=list(pricing.meta.sources_used),
             ),
             opportunity_overview=ProductIntelligenceOverviewOpportunity(
-                confidence=coverage.coverage,
-                summary=opportunity_summary,
-                notes=opportunity_notes,
+                confidence=observable_overview.confidence_level,
+                summary=observable_overview.summary,
+                notes=list(observable_overview.notes),
             ),
             pricing_intelligence=ProductIntelligenceOverviewPricing(
                 confidence=pricing.pricing_summary.confidence,
@@ -2557,19 +2571,262 @@ class ProductTenderQueryService:
             competitor_concentration=concentration,
             import_cost_proxy=import_cost,
             coverage=coverage,
-            warnings=warnings,
-            disclaimers=disclaimers,
-            actions=ProductIntelligenceOverviewActions(
-                product_v2_href=f"/product-v2/#/tender/{tender_detail.id}",
-                graph_v1_href=f"/graph-v1/?tender_id={tender_detail.id}",
+            warnings=[warning.message for warning in observable_overview.warnings],
+            disclaimers=[disclaimer.message for disclaimer in observable_overview.disclaimers],
+            actions=actions,
+            deep_links=deep_links,
+        )
+
+    def _build_observable_intelligence_overview(
+        self,
+        *,
+        tender_detail: ProductTenderDetailResponse,
+        pricing: ProductPricingIntelligenceResponse,
+        benchmark: ProductIntelligenceOverviewBenchmark,
+        concentration: ProductIntelligenceOverviewConcentration,
+        import_cost: ProductIntelligenceOverviewImportCost,
+        risk: ProductIntelligenceOverviewRisk,
+        coverage: ProductIntelligenceOverviewCoverage,
+        window_months: int,
+    ) -> ObservableIntelligenceOverview:
+        if pricing.pricing_summary.confidence == "strong":
+            opportunity_summary = "Hay suficiente contexto observable para una primera lectura unificada de pricing, benchmark y coverage."
+        elif pricing.pricing_summary.confidence == "partial":
+            opportunity_summary = "La oportunidad muestra señales útiles, pero parte del contexto sigue incompleto y conviene profundizar en los slices aislados."
+        else:
+            opportunity_summary = "La oportunidad todavía no tiene coverage suficiente para una lectura fuerte; se muestran solo señales parciales."
+
+        context_query_parts = [
+            ("tender_id", tender_detail.id),
+            ("organization_name", pricing.meta.organization_name or ""),
+            ("window_months", str(max(1, min(window_months, 60)))),
+            ("mode", "live"),
+        ]
+        context_query = "&".join(f"{key}={value}" for key, value in context_query_parts if value)
+
+        return ObservableIntelligenceBuilder.build_intelligence_overview(
+            summary=opportunity_summary,
+            confidence_level=coverage.coverage,
+            notes=[
+                *pricing.pricing_summary.notes,
+                "Los links profundos permiten abrir cada slice sin duplicar toda su UI dentro de product-v2.",
+            ],
+            coverage=ObservableIntelligenceBuilder.build_coverage_summary(
+                coverage=coverage.coverage,
+                sources_available=coverage.sources_available,
+                sources_missing=coverage.sources_missing,
+                notes=coverage.notes,
             ),
-            deep_links=ProductIntelligenceOverviewDeepLinks(
-                pricing_intelligence_href=f"/pricing-intelligence-v1/?{context_query}",
-                award_price_benchmark_href=f"/award-price-benchmark-v1/?{context_query}",
-                risk_radar_href=f"/risk-radar-v2/?tender_id={tender_detail.id}&mode=live",
-                competitor_concentration_href=f"/competitor-concentration-v1/?tender_id={tender_detail.id}&organization_name={pricing.meta.organization_name or ''}&window_months={max(1, min(window_months, 60))}&mode=live",
-                import_cost_estimator_href=f"/import-cost-estimator-v1/?tender_id={tender_detail.id}&mode=live",
+            warnings=ObservableIntelligenceBuilder.build_warnings([*pricing.warnings, *risk.notes]),
+            disclaimers=ObservableIntelligenceBuilder.build_disclaimers(
+                [
+                    *pricing.disclaimers,
+                    "Esta vista compone señales observables y coverage disponible; no reemplaza criterio comercial ni legal.",
+                ]
             ),
+            actions=[
+                ObservableIntelligenceBuilder.build_action(
+                    key="product_v2",
+                    label="Abrir tender en product-v2",
+                    href=f"/product-v2/#/tender/{tender_detail.id}",
+                ),
+                ObservableIntelligenceBuilder.build_action(
+                    key="graph_v1",
+                    label="Abrir tender en graph-v1",
+                    href=f"/graph-v1/?tender_id={tender_detail.id}",
+                ),
+            ],
+            deep_links=[
+                ObservableIntelligenceBuilder.build_deep_link(
+                    key="pricing_intelligence",
+                    label="Abrir detalle de pricing",
+                    href=f"/pricing-intelligence-v1/?{context_query}",
+                ),
+                ObservableIntelligenceBuilder.build_deep_link(
+                    key="award_price_benchmark",
+                    label="Abrir benchmark historico",
+                    href=f"/award-price-benchmark-v1/?{context_query}",
+                ),
+                ObservableIntelligenceBuilder.build_deep_link(
+                    key="risk_radar",
+                    label="Abrir radar de riesgo",
+                    href=f"/risk-radar-v2/?tender_id={tender_detail.id}&mode=live",
+                ),
+                ObservableIntelligenceBuilder.build_deep_link(
+                    key="competitor_concentration",
+                    label="Abrir concentracion descriptiva",
+                    href=f"/competitor-concentration-v1/?tender_id={tender_detail.id}&organization_name={pricing.meta.organization_name or ''}&window_months={max(1, min(window_months, 60))}&mode=live",
+                ),
+                ObservableIntelligenceBuilder.build_deep_link(
+                    key="import_cost_estimator",
+                    label="Abrir proxy de importacion",
+                    href=f"/import-cost-estimator-v1/?tender_id={tender_detail.id}&mode=live",
+                ),
+            ],
+            blocks=[
+                ObservableIntelligenceBuilder.build_insight_block(
+                    key="pricing_intelligence",
+                    title="Pricing intelligence",
+                    confidence=pricing.pricing_summary.confidence,
+                    coverage=pricing.coverage.coverage,
+                    summary=self._build_observable_pricing_summary(pricing),
+                    notes=pricing.pricing_summary.notes,
+                ),
+                ObservableIntelligenceBuilder.build_insight_block(
+                    key="award_price_benchmark",
+                    title="Award price benchmark",
+                    confidence=benchmark.coverage,
+                    coverage=benchmark.coverage,
+                    summary=self._build_observable_benchmark_summary(benchmark),
+                    notes=benchmark.notes,
+                ),
+                self._build_observable_risk_block(tender_detail=tender_detail, risk=risk),
+                ObservableIntelligenceBuilder.build_insight_block(
+                    key="competitor_concentration",
+                    title="Competitor concentration",
+                    confidence=concentration.coverage,
+                    coverage=concentration.coverage,
+                    summary=self._build_observable_concentration_summary(concentration),
+                    notes=concentration.notes,
+                ),
+                ObservableIntelligenceBuilder.build_insight_block(
+                    key="import_cost_proxy",
+                    title="Import cost proxy",
+                    confidence=import_cost.confidence,
+                    coverage=import_cost.coverage,
+                    summary=self._build_observable_import_summary(import_cost),
+                    notes=import_cost.notes,
+                ),
+            ],
+        )
+
+    def _build_observable_pricing_summary(
+        self,
+        pricing: ProductPricingIntelligenceResponse,
+    ) -> str:
+        if pricing.pricing_summary.confidence == "strong":
+            return "Hay benchmark historico e import proxy suficientes para una lectura inicial de pricing."
+        if pricing.pricing_summary.confidence == "partial":
+            return "La lectura de pricing es util, pero parte del contexto comparable sigue incompleto."
+        return "La lectura de pricing todavia es insuficiente para una referencia fuerte."
+
+    def _build_observable_benchmark_summary(
+        self,
+        benchmark: ProductIntelligenceOverviewBenchmark,
+    ) -> str:
+        if benchmark.sample_size:
+            return f"El benchmark resume {benchmark.sample_size} adjudicaciones comparables observadas."
+        return "No hay adjudicaciones comparables suficientes para un benchmark util."
+
+    def _build_observable_concentration_summary(
+        self,
+        concentration: ProductIntelligenceOverviewConcentration,
+    ) -> str:
+        if concentration.supplier_count:
+            return (
+                f"La lectura descriptiva cubre {concentration.supplier_count} suppliers visibles "
+                f"y una participacion top-1 de {concentration.top_1_share:.0%}."
+            )
+        return "No hay universo comparable suficiente para leer concentracion con confianza."
+
+    def _build_observable_import_summary(
+        self,
+        import_cost: ProductIntelligenceOverviewImportCost,
+    ) -> str:
+        if import_cost.sample_size:
+            return f"El proxy importador usa {import_cost.sample_size} referencias documentales observadas."
+        return "No se detecto contexto importador suficiente para usar como proxy."
+
+    def _build_observable_risk_block(
+        self,
+        *,
+        tender_detail: ProductTenderDetailResponse,
+        risk: ProductIntelligenceOverviewRisk,
+    ):
+        signals: list[ObservableSignal] = []
+        days_to_deadline = None
+        if tender_detail.published_at and tender_detail.deadline:
+            days_to_deadline = max(
+                0,
+                int((tender_detail.deadline - tender_detail.published_at).total_seconds() // 86400),
+            )
+        if days_to_deadline is not None and days_to_deadline <= 10:
+            signals.append(
+                ObservableIntelligenceBuilder.build_signal(
+                    code="plazo_corto",
+                    label="Plazo corto",
+                    summary="El plazo entre publicacion y cierre es corto para una lectura comoda del expediente.",
+                    severity="medium",
+                    evidence=ObservableIntelligenceBuilder.build_evidence_reference(
+                        source_label="Calendario del tender",
+                    ),
+                )
+            )
+        if tender_detail.coverage_summary.documents_total == 0:
+            signals.append(
+                ObservableIntelligenceBuilder.build_signal(
+                    code="sin_cobertura_documental",
+                    label="Sin cobertura documental",
+                    summary="No hay documentos visibles para sostener una lectura documental mas firme.",
+                    severity="medium",
+                    evidence=ObservableIntelligenceBuilder.build_evidence_reference(
+                        source_label="Coverage documental",
+                    ),
+                )
+            )
+        elif tender_detail.coverage_summary.documents_pending or tender_detail.coverage_summary.extraction_completeness in {"none", "partial"}:
+            signals.append(
+                ObservableIntelligenceBuilder.build_signal(
+                    code="cobertura_documental_incompleta",
+                    label="Cobertura documental incompleta",
+                    summary="Todavia hay documentos pendientes o extraccion parcial dentro del expediente.",
+                    severity="medium",
+                    evidence=ObservableIntelligenceBuilder.build_evidence_reference(
+                        source_label="Coverage documental",
+                    ),
+                )
+            )
+        return ObservableIntelligenceBuilder.build_insight_block(
+            key="risk_radar",
+            title="Risk radar",
+            confidence=risk.coverage,
+            coverage=risk.coverage,
+            summary=self._build_observable_risk_summary(risk),
+            notes=risk.notes,
+            signals=signals,
+        )
+
+    def _build_observable_risk_summary(
+        self,
+        risk: ProductIntelligenceOverviewRisk,
+    ) -> str:
+        if risk.coverage == "strong":
+            return "La lectura de riesgo operativo se apoya en coverage documental suficiente."
+        if risk.coverage == "partial":
+            return "La lectura de riesgo operativo es parcial y se apoya en coverage documental incompleto."
+        return "La lectura de riesgo operativo sigue dominada por faltantes de coverage."
+
+    def _adapt_observable_actions(
+        self,
+        overview: ObservableIntelligenceOverview,
+    ) -> ProductIntelligenceOverviewActions:
+        lookup = {action.key: action.href for action in overview.actions}
+        return ProductIntelligenceOverviewActions(
+            product_v2_href=lookup.get("product_v2"),
+            graph_v1_href=lookup.get("graph_v1"),
+        )
+
+    def _adapt_observable_deep_links(
+        self,
+        overview: ObservableIntelligenceOverview,
+    ) -> ProductIntelligenceOverviewDeepLinks:
+        lookup = {link.key: link.href for link in overview.deep_links}
+        return ProductIntelligenceOverviewDeepLinks(
+            pricing_intelligence_href=lookup.get("pricing_intelligence"),
+            award_price_benchmark_href=lookup.get("award_price_benchmark"),
+            risk_radar_href=lookup.get("risk_radar"),
+            competitor_concentration_href=lookup.get("competitor_concentration"),
+            import_cost_estimator_href=lookup.get("import_cost_estimator"),
         )
 
     def _summarize_intelligence_benchmark(
@@ -3117,15 +3374,7 @@ class ProductTenderQueryService:
         return " ".join(str(value).upper().split())
 
     def _dedupe_text_values(self, values: list[str]) -> list[str]:
-        seen: set[str] = set()
-        deduped: list[str] = []
-        for value in values:
-            normalized = value.strip()
-            if not normalized or normalized in seen:
-                continue
-            seen.add(normalized)
-            deduped.append(normalized)
-        return deduped
+        return ObservableIntelligenceBuilder.dedupe_text_values(values)
 
     def _normalize_rut(self, value: str | None) -> str:
         if not value:

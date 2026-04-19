@@ -161,3 +161,43 @@ Queda explicitamente fuera de esta etapa:
 - backfill o apply adicional
 - nuevas capacidades grandes
 - rediseño visual amplio
+## J. Nucleo reusable de inteligencia observable
+
+Con la vertical licitaciones ya estable para demo interna, el milestone siguiente formaliza un nucleo reusable extraido desde esa vertical sin romper compatibilidad.
+
+### Core reusable
+
+- contratos genericos en `apps/api/app/schemas/observable_intelligence.py`
+  - `ObservableCoverageSummary`
+  - `ObservableWarning`
+  - `ObservableDisclaimer`
+  - `ObservableAction`
+  - `ObservableEvidenceReference`
+  - `ObservableSignal`
+  - `ObservableInsightBlock`
+  - `ObservableDeepLink`
+  - `ObservableIntelligenceOverview`
+- builders reutilizables en `apps/api/app/services/observable_intelligence.py`
+  - dedupe comun
+  - builders de coverage / warnings / disclaimers / actions / deep links
+  - builders de signals y evidence references
+  - builder final del overview reusable
+
+### Licitaciones-specific
+
+- consultas sobre `Tender`, `Document`, `ExtractedFact` y `SupplierAwardHistory`
+- benchmark, pricing, import proxy y concentracion como lectura procurement-specific
+- endpoints `api/v1/product/*`
+
+### Mixed via adapter
+
+- `ProductTenderQueryService._build_observable_intelligence_overview(...)`
+  actua como adapter de la vertical licitaciones hacia el nucleo
+- `ProductTenderQueryService._adapt_observable_actions(...)`
+- `ProductTenderQueryService._adapt_observable_deep_links(...)`
+
+### Resultado
+
+- el overview compuesto de licitaciones ya no depende solo de contratos implicitos dentro de `product.py`
+- la vertical actual sigue funcionando como vertical donante
+- queda preparada una base reusable para futuras verticales con summaries coverage-aware, warnings/disclaimers consistentes, signals trazables y deep links de inteligencia observable

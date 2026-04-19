@@ -11,6 +11,7 @@ from sqlalchemy.pool import StaticPool
 from app.dependencies import product as product_dependencies
 from app.dependencies import workspace as workspace_dependencies
 from app.main import create_app
+from app.schemas.product import ProductIntelligenceOverviewConcentration
 from app.services.product_alerts import ProductAlertService
 from app.services.product import ProductTenderQueryService
 from app.services.workspace import WorkspaceBoundaryService
@@ -1193,6 +1194,76 @@ def test_product_intelligence_overview_endpoint_returns_insufficient_when_contex
     assert payload["award_price_benchmark"]["coverage"] == "insufficient"
     assert payload["import_cost_proxy"]["coverage"] == "insufficient"
     assert payload["risk_radar"]["coverage"] == "insufficient"
+
+
+def test_product_service_builds_reusable_observable_intelligence_overview_contract() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    seed_import_cost_observed_context(
+        session_manager,
+        tender_external_id="arce-current-calls:product-1",
+        snippets=[
+            (3, "NCM 9018.90.99. Origen China. Precio FOB unitario USD 1750."),
+            (4, "Referencia CIF USD 1890 por unidad para equipo equivalente."),
+        ],
+    )
+    service = ProductTenderQueryService(session_manager)
+    workspace_context = WorkspaceBoundaryService(session_manager).resolve_product_context()
+
+    tender_detail = service.get_tender("arce-current-calls:product-1", workspace_context=workspace_context)
+    pricing = service.get_pricing_intelligence(
+        "arce-current-calls:product-1",
+        workspace_context=workspace_context,
+        window_months=24,
+    )
+    benchmark = service._summarize_intelligence_benchmark(pricing)
+    concentration = service._build_pricing_concentration_context(
+        benchmark=service.get_award_price_benchmark(
+            "arce-current-calls:product-1",
+            workspace_context=workspace_context,
+            organization_name=pricing.meta.organization_name,
+            window_months=24,
+        )
+    )
+    overview_concentration = ProductIntelligenceOverviewConcentration(
+        coverage=concentration.coverage,
+        level=concentration.coverage,
+        top_1_share=concentration.top_1_share,
+        top_3_share=concentration.top_3_share,
+        supplier_count=concentration.supplier_count,
+        notes=list(concentration.notes),
+    )
+    import_cost = service._summarize_intelligence_import_cost(pricing)
+    risk = service._summarize_intelligence_risk(tender_detail)
+    coverage = service._classify_intelligence_overview_coverage(
+        pricing_coverage=pricing.coverage.coverage,
+        risk_coverage=risk.coverage,
+    )
+
+    observable = service._build_observable_intelligence_overview(
+        tender_detail=tender_detail,
+        pricing=pricing,
+        benchmark=benchmark,
+        concentration=overview_concentration,
+        import_cost=import_cost,
+        risk=risk,
+        coverage=coverage,
+        window_months=24,
+    )
+
+    assert observable.confidence_level == "strong"
+    assert observable.coverage.coverage == "strong"
+    assert {block.key for block in observable.blocks} == {
+        "pricing_intelligence",
+        "award_price_benchmark",
+        "risk_radar",
+        "competitor_concentration",
+        "import_cost_proxy",
+    }
+    risk_block = next(block for block in observable.blocks if block.key == "risk_radar")
+    assert risk_block.signals
+    assert any(link.key == "pricing_intelligence" for link in observable.deep_links)
+    assert any(action.key == "product_v2" for action in observable.actions)
 
 
 def test_product_intelligence_overview_exposes_compact_document_coverage_signal_for_main_detail() -> None:
