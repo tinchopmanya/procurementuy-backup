@@ -201,3 +201,41 @@ Con la vertical licitaciones ya estable para demo interna, el milestone siguient
 - el overview compuesto de licitaciones ya no depende solo de contratos implicitos dentro de `product.py`
 - la vertical actual sigue funcionando como vertical donante
 - queda preparada una base reusable para futuras verticales con summaries coverage-aware, warnings/disclaimers consistentes, signals trazables y deep links de inteligencia observable
+
+## K. Validacion del nucleo con segundo adapter read-only
+
+Para probar que el nucleo no quede demasiado pegado a licitaciones, se valida un segundo adapter read-only sobre contexto institucional TCR por organismo.
+
+### Vertical piloto elegida
+
+- TCR / resoluciones institucionales por organismo
+
+### Por que
+
+- ya existe `TcrResolution` persistido
+- ya existe matching heuristico por organismo en enrichment
+- obliga al nucleo a salir del flujo tender / awards / docs sin abrir una nueva surface
+
+### Implementacion
+
+- adapter read-only:
+  - `apps/api/app/services/observable_intelligence_institutional.py`
+- endpoint interno de inspeccion:
+  - `GET /api/v1/internal/observable-intelligence/tcr-overview`
+- wrapper reusable:
+  - `ObservableIntelligenceAdapterPreview`
+
+### Lo que valida
+
+- el core reusable soporta coverage, warnings, disclaimers, actions, deep links, evidence references, observed signals e insight blocks con una semantica institucional distinta
+- la vertical licitaciones sigue intacta y compatible
+
+### Lo que sigue acoplado a licitaciones
+
+- el lenguaje del overview principal en `product.py`
+- la composicion publica principal sigue siendo la de la vertical donante
+
+### Resultado
+
+- el nucleo ya no depende solo de una semantica procurement/tender
+- queda validado para futuras verticales read-only con adapters especificos

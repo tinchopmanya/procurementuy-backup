@@ -1,0 +1,6 @@
+from app.services.observable_intelligence_institutional import InstitutionalObservableIntelligenceService
+from procurement_db.session import db_session_manager
+
+
+def get_institutional_observable_intelligence_service() -> InstitutionalObservableIntelligenceService:
+    return InstitutionalObservableIntelligenceService(db_session_manager)

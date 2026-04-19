@@ -65,3 +65,11 @@ class ObservableIntelligenceOverview(BaseModel):
     actions: list[ObservableAction] = Field(default_factory=list)
     deep_links: list[ObservableDeepLink] = Field(default_factory=list)
     blocks: list[ObservableInsightBlock] = Field(default_factory=list)
+
+
+class ObservableIntelligenceAdapterPreview(BaseModel):
+    vertical: str
+    context_type: str
+    context_key: str
+    context_label: str | None = None
+    overview: ObservableIntelligenceOverview

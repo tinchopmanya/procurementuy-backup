@@ -14,10 +14,12 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.dependencies import observable_intelligence as observable_intelligence_dependencies
 from app.dependencies import supplier as supplier_dependencies
 from app.dependencies import tender as tender_dependencies
 from app.main import create_app
 from app.services.enrichment_sync import ProcurementEnrichmentSyncService
+from app.services.observable_intelligence_institutional import InstitutionalObservableIntelligenceService
 from app.services.supplier import SupplierQueryService
 from app.services.tender import TenderQueryService
 from procurement_db.base import Base
@@ -731,6 +733,9 @@ def build_client(session_manager: StubSessionManager) -> TestClient:
     app.dependency_overrides[tender_dependencies.get_tender_query_service] = lambda: TenderQueryService(session_manager)
     app.dependency_overrides[supplier_dependencies.get_supplier_query_service] = lambda: SupplierQueryService(session_manager)
     app.dependency_overrides[supplier_dependencies.get_procurement_enrichment_sync_service] = lambda: StubEnrichmentSyncService(session_manager)
+    app.dependency_overrides[observable_intelligence_dependencies.get_institutional_observable_intelligence_service] = (
+        lambda: InstitutionalObservableIntelligenceService(session_manager)
+    )
     return TestClient(app)
 
 
@@ -822,6 +827,40 @@ def test_supplier_and_tender_enrichment_endpoints_return_useful_context() -> Non
     assert enrichment_payload["supplier_evidence_documents"][0]["adjudication_candidate"] is False
     assert "216684990015" in enrichment_payload["supplier_evidence_documents"][0]["strongest_supplier_fact_snippet"]
     assert enrichment_payload["tcr_signals"][0]["match_basis"] == "organization_name_heuristic"
+
+
+def test_internal_tcr_observable_intelligence_overview_uses_second_adapter_read_only() -> None:
+    session_manager = build_session_manager()
+    seed_tender_enrichment_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/internal/observable-intelligence/tcr-overview?tender_id=arce-current-calls:enrichment")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["vertical"] == "institutional_tcr"
+    assert payload["context_type"] == "tender"
+    assert payload["overview"]["coverage"]["sources_available"] == ["tcr_resolutions"]
+    assert payload["overview"]["confidence_level"] == "partial"
+    assert any(block["key"] == "institutional_context" for block in payload["overview"]["blocks"])
+    institutional_block = next(block for block in payload["overview"]["blocks"] if block["key"] == "institutional_context")
+    assert institutional_block["signals"]
+    assert institutional_block["signals"][0]["evidence"]["href"].startswith("https://www.tcr.gub.uy/")
+
+
+def test_internal_tcr_observable_intelligence_overview_degrades_honestly_without_matches() -> None:
+    session_manager = build_session_manager()
+    seed_tender_enrichment_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/internal/observable-intelligence/tcr-overview?organization_name=Administracion Nacional de Puertos")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["overview"]["confidence_level"] == "insufficient"
+    assert payload["overview"]["coverage"]["sources_missing"] == ["tcr_resolutions"]
+    assert payload["overview"]["deep_links"] == []
+    assert any("No se detectaron resoluciones TCR" in warning["message"] for warning in payload["overview"]["warnings"])
 
 
 def test_admin_enrichment_sync_endpoints_execute_controlled_runs() -> None:
