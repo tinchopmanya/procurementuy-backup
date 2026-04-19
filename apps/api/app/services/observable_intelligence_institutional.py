@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.schemas.observable_intelligence import ObservableIntelligenceAdapterPreview
 from app.services.observable_intelligence import ObservableIntelligenceBuilder
 from app.services.observable_intelligence_language import ObservableIntelligenceLanguage
+from app.services.observable_intelligence_notes import ObservableIntelligenceNotes
 from app.services.observable_intelligence_summary import ObservableIntelligenceSummaryBuilder
 from app.services.supplier import collect_tender_enrichment_map
 from procurement_db.models import TcrResolution, Tender
@@ -80,6 +81,17 @@ class InstitutionalObservableIntelligenceService:
             if latest_date:
                 notes.append(ObservableIntelligenceLanguage.latest_visible_note(latest_date.isoformat()))
 
+            coverage_notes = [
+                "La lectura institucional se arma sobre resoluciones TCR persistidas.",
+                "El adapter piloto no usa tenders, awards ni documentos como fuente principal.",
+            ]
+            if rows:
+                coverage_notes.append(ObservableIntelligenceNotes.visible_evidence_note("resoluciones observables"))
+            else:
+                coverage_notes.append(ObservableIntelligenceNotes.missing_context_note("resoluciones observables"))
+            if rows_without_summary:
+                coverage_notes.append(ObservableIntelligenceNotes.partial_note("el detalle resumido disponible"))
+
             signals = []
             if recent_count:
                 signals.append(
@@ -128,7 +140,7 @@ class InstitutionalObservableIntelligenceService:
                 warning_count=len(warnings),
                 signal_count=len(signals),
                 has_visible_evidence=bool(rows),
-                insufficiency_markers=(0 if rows else 1) + rows_without_summary,
+                insufficiency_markers=ObservableIntelligenceNotes.count_markers(not rows, rows_without_summary),
                 strong_subject="Hay contexto institucional observable suficiente para una lectura inicial del organismo.",
                 partial_subject="Hay contexto institucional parcial que sirve como referencia complementaria.",
                 insufficient_subject="No hay contexto institucional suficiente para una lectura observable firme.",
@@ -161,10 +173,7 @@ class InstitutionalObservableIntelligenceService:
                     coverage=coverage,
                     sources_available=["tcr_resolutions"] if rows else [],
                     sources_missing=[] if rows else ["tcr_resolutions"],
-                    notes=[
-                        "La lectura institucional se arma sobre resoluciones TCR persistidas.",
-                        "El adapter piloto no usa tenders, awards ni documentos como fuente principal.",
-                    ],
+                    notes=coverage_notes,
                 ),
                 warnings=ObservableIntelligenceBuilder.build_warnings(warnings),
                 disclaimers=ObservableIntelligenceBuilder.build_disclaimers(

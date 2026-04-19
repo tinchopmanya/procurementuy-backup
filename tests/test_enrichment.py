@@ -843,6 +843,7 @@ def test_internal_tcr_observable_intelligence_overview_uses_second_adapter_read_
     assert payload["overview"]["coverage"]["sources_available"] == ["tcr_resolutions"]
     assert payload["overview"]["confidence_level"] == "partial"
     assert "contexto institucional parcial" in payload["overview"]["summary"].lower()
+    assert any("evidencia visible" in note.lower() for note in payload["overview"]["coverage"]["notes"])
     assert any(block["key"] == "institutional_context" for block in payload["overview"]["blocks"])
     institutional_block = next(block for block in payload["overview"]["blocks"] if block["key"] == "institutional_context")
     assert institutional_block["signals"]
@@ -862,6 +863,7 @@ def test_internal_tcr_observable_intelligence_overview_degrades_honestly_without
     assert payload["overview"]["coverage"]["sources_missing"] == ["tcr_resolutions"]
     assert payload["overview"]["deep_links"] == []
     assert "contexto institucional suficiente" in payload["overview"]["summary"].lower()
+    assert any("no se observo contexto suficiente" in note.lower() for note in payload["overview"]["coverage"]["notes"])
     assert any(
         "No se observaron datos suficientes de resoluciones TCR" in warning["message"]
         for warning in payload["overview"]["warnings"]

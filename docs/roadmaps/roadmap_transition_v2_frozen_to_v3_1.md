@@ -314,3 +314,36 @@ Con la capa de lenguaje base ya neutralizada, el siguiente paso baja el ultimo a
 - el core reusable ya no depende del dominio para coverage, warnings, labels ni summaries compuestos base
 - la frontera core vs adapter queda validada con dos adapters distintos
 - lo pendiente pasa a ser ergonomia y posible consolidacion adicional de helpers, no semantica estructural del nucleo
+
+## N. Helpers neutrales para notes y insufficiency markers
+
+Con lenguaje base y summary compuesto ya neutralizados, el ultimo cierre ergonomico del nucleo consolida notes cortas y conteo de markers para evitar pequenas decisiones repetidas en adapters.
+
+### Lo que pasa al core
+
+- helper reusable en:
+  - `apps/api/app/services/observable_intelligence_notes.py`
+- responsabilidades:
+  - notes neutrales para contexto insuficiente o parcial
+  - notes neutrales para evidencia visible y falta de contexto observado
+  - notes neutrales para comparabilidad limitada y ausencia de senales observadas
+  - conteo deterministic de insufficiency markers y partiality markers
+
+### Lo que se mantiene en adapters
+
+- summaries vertical-specific para pricing, benchmark, import proxy, risk radar y contexto institucional
+- cualquier frase que dependa de una fuente concreta o de una semantica de negocio visible
+
+### Como se aplica
+
+- licitaciones reutiliza los helpers para coverage notes, import proxy insuficiente y fallback de riesgo sin senales
+- TCR reutiliza los helpers para coverage notes y para el conteo de insufficiency markers
+
+### Resultado
+
+- el core reusable ya cubre:
+  - lenguaje base
+  - summary compuesto base
+  - notes e insufficiency markers base
+- el acoplamiento residual que queda en adapters es principalmente de negocio y no estructural
+- el nucleo puede considerarse estable para congelar y documentar como base reusable

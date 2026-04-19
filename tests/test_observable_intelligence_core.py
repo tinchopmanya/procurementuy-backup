@@ -1,5 +1,6 @@
 from app.services.observable_intelligence import ObservableIntelligenceBuilder
 from app.services.observable_intelligence_language import ObservableIntelligenceLanguage
+from app.services.observable_intelligence_notes import ObservableIntelligenceNotes
 from app.services.observable_intelligence_summary import ObservableIntelligenceSummaryBuilder
 
 
@@ -142,3 +143,31 @@ def test_observable_intelligence_summary_builder_composes_neutral_overview_summa
         == "El contexto observable sigue siendo insuficiente para una lectura firme. "
         "Conviene evitar conclusiones fuertes hasta contar con mejor coverage o evidencia visible."
     )
+
+
+def test_observable_intelligence_notes_helpers_remain_neutral_and_deterministic() -> None:
+    assert (
+        ObservableIntelligenceNotes.insufficient_note("coverage documental")
+        == "El contexto observable de coverage documental sigue siendo insuficiente para una lectura firme."
+    )
+    assert (
+        ObservableIntelligenceNotes.partial_note("el detalle resumido disponible")
+        == "El contexto observable de el detalle resumido disponible sigue siendo parcial."
+    )
+    assert (
+        ObservableIntelligenceNotes.missing_context_note("contexto importador observable")
+        == "No se observo contexto suficiente de contexto importador observable en el contexto actual."
+    )
+    assert (
+        ObservableIntelligenceNotes.visible_evidence_note("resoluciones observables")
+        == "Hay evidencia visible de resoluciones observables en el contexto actual."
+    )
+    assert (
+        ObservableIntelligenceNotes.limited_comparability_note("benchmark historico")
+        == "La comparabilidad observable de benchmark historico sigue siendo limitada."
+    )
+    assert (
+        ObservableIntelligenceNotes.no_observed_signal_note("riesgos operativos")
+        == "No se observaron senales suficientes de riesgos operativos en el contexto actual."
+    )
+    assert ObservableIntelligenceNotes.count_markers(True, False, 2, 0, None, 1) == 4

@@ -1197,6 +1197,7 @@ def test_product_intelligence_overview_endpoint_returns_insufficient_when_contex
     assert payload["import_cost_proxy"]["coverage"] == "insufficient"
     assert payload["risk_radar"]["coverage"] == "insufficient"
     assert "contexto observable sigue siendo insuficiente" in payload["opportunity_overview"]["summary"].lower()
+    assert any("coverage documental" in note.lower() for note in payload["coverage"]["notes"])
 
 
 def test_product_service_builds_reusable_observable_intelligence_overview_contract() -> None:

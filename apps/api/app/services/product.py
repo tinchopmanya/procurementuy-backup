@@ -85,6 +85,7 @@ from app.schemas.product import (
 from app.schemas.observable_intelligence import ObservableIntelligenceOverview, ObservableSignal
 from app.services.observable_intelligence import ObservableIntelligenceBuilder
 from app.services.observable_intelligence_language import ObservableIntelligenceLanguage
+from app.services.observable_intelligence_notes import ObservableIntelligenceNotes
 from app.services.observable_intelligence_summary import ObservableIntelligenceSummaryBuilder
 from app.services.supplier import SupplierQueryService, collect_tender_enrichment_map
 from app.services.workspace import WorkspaceContext
@@ -2612,7 +2613,7 @@ class ProductTenderQueryService:
             warning_count=len(self._dedupe_text_values([*pricing.warnings, *risk.notes])),
             signal_count=len(risk.key_signals),
             has_visible_evidence=risk.coverage in {"strong", "partial"},
-            insufficiency_markers=len(coverage.sources_missing),
+            insufficiency_markers=ObservableIntelligenceNotes.count_markers(len(coverage.sources_missing)),
             strong_subject="Hay suficiente contexto observable para una primera lectura unificada.",
             partial_subject="Hay contexto observable parcial y conviene profundizar en los slices aislados.",
             insufficient_subject="El contexto observable sigue siendo insuficiente para una lectura firme; se muestran solo senales parciales.",
@@ -2864,7 +2865,7 @@ class ProductTenderQueryService:
     ) -> ProductIntelligenceOverviewImportCost:
         notes = list(pricing.import_cost_context.warnings)
         if not notes and pricing.import_cost_context.coverage == "insufficient":
-            notes.append("No se detecto contexto importador suficiente para usar como proxy.")
+            notes.append(ObservableIntelligenceNotes.missing_context_note("contexto importador observable"))
         return ProductIntelligenceOverviewImportCost(
             coverage=pricing.import_cost_context.coverage,
             confidence=pricing.import_cost_context.coverage,
@@ -2894,7 +2895,7 @@ class ProductTenderQueryService:
         key_signals.extend(tender_detail.coverage_summary.important_gaps[:2])
         notes = list(tender_detail.coverage_summary.important_gaps)
         if not notes:
-            notes.append("La lectura de riesgo se resume desde coverage documental y hallazgos evidence-first disponibles.")
+            notes.append(ObservableIntelligenceNotes.no_observed_signal_note("riesgos operativos"))
         level = "insufficient"
         if coverage == "strong" and not tender_detail.coverage_summary.important_gaps:
             level = "low"
@@ -2922,12 +2923,12 @@ class ProductTenderQueryService:
             sources_available.append("award_price_benchmark")
         else:
             sources_missing.append("award_price_benchmark")
-            notes.append("El benchmark historico no alcanza por si solo para una lectura fuerte.")
+            notes.append(ObservableIntelligenceNotes.limited_comparability_note("benchmark historico"))
         if risk_coverage in {"strong", "partial"}:
             sources_available.append("risk_summary")
         else:
             sources_missing.append("risk_summary")
-            notes.append("La cobertura documental todavia es insuficiente para una lectura de riesgo mas firme.")
+            notes.append(ObservableIntelligenceNotes.insufficient_note("coverage documental"))
         if pricing_coverage == "strong" and risk_coverage in {"strong", "partial"}:
             coverage = "strong"
         elif pricing_coverage in {"strong", "partial"} or risk_coverage in {"strong", "partial"}:
