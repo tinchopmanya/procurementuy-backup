@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from app.schemas.observable_intelligence import ObservableIntelligenceAdapterPreview
 from app.services.observable_intelligence import ObservableIntelligenceBuilder
+from app.services.observable_intelligence_language import ObservableIntelligenceLanguage
 from app.services.supplier import collect_tender_enrichment_map
 from procurement_db.models import TcrResolution, Tender
 
@@ -59,17 +60,24 @@ class InstitutionalObservableIntelligenceService:
 
             warnings: list[str] = []
             if not rows:
-                warnings.append("No se detectaron resoluciones TCR observables para el organismo consultado.")
+                warnings.append(ObservableIntelligenceLanguage.missing_observed_context_warning("resoluciones TCR"))
             else:
-                warnings.append("El match institucional usa heuristica por nombre de organismo; no implica vinculo 1:1 con un expediente puntual.")
+                warnings.append(ObservableIntelligenceLanguage.heuristic_match_warning("contexto institucional"))
             if rows_without_summary:
-                warnings.append("Parte de las resoluciones no tiene resumen util y reduce la interpretacion institucional.")
+                warnings.append(ObservableIntelligenceLanguage.partial_detail_warning("las resoluciones observadas"))
 
             notes: list[str] = []
             if rows:
-                notes.append(f"Se observaron {len(rows)} resoluciones TCR para el organismo bajo el contexto actual.")
+                notes.append(
+                    ObservableIntelligenceLanguage.observed_records_note(
+                        len(rows),
+                        singular="resolucion",
+                        plural="resoluciones",
+                        qualifier="para el organismo en el contexto actual",
+                    )
+                )
             if latest_date:
-                notes.append(f"La resolucion mas reciente visible es del {latest_date.isoformat()}.")
+                notes.append(ObservableIntelligenceLanguage.latest_visible_note(latest_date.isoformat()))
 
             signals = []
             if recent_count:
@@ -113,12 +121,11 @@ class InstitutionalObservableIntelligenceService:
                     )
                 )
 
-            summary = (
-                "Hay contexto institucional observable suficiente para una lectura inicial del organismo."
-                if coverage == "strong"
-                else "Hay contexto institucional parcial que sirve como referencia complementaria."
-                if coverage == "partial"
-                else "No hay contexto institucional suficiente para una lectura observable firme."
+            summary = ObservableIntelligenceLanguage.overview_summary(
+                coverage,
+                strong_subject="Hay contexto institucional observable suficiente para una lectura inicial del organismo.",
+                partial_subject="Hay contexto institucional parcial que sirve como referencia complementaria.",
+                insufficient_subject="No hay contexto institucional suficiente para una lectura observable firme.",
             )
 
             deep_links = [
@@ -135,7 +142,7 @@ class InstitutionalObservableIntelligenceService:
                 actions.append(
                     ObservableIntelligenceBuilder.build_action(
                         key="tender_enrichment",
-                        label="Abrir enrichment del tender",
+                        label=ObservableIntelligenceLanguage.open_context_label("enrichment del tender"),
                         href=f"/api/v1/tenders/{tender.external_id}/enrichment",
                     )
                 )
@@ -157,7 +164,7 @@ class InstitutionalObservableIntelligenceService:
                 disclaimers=ObservableIntelligenceBuilder.build_disclaimers(
                     [
                         "El contexto institucional TCR es complementario y no reemplaza lectura juridica o administrativa.",
-                        "El match actual es heuristico por organismo y se usa solo como contexto observable read-only.",
+                        ObservableIntelligenceLanguage.read_only_disclaimer(),
                     ]
                 ),
                 actions=actions,

@@ -860,7 +860,10 @@ def test_internal_tcr_observable_intelligence_overview_degrades_honestly_without
     assert payload["overview"]["confidence_level"] == "insufficient"
     assert payload["overview"]["coverage"]["sources_missing"] == ["tcr_resolutions"]
     assert payload["overview"]["deep_links"] == []
-    assert any("No se detectaron resoluciones TCR" in warning["message"] for warning in payload["overview"]["warnings"])
+    assert any(
+        "No se observaron datos suficientes de resoluciones TCR" in warning["message"]
+        for warning in payload["overview"]["warnings"]
+    )
 
 
 def test_admin_enrichment_sync_endpoints_execute_controlled_runs() -> None:

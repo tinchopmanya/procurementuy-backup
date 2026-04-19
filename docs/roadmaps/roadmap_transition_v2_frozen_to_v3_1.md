@@ -239,3 +239,41 @@ Para probar que el nucleo no quede demasiado pegado a licitaciones, se valida un
 
 - el nucleo ya no depende solo de una semantica procurement/tender
 - queda validado para futuras verticales read-only con adapters especificos
+
+## L. Neutralizacion semantica del nucleo reusable
+
+Con el segundo adapter ya validado, el paso siguiente baja el acoplamiento residual del nucleo a la vertical licitaciones sin reescribir contratos publicos ni abrir nuevas surfaces.
+
+### Lo que se neutraliza en core
+
+- helpers deterministas para:
+  - labels base de coverage / confidence / severity
+  - phrasing base para `strong` / `partial` / `insufficient`
+  - warnings base por falta de contexto observable
+  - disclaimers base read-only y complementarios
+  - actions y deep links genericos de apertura de contexto / detalle
+  - notas base sobre cantidad observada y ultima observacion visible
+- ubicacion:
+  - `apps/api/app/services/observable_intelligence_language.py`
+
+### Lo que sigue adapter-specific
+
+- wording procurement-specific para pricing, benchmark, import proxy, concentracion y risk summary
+- wording institucional/TCR que menciona resoluciones, organismo o lectura administrativa concreta
+- contratos publicos `api/v1/product/*`
+
+### Como se aplica
+
+- la vertical licitaciones reutiliza los helpers neutrales en el overview principal y conserva en adapter el lenguaje de negocio especifico
+- el adapter institucional TCR reutiliza warnings, disclaimers, notes y summaries base neutrales, manteniendo en adapter las referencias institucionales propias
+
+### Acoplamiento residual que queda
+
+- el lenguaje publico principal de `product.py` sigue siendo el de la vertical donante
+- los summaries mas utiles para usuario final siguen siendo vertical-specific por ahora, a proposito
+
+### Resultado
+
+- el nucleo reusable deja de depender del lenguaje de licitaciones incluso en summaries base, coverage y warnings genericos
+- la frontera core vs adapter queda mas clara y mas facil de testear
+- la compatibilidad de licitaciones y del piloto TCR se preserva

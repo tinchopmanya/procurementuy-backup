@@ -1,4 +1,5 @@
 from app.services.observable_intelligence import ObservableIntelligenceBuilder
+from app.services.observable_intelligence_language import ObservableIntelligenceLanguage
 
 
 def test_observable_intelligence_builder_dedupes_contract_values() -> None:
@@ -79,3 +80,25 @@ def test_observable_intelligence_builder_builds_overview_with_blocks_actions_and
     assert overview.actions[0].key == "product_v2"
     assert overview.deep_links[0].key == "risk_radar"
     assert overview.blocks[0].signals[0].code == "cobertura_documental_incompleta"
+
+
+def test_observable_intelligence_language_neutral_helpers_remain_deterministic() -> None:
+    assert ObservableIntelligenceLanguage.normalize_level("high") == "strong"
+    assert ObservableIntelligenceLanguage.normalize_level("medium") == "partial"
+    assert ObservableIntelligenceLanguage.normalize_level("weak") == "insufficient"
+    assert (
+        ObservableIntelligenceLanguage.overview_summary("partial")
+        == "Hay contexto observable parcial y conviene profundizar en el detalle."
+    )
+    assert ObservableIntelligenceLanguage.drilldown_note() == (
+        "Los links profundos permiten ampliar contexto sin duplicar toda la vista principal."
+    )
+    assert ObservableIntelligenceLanguage.complementary_disclaimer() == (
+        "Esta lectura observable es complementaria y no reemplaza criterio experto o de dominio."
+    )
+    assert ObservableIntelligenceLanguage.open_detail_label("pricing") == "Abrir detalle de pricing"
+    assert ObservableIntelligenceLanguage.open_context_label("graph-v1") == "Abrir contexto de graph-v1"
+    assert (
+        ObservableIntelligenceLanguage.missing_observed_context_warning("registros institucionales")
+        == "No se observaron datos suficientes de registros institucionales en el contexto actual."
+    )

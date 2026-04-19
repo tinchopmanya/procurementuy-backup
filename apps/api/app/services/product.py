@@ -84,6 +84,7 @@ from app.schemas.product import (
 )
 from app.schemas.observable_intelligence import ObservableIntelligenceOverview, ObservableSignal
 from app.services.observable_intelligence import ObservableIntelligenceBuilder
+from app.services.observable_intelligence_language import ObservableIntelligenceLanguage
 from app.services.supplier import SupplierQueryService, collect_tender_enrichment_map
 from app.services.workspace import WorkspaceContext
 from procurement_db.models import Document, DocumentPageText, DocumentSegment, ExtractedFact, SupplierAwardHistory, Tender, TenderScore
@@ -2589,12 +2590,12 @@ class ProductTenderQueryService:
         coverage: ProductIntelligenceOverviewCoverage,
         window_months: int,
     ) -> ObservableIntelligenceOverview:
-        if pricing.pricing_summary.confidence == "strong":
-            opportunity_summary = "Hay suficiente contexto observable para una primera lectura unificada de pricing, benchmark y coverage."
-        elif pricing.pricing_summary.confidence == "partial":
-            opportunity_summary = "La oportunidad muestra señales útiles, pero parte del contexto sigue incompleto y conviene profundizar en los slices aislados."
-        else:
-            opportunity_summary = "La oportunidad todavía no tiene coverage suficiente para una lectura fuerte; se muestran solo señales parciales."
+        opportunity_summary = ObservableIntelligenceLanguage.overview_summary(
+            pricing.pricing_summary.confidence,
+            strong_subject="Hay suficiente contexto observable para una primera lectura unificada.",
+            partial_subject="Hay contexto observable parcial y conviene profundizar en los slices aislados.",
+            insufficient_subject="El contexto observable sigue siendo insuficiente para una lectura firme; se muestran solo señales parciales.",
+        )
 
         context_query_parts = [
             ("tender_id", tender_detail.id),
@@ -2609,7 +2610,7 @@ class ProductTenderQueryService:
             confidence_level=coverage.coverage,
             notes=[
                 *pricing.pricing_summary.notes,
-                "Los links profundos permiten abrir cada slice sin duplicar toda su UI dentro de product-v2.",
+                ObservableIntelligenceLanguage.drilldown_note(),
             ],
             coverage=ObservableIntelligenceBuilder.build_coverage_summary(
                 coverage=coverage.coverage,
@@ -2621,45 +2622,45 @@ class ProductTenderQueryService:
             disclaimers=ObservableIntelligenceBuilder.build_disclaimers(
                 [
                     *pricing.disclaimers,
-                    "Esta vista compone señales observables y coverage disponible; no reemplaza criterio comercial ni legal.",
+                    ObservableIntelligenceLanguage.complementary_disclaimer(),
                 ]
             ),
             actions=[
                 ObservableIntelligenceBuilder.build_action(
                     key="product_v2",
-                    label="Abrir tender en product-v2",
+                    label=ObservableIntelligenceLanguage.open_context_label("product-v2"),
                     href=f"/product-v2/#/tender/{tender_detail.id}",
                 ),
                 ObservableIntelligenceBuilder.build_action(
                     key="graph_v1",
-                    label="Abrir tender en graph-v1",
+                    label=ObservableIntelligenceLanguage.open_context_label("graph-v1"),
                     href=f"/graph-v1/?tender_id={tender_detail.id}",
                 ),
             ],
             deep_links=[
                 ObservableIntelligenceBuilder.build_deep_link(
                     key="pricing_intelligence",
-                    label="Abrir detalle de pricing",
+                    label=ObservableIntelligenceLanguage.open_detail_label("pricing"),
                     href=f"/pricing-intelligence-v1/?{context_query}",
                 ),
                 ObservableIntelligenceBuilder.build_deep_link(
                     key="award_price_benchmark",
-                    label="Abrir benchmark historico",
+                    label=ObservableIntelligenceLanguage.open_detail_label("benchmark historico"),
                     href=f"/award-price-benchmark-v1/?{context_query}",
                 ),
                 ObservableIntelligenceBuilder.build_deep_link(
                     key="risk_radar",
-                    label="Abrir radar de riesgo",
+                    label=ObservableIntelligenceLanguage.open_detail_label("radar de riesgo"),
                     href=f"/risk-radar-v2/?tender_id={tender_detail.id}&mode=live",
                 ),
                 ObservableIntelligenceBuilder.build_deep_link(
                     key="competitor_concentration",
-                    label="Abrir concentracion descriptiva",
+                    label=ObservableIntelligenceLanguage.open_detail_label("concentracion descriptiva"),
                     href=f"/competitor-concentration-v1/?tender_id={tender_detail.id}&organization_name={pricing.meta.organization_name or ''}&window_months={max(1, min(window_months, 60))}&mode=live",
                 ),
                 ObservableIntelligenceBuilder.build_deep_link(
                     key="import_cost_estimator",
-                    label="Abrir proxy de importacion",
+                    label=ObservableIntelligenceLanguage.open_detail_label("proxy de importacion"),
                     href=f"/import-cost-estimator-v1/?tender_id={tender_detail.id}&mode=live",
                 ),
             ],
