@@ -347,3 +347,40 @@ Con lenguaje base y summary compuesto ya neutralizados, el ultimo cierre ergonom
   - notes e insufficiency markers base
 - el acoplamiento residual que queda en adapters es principalmente de negocio y no estructural
 - el nucleo puede considerarse estable para congelar y documentar como base reusable
+
+## O. Congelamiento formal del nucleo reusable
+
+Con contratos, builders, lenguaje base, summary compuesto base y notes base ya estabilizados, el nucleo reusable queda formalmente documentado como baseline estable.
+
+### Baseline estable
+
+Documento principal:
+
+- `docs/architecture/observable_intelligence_core_baseline.md`
+
+### Que formaliza
+
+- inventario real del core reusable
+- frontera final core vs adapter
+- invariantes del core
+- reglas de cambio:
+  - additive
+  - breaking
+  - vertical-only
+- guia corta para crear un adapter nuevo sin contaminar el core
+
+### Decision
+
+- `core_baseline_frozen`
+
+### Lo que queda fuera
+
+- surfaces publicas
+- adapters verticales
+- decisiones de producto visibles
+- identidad v3.1, `graph-v1`, backfill y apply
+
+### Resultado
+
+- la etapa de consolidacion estructural del nucleo reusable queda cerrada
+- el siguiente paso ya no es extraer mas semantica del core, sino reutilizar el baseline con disciplina en una futura vertical o adapter de bajo riesgo
