@@ -24,15 +24,24 @@ def test_main_registers_original_and_v2_shell_routes() -> None:
         '"/graph-v1"',
         '"/graph-v1/"',
         '"/graph-v1/index.html"',
+        '"/supplier-v2"',
+        '"/supplier-v2/"',
+        '"/supplier-v2/index.html"',
         '"/award-price-benchmark-v1"',
         '"/award-price-benchmark-v1/"',
         '"/award-price-benchmark-v1/index.html"',
-        '"/risk-radar-v2"',
-        '"/risk-radar-v2/"',
-        '"/risk-radar-v2/index.html"',
         '"/competitor-concentration-v1"',
         '"/competitor-concentration-v1/"',
         '"/competitor-concentration-v1/index.html"',
+        '"/import-cost-estimator-v1"',
+        '"/import-cost-estimator-v1/"',
+        '"/import-cost-estimator-v1/index.html"',
+        '"/pricing-intelligence-v1"',
+        '"/pricing-intelligence-v1/"',
+        '"/pricing-intelligence-v1/index.html"',
+        '"/risk-radar-v2"',
+        '"/risk-radar-v2/"',
+        '"/risk-radar-v2/index.html"',
     ):
         assert route in main_py
 
@@ -41,10 +50,22 @@ def test_main_registers_original_and_v2_shell_routes() -> None:
     assert 'application.mount("/app-v2", StaticFiles(directory=WEB_V2_DIR, html=True), name="web-v2")' in main_py
     assert 'application.mount("/product-v2", StaticFiles(directory=PRODUCT_WEB_V2_DIR, html=True), name="product-web-v2")' in main_py
     assert 'application.mount("/graph-v1", StaticFiles(directory=GRAPH_WEB_V1_DIR, html=True), name="graph-web-v1")' in main_py
-    assert 'application.mount(' in main_py
-    assert '"/award-price-benchmark-v1"' in main_py
-    assert '"/risk-radar-v2"' in main_py
-    assert '"/competitor-concentration-v1"' in main_py
+    assert 'application.mount("/supplier-v2", StaticFiles(directory=SUPPLIER_WEB_V2_DIR, html=True), name="supplier-web-v2")' in main_py
+    assert '"/award-price-benchmark-v1",' in main_py
+    assert 'StaticFiles(directory=AWARD_PRICE_BENCHMARK_LAB_V1_DIR, html=True)' in main_py
+    assert 'name="award-price-benchmark-web-v1"' in main_py
+    assert '"/competitor-concentration-v1",' in main_py
+    assert 'StaticFiles(directory=COMPETITOR_CONCENTRATION_LAB_V1_DIR, html=True)' in main_py
+    assert 'name="competitor-concentration-web-v1"' in main_py
+    assert '"/import-cost-estimator-v1",' in main_py
+    assert 'StaticFiles(directory=IMPORT_COST_ESTIMATOR_V1_DIR, html=True)' in main_py
+    assert 'name="import-cost-estimator-web-v1"' in main_py
+    assert '"/pricing-intelligence-v1",' in main_py
+    assert 'StaticFiles(directory=PRICING_INTELLIGENCE_LAB_V1_DIR, html=True)' in main_py
+    assert 'name="pricing-intelligence-web-v1"' in main_py
+    assert '"/risk-radar-v2",' in main_py
+    assert 'StaticFiles(directory=RISK_RADAR_WEB_V2_DIR, html=True)' in main_py
+    assert 'name="risk-radar-web-v2"' in main_py
 
 
 def test_v2_shells_keep_real_fetch_flow_and_opt_in_demo_toggle() -> None:
@@ -133,6 +154,8 @@ def test_v2_shells_define_demo_harness_scenarios_and_banner() -> None:
 def test_v2_adapters_layer_exists_and_is_used_by_live_and_demo_paths() -> None:
     web_adapters = _read("apps/web_v2/adapters.js")
     product_adapters = _read("apps/product_web_v2/adapters.js")
+    competitor_provider = _read("apps/competitor_concentration_lab_v1/data_provider.js")
+    risk_provider = _read("apps/risk_radar_web_v2/data_provider.js")
     web_v2 = _read("apps/web_v2/index.html")
     product_v2 = _read("apps/product_web_v2/index.html")
 
@@ -145,6 +168,7 @@ def test_v2_adapters_layer_exists_and_is_used_by_live_and_demo_paths() -> None:
     assert "adaptDocumentItem" in product_adapters
     assert "adaptEvidenceItem" in product_adapters
     assert "adaptFilters" in product_adapters
+    assert "adaptIntelligenceOverview" in product_adapters
 
     assert '<script src="./adapters.js"></script>' in web_v2
     assert '<script src="./adapters.js"></script>' in product_v2
@@ -153,8 +177,13 @@ def test_v2_adapters_layer_exists_and_is_used_by_live_and_demo_paths() -> None:
     assert ".map(ADAPTERS.adaptTenderListItem)" in web_v2
     assert "ADAPTERS.adaptTenderListResponse" in product_v2
     assert "ADAPTERS.adaptTenderDetail" in product_v2
+    assert "ADAPTERS.adaptIntelligenceOverview" in product_v2
     assert "ADAPTERS.adaptSummaryPayload" in product_v2
     assert "ADAPTERS.adaptAnswerPayload" in product_v2
+    assert "/api/v1/product/competitor-concentration" in competitor_provider
+    assert "live_not_implemented" not in competitor_provider
+    assert "/api/v1/product/risk-radar" in risk_provider
+    assert "live_not_implemented" not in risk_provider
 
 
 def test_graph_v1_surface_contract_and_demo_scaffold_exist() -> None:
@@ -253,6 +282,29 @@ def test_v2_shells_link_to_graph_v1_without_touching_original_shell_contracts() 
     assert "/graph-v1/" in product_v2
     assert "/graph-v1/?tender_id=${encodeURIComponent(detail.id)}" in product_v2
     assert "/graph-v1/?supplier_rut=${encodeURIComponent(detail.supplier_summary.rut)}" in product_v2
+
+
+def test_product_v2_exposes_contextual_link_to_award_benchmark_route_without_embedded_integration() -> None:
+    product_v2 = _read("apps/product_web_v2/index.html")
+
+    assert "function buildAwardBenchmarkHref(detail)" in product_v2
+    assert 'params.set("tender_id", tenderId);' in product_v2
+    assert 'params.set("window_months", "24");' in product_v2
+    assert 'params.set("organization_name", detail.org_name);' in product_v2
+    assert 'params.set("supplier_tax_id", detail.supplier_summary.rut);' in product_v2
+    assert 'return `/award-price-benchmark-v1/?${params.toString()}`;' in product_v2
+    assert "Resumen de inteligencia observable" in product_v2
+    assert "buildOverviewRiskHighlights" in product_v2
+    assert "Señales rapidas de riesgo" in product_v2
+    assert "Plazo corto" in product_v2
+    assert "Cobertura documental incompleta" in product_v2
+    assert "Sin cobertura documental" in product_v2
+    assert "Profundizar solo si hace falta" in product_v2
+    assert "Abrir detalle de pricing" in product_v2
+    assert "Abrir radar de riesgo" in product_v2
+    assert "Abrir proxy de importacion" in product_v2
+    assert "Abrir concentracion descriptiva" in product_v2
+    assert "Abrir benchmark histórico" in product_v2
 
 
 def test_graph_api_contract_files_and_router_wiring_exist() -> None:

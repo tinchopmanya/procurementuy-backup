@@ -7,26 +7,26 @@
     <style>
       :root {
         --bg: #060c15;
-        --panel: #101b2d;
-        --panel-soft: #16263d;
+        --panel: #101b2e;
+        --panel-soft: #16263f;
         --line: #2f4464;
-        --text: #e8f1ff;
-        --muted: #9eb3d4;
+        --text: #e9f1ff;
+        --muted: #9eb2d3;
         --brand: #6ed9ff;
-        --ok: #8ae9bb;
-        --watch: #ffd390;
-        --risk: #ffadb9;
+        --ok: #89e9bc;
+        --watch: #ffd391;
+        --risk: #ffafb8;
       }
       * { box-sizing: border-box; }
       body {
         margin: 0;
         font-family: "Segoe UI", system-ui, sans-serif;
         color: var(--text);
-        background: radial-gradient(circle at 18% -12%, rgba(67,140,255,.26), transparent 28%), linear-gradient(180deg, #060c15 0%, #0c1524 100%);
+        background: radial-gradient(circle at 17% -10%, rgba(71,139,255,.25), transparent 30%), linear-gradient(180deg, #060c15 0%, #0b1524 100%);
       }
       .page { min-height: 100vh; padding: 22px; }
       .shell { max-width: 1180px; margin: 0 auto; display: grid; gap: 14px; }
-      .panel { border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(165deg, rgba(17,28,45,.97), rgba(10,18,30,.98)); }
+      .panel { border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(165deg, rgba(17,28,45,.97), rgba(10,18,31,.98)); }
       .panel-body { padding: 16px; }
       .kicker { color: var(--brand); text-transform: uppercase; letter-spacing: .1em; font-size: .74rem; font-weight: 700; }
       h1,h2,h3 { margin: 0; }
@@ -39,25 +39,23 @@
       .grid-2 { grid-template-columns: repeat(2, minmax(0,1fr)); }
       .grid-3 { grid-template-columns: repeat(3, minmax(0,1fr)); }
       .grid-4 { grid-template-columns: repeat(4, minmax(0,1fr)); }
-      .card, .metric, .row { border: 1px solid var(--line); border-radius: 12px; background: var(--panel-soft); }
+      .card,.metric,.row { border: 1px solid var(--line); border-radius: 12px; background: var(--panel-soft); }
       .card { padding: 12px; }
       .metric { padding: 10px 12px; }
-      .metric small { display: block; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-size: .72rem; }
+      .metric small { display: block; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; font-size: .72rem; }
       .metric strong { font-size: 1.08rem; }
       .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-      .chip { display: inline-flex; border-radius: 999px; border: 1px solid var(--line); padding: 6px 10px; font-size: .81rem; }
-      .chip.ok { background: #1f4337; color: #c3ffe0; border-color: #2f6b58; }
-      .chip.watch { background: #47371f; color: #ffe3b8; border-color: #7d6031; }
+      .chip { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 6px 10px; font-size: .81rem; }
+      .chip.ok { background: #1f4337; color: #c2ffe0; border-color: #2f6b58; }
+      .chip.watch { background: #47371f; color: #ffe3b8; border-color: #7c6031; }
       .chip.risk { background: #4a2329; color: #ffd0d8; border-color: #8f414b; }
       .list { display: grid; gap: 10px; margin-top: 10px; }
       .row { padding: 10px 12px; }
       .row-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
-      .empty,.error,.loading { border: 1px dashed var(--line); border-radius: 12px; padding: 14px; color: var(--muted); }
+      .empty,.loading,.error { border: 1px dashed var(--line); border-radius: 12px; padding: 14px; color: var(--muted); }
       .error { color: var(--risk); }
       a { color: var(--brand); text-decoration: none; font-weight: 600; }
-      @media (max-width: 980px) {
-        .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
-      }
+      @media (max-width: 980px) { .grid-2,.grid-3,.grid-4 { grid-template-columns: 1fr; } }
     </style>
   </head>
   <body>
@@ -65,19 +63,20 @@
       <main class="shell">
         <section class="panel">
           <div class="panel-body">
-            <div class="kicker">Import cost estimator</div>
-            <h1>import_cost_estimator_v1 · prototipo aislado</h1>
-            <p class="helper">Estimador orientativo de costo importado para procurement en Uruguay. No reemplaza liquidación aduanera ni cálculo fiscal definitivo.</p>
+            <div class="kicker">Import cost proxy</div>
+            <h1>import_cost_estimator_v1 · contexto importador observable</h1>
+            <p class="helper">Proxy de costo/contexto importador basado en evidencia del expediente. No representa costo landed exacto ni cotización comercial real.</p>
             <div class="toolbar">
               <label>Modo
                 <select id="mode-select">
+                  <option value="live">live</option>
                   <option value="demo">demo</option>
-                  <option value="live_not_implemented">live_not_implemented</option>
                 </select>
               </label>
-              <button id="reload-btn" type="button" class="primary">Calcular estimación</button>
+              <button id="reload-btn" type="button" class="primary">Actualizar proxy</button>
             </div>
             <div id="status" class="helper">Estado: listo</div>
+            <div id="context-summary" class="helper"></div>
           </div>
         </section>
 
@@ -102,16 +101,10 @@
             .replaceAll("'", "&#39;");
         }
 
-        function formatMoney(value, currency) {
+        function money(value, currency) {
           const n = Number(value);
           if (!Number.isFinite(n)) return "Sin dato";
           return new Intl.NumberFormat("es-UY", { style: "currency", currency, maximumFractionDigits: 0 }).format(n);
-        }
-
-        function formatPct(value) {
-          const n = Number(value);
-          if (!Number.isFinite(n)) return "Sin dato";
-          return `${(n * 100).toFixed(1)}%`;
         }
 
         function toneClass(tone) {
@@ -120,71 +113,104 @@
           return "watch";
         }
 
+        function readModeFromLocation() {
+          const params = new URLSearchParams(window.location.search || "");
+          return (params.get("mode") || "live").toLowerCase() === "demo" ? "demo" : "live";
+        }
+
+        function renderContextSummary(context) {
+          const summaryEl = document.getElementById("context-summary");
+          const tenderId = context?.tender_id || context?.tender_external_id || "";
+          if (!summaryEl) return;
+          if (!tenderId && (context?.mode || "live") === "live") {
+            summaryEl.textContent = "Contexto live: falta ?tender_id= o ?tender_external_id= para observar proxy real.";
+            return;
+          }
+          summaryEl.textContent = tenderId ? `Contexto ${context.mode}: tender ${tenderId}` : "";
+        }
+
         function renderModel(model) {
           appEl.innerHTML = `
             <section class="panel">
               <div class="panel-body grid-2">
                 <article class="card">
-                  <div class="kicker">Inputs / contexto del producto</div>
-                  <h2>${escapeHtml(model.context.product_name)}</h2>
-                  <p class="helper">${escapeHtml(model.context.short_description)}</p>
+                  <div class="kicker">Resumen del proxy</div>
+                  <h2>${escapeHtml(model.meta.context_label)}</h2>
+                  <p class="helper">Organismo: ${escapeHtml(model.meta.organization_name || "Sin dato")} · Scope: ${escapeHtml(model.meta.proxy_scope)}</p>
                   <div class="chips">
-                    <span class="chip">NCM ${escapeHtml(model.context.ncm_code)}</span>
-                    <span class="chip">Categoría ${escapeHtml(model.context.category)}</span>
-                    <span class="chip">Origen ${escapeHtml(model.context.origin_country)}</span>
-                    <span class="chip">Cantidad ${escapeHtml(model.context.quantity)} ${escapeHtml(model.context.unit)}</span>
+                    <span class="chip ${toneClass(model.summary.confidence_tone)}">Confianza ${escapeHtml(model.summary.confidence_label)}</span>
+                    <span class="chip ${toneClass(model.coverage.matching_tone)}">Matching ${escapeHtml(model.coverage.matching_label)}</span>
+                    <span class="chip watch">Muestra ${escapeHtml(model.summary.sample_size)}</span>
                   </div>
+                  <div class="grid-4" style="margin-top: 10px;">
+                    <div class="metric"><small>Mínimo observado</small><strong>${escapeHtml(money(model.summary.min_reference_value, model.meta.currency))}</strong></div>
+                    <div class="metric"><small>Mediana proxy</small><strong>${escapeHtml(money(model.summary.median_reference_value, model.meta.currency))}</strong></div>
+                    <div class="metric"><small>Promedio proxy</small><strong>${escapeHtml(money(model.summary.average_reference_value, model.meta.currency))}</strong></div>
+                    <div class="metric"><small>Máximo observado</small><strong>${escapeHtml(money(model.summary.max_reference_value, model.meta.currency))}</strong></div>
+                  </div>
+                  <p class="helper">Unidad: ${escapeHtml(model.summary.unit_label)} · Base: ${escapeHtml(model.meta.matching_basis)}</p>
                 </article>
+
                 <article class="card">
-                  <div class="kicker">Calidad de estimación</div>
-                  <h3>Dato fuerte vs proxy/supuesto</h3>
+                  <div class="kicker">Contexto importador observado</div>
+                  <h3>${escapeHtml(model.context.item_label)}</h3>
                   <div class="chips">
-                    <span class="chip ${toneClass(model.assumptions.quality_tone)}">Cobertura ${escapeHtml(model.assumptions.quality_level)}</span>
-                    <span class="chip watch">FX referencia ${escapeHtml(model.meta.fx_rate_reference)}</span>
+                    <span class="chip ${model.context.ncm_codes.length ? 'ok' : 'risk'}">NCM ${escapeHtml(model.context.ncm_codes.length)}</span>
+                    <span class="chip ${model.context.origin_countries.length ? 'ok' : 'watch'}">Origen ${escapeHtml(model.context.origin_countries.length)}</span>
+                    <span class="chip ${model.context.incoterms.length ? 'ok' : 'watch'}">Incoterms ${escapeHtml(model.context.incoterms.length)}</span>
+                    <span class="chip watch">Docs ${escapeHtml(model.context.documents_considered)}</span>
                   </div>
-                  ${model.disclaimers.length ? `<div class="list">${model.disclaimers.map((item) => `<div class="row helper">${escapeHtml(item)}</div>`).join("")}</div>` : `<div class="empty">Sin disclaimers.</div>`}
+                  <div class="helper">NCM: ${escapeHtml(model.context.ncm_codes.join(", ") || "Sin detección")}</div>
+                  <div class="helper">Origen: ${escapeHtml(model.context.origin_countries.join(", ") || "Sin detección")}</div>
+                  <div class="helper">Incoterms: ${escapeHtml(model.context.incoterms.join(", ") || "Sin detección")}</div>
+                  <div class="helper">Términos detectados: ${escapeHtml(model.context.matched_terms.join(", ") || "Sin matching textual fuerte")}</div>
+                </article>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-body grid-2">
+                <article class="card">
+                  <div class="kicker">Referencias observadas</div>
+                  ${model.series.flags.empty ? `<div class="empty">No hay referencias monetarias USD observadas en contexto importador.</div>` : `
+                    <div class="list">
+                      ${model.series.items.map((row) => `
+                        <div class="row">
+                          <div class="row-head">
+                            <strong>${escapeHtml(money(row.reference_value, row.currency))}</strong>
+                            <span>${escapeHtml(row.incoterm || "Sin Incoterm")} ${row.origin_country ? `· ${escapeHtml(row.origin_country)}` : ""}</span>
+                          </div>
+                          <div class="helper">${escapeHtml(row.snippet || "Sin snippet")}</div>
+                          <div class="helper">Documento ${escapeHtml(row.document_id || "Sin id")} ${row.page ? `· pág. ${escapeHtml(row.page)}` : ""}</div>
+                          ${row.source_url ? `<div class="helper"><a href="${escapeHtml(row.source_url)}" target="_blank" rel="noreferrer">Fuente</a></div>` : ``}
+                        </div>
+                      `).join("")}
+                    </div>
+                  `}
+                </article>
+
+                <article class="card">
+                  <div class="kicker">Cobertura y prudencia</div>
+                  <div class="grid-3" style="margin-top:10px;">
+                    <div class="metric"><small>Cobertura</small><strong>${escapeHtml(model.coverage.label)}</strong></div>
+                    <div class="metric"><small>Docs parseados</small><strong>${escapeHtml(model.coverage.parsed_documents)}</strong></div>
+                    <div class="metric"><small>Evidencias</small><strong>${escapeHtml(model.coverage.matched_evidence_count)}</strong></div>
+                  </div>
+                  <p class="helper">Este slice responde contexto/proxy de importación. No calcula costo aduanero total ni landed exacto.</p>
+                  ${model.coverage.notes.length ? `<div class="list">${model.coverage.notes.map((note) => `<div class="row helper">${escapeHtml(note)}</div>`).join("")}</div>` : `<div class="empty">Sin notas positivas de cobertura.</div>`}
+                  <div class="helper" style="margin-top:8px;">
+                    <a href="${escapeHtml(model.actions.product_v2_href)}" target="_blank" rel="noreferrer">Abrir tender relacionado</a>
+                    ${model.actions.award_price_benchmark_href ? ` · <a href="${escapeHtml(model.actions.award_price_benchmark_href)}" target="_blank" rel="noreferrer">Abrir benchmark histórico</a>` : ""}
+                  </div>
                 </article>
               </div>
             </section>
 
             <section class="panel">
               <div class="panel-body">
-                <div class="kicker">Costo importado estimado</div>
-                <div class="grid-4">
-                  <div class="metric"><small>Costo base FOB (USD)</small><strong>${escapeHtml(formatMoney(model.breakdown.base_cost_total_usd, model.meta.quote_currency))}</strong></div>
-                  <div class="metric"><small>Aranceles/tributos (USD)</small><strong>${escapeHtml(formatMoney(model.breakdown.tariffs_estimated_usd + model.breakdown.taxes_estimated_usd, model.meta.quote_currency))}</strong></div>
-                  <div class="metric"><small>Logística/seguro/fees (USD)</small><strong>${escapeHtml(formatMoney(model.breakdown.logistics_estimated_usd + model.breakdown.insurance_estimated_usd + model.breakdown.customs_fees_estimated_usd, model.meta.quote_currency))}</strong></div>
-                  <div class="metric"><small>Landed total estimado (USD)</small><strong>${escapeHtml(formatMoney(model.breakdown.landed_cost_total_usd, model.meta.quote_currency))}</strong></div>
-                </div>
-                <p class="helper">Supuestos: arancel ${escapeHtml(formatPct(model.assumptions.tariff_rate_pct))}, IVA ${escapeHtml(formatPct(model.assumptions.vat_rate_pct))}, logística ${escapeHtml(formatPct(model.assumptions.logistics_rate_pct))}, seguro ${escapeHtml(formatPct(model.assumptions.insurance_rate_pct))}.</p>
-              </div>
-            </section>
-
-            <section class="panel">
-              <div class="panel-body grid-2">
-                <article class="card">
-                  <div class="kicker">Resultado comercial</div>
-                  <h3>Viabilidad estimada</h3>
-                  <div class="grid-3" style="margin-top:10px;">
-                    <div class="metric"><small>Costo unitario landed (UYU)</small><strong>${escapeHtml(formatMoney(model.commercial.landed_cost_unit_uyu, model.meta.settlement_currency))}</strong></div>
-                    <div class="metric"><small>Benchmark procurement (UYU)</small><strong>${escapeHtml(formatMoney(model.commercial.benchmark_unit_uyu, model.meta.settlement_currency))}</strong></div>
-                    <div class="metric"><small>Score / semáforo</small><strong>${escapeHtml(model.commercial.viability_score)} · ${escapeHtml(model.commercial.viability_status)}</strong></div>
-                  </div>
-                  <div class="chips">
-                    <span class="chip ${toneClass(model.commercial.viability_tone)}">${escapeHtml(model.commercial.viability_status)}</span>
-                    <span class="chip watch">Margen aparente ${escapeHtml(formatPct(model.commercial.apparent_margin_band_pct.min))} a ${escapeHtml(formatPct(model.commercial.apparent_margin_band_pct.max))}</span>
-                  </div>
-                  <p class="helper">${escapeHtml(model.commercial.rationale)}</p>
-                </article>
-
-                <article class="card">
-                  <div class="kicker">Warnings y próximos pasos</div>
-                  <h3>Precauciones de interpretación</h3>
-                  ${model.quality_warnings.length ? `<div class="list">${model.quality_warnings.map((warning) => `<div class="row helper">${escapeHtml(warning)}</div>`).join("")}</div>` : `<div class="empty">Sin warnings.</div>`}
-                  <p class="helper">No vender este resultado como cálculo fiscal exacto: es una estimación orientativa condicionada por NCM/régimen/logística real.</p>
-                  <p class="helper">${escapeHtml(model.actions.notes.join(" "))}</p>
-                  <div class="helper"><a href="${escapeHtml(model.actions.product_v2_href)}" target="_blank" rel="noreferrer">Ir a product-v2 (conceptual)</a> · <a href="${escapeHtml(model.actions.graph_v1_href)}" target="_blank" rel="noreferrer">Ir a graph-v1 (conceptual)</a></div>
-                </article>
+                <div class="kicker">Warnings y disclaimers</div>
+                ${model.warnings.length ? `<div class="list">${model.warnings.map((warning) => `<div class="row helper">${escapeHtml(warning)}</div>`).join("")}</div>` : `<div class="empty">Sin warnings adicionales.</div>`}
+                <div class="list" style="margin-top: 10px;">${model.disclaimers.map((item) => `<div class="row helper">${escapeHtml(item)}</div>`).join("")}</div>
               </div>
             </section>
           `;
@@ -196,19 +222,22 @@
 
         async function load() {
           const mode = document.getElementById("mode-select").value;
+          const context = window.ImportCostEstimatorV1DataProvider.readContextFromLocation();
+          renderContextSummary({ ...context, mode });
           statusEl.textContent = `Estado: cargando (${mode})`;
-          appEl.innerHTML = `<section class="panel"><div class="panel-body"><div class="loading">Cargando import cost estimator...</div></div></section>`;
+          appEl.innerHTML = `<section class="panel"><div class="panel-body"><div class="loading">Cargando import cost proxy...</div></div></section>`;
           try {
-            const raw = await window.ImportCostEstimatorV1DataProvider.getImportCostEstimatorData({ mode });
+            const raw = await window.ImportCostEstimatorV1DataProvider.getImportCostEstimatorData({ mode, context });
             const model = window.ImportCostEstimatorV1Adapters.adaptImportCostEstimator(raw);
             renderModel(model);
-            statusEl.textContent = `Estado: render ok (${mode})`;
+            statusEl.textContent = `Estado: render ok (${mode}) · cobertura ${model.coverage.label}`;
           } catch (error) {
             renderError(error);
             statusEl.textContent = `Estado: error controlado (${mode})`;
           }
         }
 
+        document.getElementById("mode-select").value = readModeFromLocation();
         document.getElementById("reload-btn").addEventListener("click", () => load());
         document.getElementById("mode-select").addEventListener("change", () => load());
         load();

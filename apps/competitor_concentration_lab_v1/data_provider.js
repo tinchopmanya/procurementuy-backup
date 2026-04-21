@@ -1,38 +1,50 @@
 (function initCompetitorConcentrationLabV1DataProvider() {
-  function readSearchParams() {
+  function getSearchParams() {
     return new URLSearchParams(window.location.search || "");
   }
 
-  function currentMode(explicitMode) {
-    if (explicitMode) return explicitMode;
-    return readSearchParams().get("mode") || "live";
+  function normalizeMode(mode) {
+    const normalized = String(mode || "").trim().toLowerCase();
+    if (normalized === "demo") return "demo";
+    if (normalized === "live") return "live";
+    return "live";
   }
 
-  function buildApiUrl(path) {
-    const params = readSearchParams();
-    const apiBase = (params.get("api_base") || "").replace(/\/$/, "");
-    return `${apiBase}${path}`;
+  function readContextFromLocation() {
+    const params = getSearchParams();
+    return {
+      mode: normalizeMode(params.get("mode")),
+      api_base: params.get("api_base") || "",
+      tender_id: params.get("tender_id") || params.get("tender_external_id") || "",
+      organization_name: params.get("organization_name") || "",
+      window_months: params.get("window_months") || "24",
+    };
   }
 
-  async function fetchJson(path) {
-    const response = await fetch(buildApiUrl(path), {
-      headers: { Accept: "application/json" },
-    });
-    if (!response.ok) {
-      let detail = `HTTP ${response.status}`;
-      try {
-        const payload = await response.json();
-        detail = payload?.detail?.detail || payload?.detail || detail;
-      } catch (_error) {
-        // noop
-      }
-      throw new Error(String(detail));
+  function buildLiveUrl(context) {
+    const tenderId = String(context?.tender_id || "").trim();
+    if (!tenderId) {
+      throw new Error("Modo live requiere ?tender_id= o ?tender_external_id= para cargar concentracion real.");
     }
-    return response.json();
+    const params = new URLSearchParams();
+    params.set("tender_id", tenderId);
+    const organizationName = String(context?.organization_name || "").trim();
+    if (organizationName) params.set("organization_name", organizationName);
+    const windowMonths = Number.parseInt(String(context?.window_months || "24"), 10);
+    params.set("window_months", String(Number.isFinite(windowMonths) && windowMonths > 0 ? windowMonths : 24));
+    const apiBase = String(context?.api_base || "").trim().replace(/\/+$/, "");
+    const endpointPath = `/api/v1/product/competitor-concentration?${params.toString()}`;
+    return apiBase ? `${apiBase}${endpointPath}` : endpointPath;
   }
 
-  async function getCompetitorConcentrationData({ mode } = {}) {
-    const effectiveMode = currentMode(mode);
+  async function getCompetitorConcentrationData({ mode, context } = {}) {
+    const locationContext = readContextFromLocation();
+    const effectiveMode = normalizeMode(mode || locationContext.mode);
+    const effectiveContext = {
+      ...locationContext,
+      ...(context || {}),
+    };
+
     if (effectiveMode === "demo") {
       const payload = window.CompetitorConcentrationLabV1MockData?.getDemoPayload?.();
       if (!payload) {
@@ -41,29 +53,29 @@
       return payload;
     }
 
-    if (effectiveMode !== "live") {
-      throw new Error(`Unsupported competitor concentration mode: ${effectiveMode}`);
+    if (effectiveMode === "live") {
+      const response = await fetch(buildLiveUrl(effectiveContext), {
+        headers: { Accept: "application/json" },
+      });
+      if (!response.ok) {
+        let detail = "";
+        try {
+          const payload = await response.json();
+          detail = payload?.detail?.detail || payload?.detail || payload?.message || "";
+        } catch (error) {
+          detail = "";
+        }
+        const suffix = detail ? ` ${detail}` : "";
+        throw new Error(`Live competitor concentration request failed (${response.status}).${suffix}`);
+      }
+      return response.json();
     }
 
-    const params = readSearchParams();
-    const tenderId = params.get("tender_id");
-    const organizationName = params.get("organization_name");
-    const windowMonths = params.get("window_months") || "24";
-
-    if (!tenderId && !organizationName) {
-      throw new Error("Live competitor concentration requires ?tender_id=... or ?organization_name=...");
-    }
-
-    const query = new URLSearchParams();
-    if (tenderId) query.set("tender_id", tenderId);
-    if (organizationName) query.set("organization_name", organizationName);
-    query.set("window_months", windowMonths);
-
-    return fetchJson(`/api/v1/product/competitor-concentration?${query.toString()}`);
+    throw new Error(`Unsupported competitor concentration mode: ${effectiveMode}`);
   }
 
   window.CompetitorConcentrationV1DataProvider = {
-    currentMode,
+    readContextFromLocation,
     getCompetitorConcentrationData,
   };
 })();

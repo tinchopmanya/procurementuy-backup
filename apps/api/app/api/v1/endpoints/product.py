@@ -11,11 +11,14 @@ from app.schemas.product import (
     ProductAlertProfileItem,
     ProductAlertProfileListResponse,
     ProductAwardPriceBenchmarkResponse,
-    ProductCompetitorConcentrationResponse,
     ProductDocumentAskResponse,
     ProductDocumentQuestionRequest,
     ProductDocumentSummaryResponse,
     ProductFilterOptionsResponse,
+    ProductCompetitorConcentrationResponse,
+    ProductImportCostEstimatorResponse,
+    ProductIntelligenceOverviewResponse,
+    ProductPricingIntelligenceResponse,
     ProductRiskRadarResponse,
     ProductSupplierProfileResponse,
     ProductTaxonomyTreeResponse,
@@ -74,67 +77,6 @@ def get_product_tender(
         ) from exc
 
 
-@router.get("/award-price-benchmark", response_model=ProductAwardPriceBenchmarkResponse)
-def get_product_award_price_benchmark(
-    tender_id: str | None = Query(default=None),
-    organization_name: str | None = Query(default=None),
-    supplier_tax_id: str | None = Query(default=None),
-    window_months: int = Query(default=24, ge=1, le=60),
-    workspace_context: WorkspaceContext = Depends(get_product_workspace_context),
-    service: ProductTenderQueryService = Depends(get_product_tender_query_service),
-) -> ProductAwardPriceBenchmarkResponse:
-    try:
-        return service.get_award_price_benchmark(
-            tender_id=tender_id,
-            organization_name=organization_name,
-            supplier_tax_id=supplier_tax_id,
-            window_months=window_months,
-            workspace_context=workspace_context,
-        )
-    except LookupError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"status": "error", "service": "postgres", "detail": str(exc)},
-        ) from exc
-
-
-@router.get("/risk-radar", response_model=ProductRiskRadarResponse)
-def get_product_risk_radar(
-    tender_id: str = Query(...),
-    workspace_context: WorkspaceContext = Depends(get_product_workspace_context),
-    service: ProductTenderQueryService = Depends(get_product_tender_query_service),
-) -> ProductRiskRadarResponse:
-    try:
-        return service.get_risk_radar(tender_id=tender_id, workspace_context=workspace_context)
-    except LookupError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"status": "error", "service": "postgres", "detail": str(exc)},
-        ) from exc
-
-
-@router.get("/competitor-concentration", response_model=ProductCompetitorConcentrationResponse)
-def get_product_competitor_concentration(
-    tender_id: str | None = Query(default=None),
-    organization_name: str | None = Query(default=None),
-    window_months: int = Query(default=24, ge=1, le=60),
-    workspace_context: WorkspaceContext = Depends(get_product_workspace_context),
-    service: ProductTenderQueryService = Depends(get_product_tender_query_service),
-) -> ProductCompetitorConcentrationResponse:
-    try:
-        return service.get_competitor_concentration(
-            tender_id=tender_id,
-            organization_name=organization_name,
-            window_months=window_months,
-            workspace_context=workspace_context,
-        )
-    except LookupError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"status": "error", "service": "postgres", "detail": str(exc)},
-        ) from exc
-
-
 @router.get("/documents/{document_id}/summary", response_model=ProductDocumentSummaryResponse)
 def get_product_document_summary(
     document_id: str,
@@ -182,6 +124,131 @@ def get_product_supplier_profile(
 ) -> ProductSupplierProfileResponse:
     try:
         return service.get_supplier_profile(rut, workspace_context=workspace_context)
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"status": "error", "service": "postgres", "detail": str(exc)},
+        ) from exc
+
+
+@router.get("/award-price-benchmark", response_model=ProductAwardPriceBenchmarkResponse)
+def get_product_award_price_benchmark(
+    tender_id: str = Query(min_length=1),
+    organization_name: str | None = Query(default=None),
+    window_months: int = Query(default=24, ge=1, le=60),
+    supplier_tax_id: str | None = Query(default=None),
+    comparison_key: str | None = Query(default=None),
+    workspace_context: WorkspaceContext = Depends(get_product_workspace_context),
+    service: ProductTenderQueryService = Depends(get_product_tender_query_service),
+) -> ProductAwardPriceBenchmarkResponse:
+    try:
+        return service.get_award_price_benchmark(
+            tender_id,
+            workspace_context=workspace_context,
+            organization_name=organization_name,
+            window_months=window_months,
+            supplier_tax_id=supplier_tax_id,
+            comparison_key=comparison_key,
+        )
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"status": "error", "service": "postgres", "detail": str(exc)},
+        ) from exc
+
+
+@router.get("/import-cost-estimator", response_model=ProductImportCostEstimatorResponse)
+def get_product_import_cost_estimator(
+    tender_id: str = Query(min_length=1),
+    workspace_context: WorkspaceContext = Depends(get_product_workspace_context),
+    service: ProductTenderQueryService = Depends(get_product_tender_query_service),
+) -> ProductImportCostEstimatorResponse:
+    try:
+        return service.get_import_cost_estimator(
+            tender_id,
+            workspace_context=workspace_context,
+        )
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"status": "error", "service": "postgres", "detail": str(exc)},
+        ) from exc
+
+
+@router.get("/pricing-intelligence", response_model=ProductPricingIntelligenceResponse)
+def get_product_pricing_intelligence(
+    tender_id: str = Query(min_length=1),
+    organization_name: str | None = Query(default=None),
+    window_months: int = Query(default=24, ge=1, le=60),
+    workspace_context: WorkspaceContext = Depends(get_product_workspace_context),
+    service: ProductTenderQueryService = Depends(get_product_tender_query_service),
+) -> ProductPricingIntelligenceResponse:
+    try:
+        return service.get_pricing_intelligence(
+            tender_id,
+            workspace_context=workspace_context,
+            organization_name=organization_name,
+            window_months=window_months,
+        )
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"status": "error", "service": "postgres", "detail": str(exc)},
+        ) from exc
+
+
+@router.get("/risk-radar", response_model=ProductRiskRadarResponse)
+def get_product_risk_radar(
+    tender_id: str = Query(min_length=1),
+    workspace_context: WorkspaceContext = Depends(get_product_workspace_context),
+    service: ProductTenderQueryService = Depends(get_product_tender_query_service),
+) -> ProductRiskRadarResponse:
+    try:
+        return service.get_risk_radar(tender_id, workspace_context=workspace_context)
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"status": "error", "service": "postgres", "detail": str(exc)},
+        ) from exc
+
+
+@router.get("/competitor-concentration", response_model=ProductCompetitorConcentrationResponse)
+def get_product_competitor_concentration(
+    tender_id: str = Query(min_length=1),
+    organization_name: str | None = Query(default=None),
+    window_months: int = Query(default=24, ge=1, le=60),
+    workspace_context: WorkspaceContext = Depends(get_product_workspace_context),
+    service: ProductTenderQueryService = Depends(get_product_tender_query_service),
+) -> ProductCompetitorConcentrationResponse:
+    try:
+        return service.get_competitor_concentration(
+            tender_id,
+            workspace_context=workspace_context,
+            organization_name=organization_name,
+            window_months=window_months,
+        )
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"status": "error", "service": "postgres", "detail": str(exc)},
+        ) from exc
+
+
+@router.get("/intelligence-overview", response_model=ProductIntelligenceOverviewResponse)
+def get_product_intelligence_overview(
+    tender_id: str = Query(min_length=1),
+    organization_name: str | None = Query(default=None),
+    window_months: int = Query(default=24, ge=1, le=60),
+    workspace_context: WorkspaceContext = Depends(get_product_workspace_context),
+    service: ProductTenderQueryService = Depends(get_product_tender_query_service),
+) -> ProductIntelligenceOverviewResponse:
+    try:
+        return service.get_intelligence_overview(
+            tender_id,
+            workspace_context=workspace_context,
+            organization_name=organization_name,
+            window_months=window_months,
+        )
     except LookupError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

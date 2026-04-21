@@ -4,93 +4,118 @@
     return normalized || fallback;
   }
 
-  function number(value, fallback = null) {
+  function number(value, fallback = 0) {
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : fallback;
   }
 
-  function pct(value) {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : null;
+  function share(value, fallback = 0) {
+    const normalized = number(value, fallback);
+    return Math.max(0, Math.min(1, normalized));
   }
 
-  function levelTone(value) {
-    const normalized = text(value, "insufficient").toLowerCase();
-    if (normalized === "high") return "risk";
-    if (normalized === "medium") return "watch";
-    if (normalized === "low") return "ok";
+  function concentrationTone(level) {
+    const normalized = text(level, "media").toLowerCase();
+    if (normalized === "baja") return "ok";
+    if (normalized === "alta") return "risk";
+    if (normalized === "insuficiente") return "watch";
     return "watch";
   }
 
-  function levelLabel(value) {
-    const normalized = text(value, "insufficient").toLowerCase();
-    if (normalized === "high") return "alta";
-    if (normalized === "medium") return "media";
-    if (normalized === "low") return "baja";
-    return "insuficiente";
+  function adaptSummary(raw) {
+    const summary = raw?.concentration_summary || {};
+    return {
+      concentration_level: text(summary.concentration_level, "media"),
+      concentration_tone: concentrationTone(summary.concentration_level),
+      recurring_winner: text(summary.recurring_winner),
+      recurring_winner_share: share(summary.recurring_winner_share),
+      recurring_winner_wins: Math.max(0, number(summary.recurring_winner_wins, 0)),
+      total_awards_analyzed: Math.max(0, number(summary.total_awards_analyzed, 0)),
+      data_strength: text(summary.data_strength, "parcial"),
+    };
   }
 
-  function coverageLabel(value) {
-    const normalized = text(value, "insufficient").toLowerCase();
-    if (normalized === "sufficient") return "suficiente";
-    if (normalized === "partial") return "parcial";
-    return "insuficiente";
+  function adaptRanking(raw) {
+    const items = Array.isArray(raw?.competitor_ranking)
+      ? raw.competitor_ranking
+          .map((item) => ({
+            supplier_name: text(item?.supplier_name, "Proveedor sin nombre"),
+            wins: Math.max(0, number(item?.wins, 0)),
+            share: share(item?.share, 0),
+            last_award_at: text(item?.last_award_at),
+            dominance_signal: text(item?.dominance_signal, "media"),
+            dominance_tone: concentrationTone(item?.dominance_signal),
+          }))
+          .sort((a, b) => b.share - a.share)
+      : [];
+
+    return {
+      items,
+      flags: {
+        empty: items.length === 0,
+      },
+    };
+  }
+
+  function adaptDependencyHotspots(raw) {
+    const hotspots = Array.isArray(raw?.dependency_hotspots)
+      ? raw.dependency_hotspots.map((item) => ({
+          organization: text(item?.organization),
+          category: text(item?.category),
+          top_supplier: text(item?.top_supplier),
+          top_supplier_share: share(item?.top_supplier_share),
+          warning: text(item?.warning),
+        }))
+      : [];
+
+    return {
+      items: hotspots,
+      flags: {
+        empty: hotspots.length === 0,
+      },
+    };
+  }
+
+  function adaptReading(raw) {
+    const reading = raw?.product_reading || {};
+    return {
+      historical_fact: text(reading.historical_fact),
+      interpretative_signal: text(reading.interpretative_signal),
+      commercial_warning: text(reading.commercial_warning),
+    };
+  }
+
+  function adaptActions() {
+    return {
+      product_v2_href: "/product-v2/#/tenders",
+      graph_v1_href: "/graph-v1/",
+      notes: [
+        "Links conceptuales para análisis comercial. Integración de navegación global pendiente.",
+      ],
+    };
   }
 
   function adaptCompetitorConcentration(raw) {
-    const summary = raw?.concentration_summary || {};
-    const coverage = raw?.coverage || {};
-    const topSuppliers = Array.isArray(raw?.top_suppliers) ? raw.top_suppliers : [];
-
     return {
       meta: {
         generated_at: text(raw?.meta?.generated_at),
-        tender_id: text(raw?.meta?.tender_id, ""),
-        tender_title: text(raw?.meta?.tender_title, ""),
+        analysis_period: text(raw?.meta?.analysis_period),
+        category: text(raw?.meta?.category),
         organization_scope: text(raw?.meta?.organization_scope),
-        window_months: Number(raw?.meta?.window_months || coverage?.window_months || 24),
       },
-      summary: {
-        level: text(summary.level, "insufficient"),
-        level_label: levelLabel(summary.level),
-        level_tone: levelTone(summary.level),
-        metric_basis: text(summary.metric_basis, "count"),
-        total_awards_considered: Number(summary.total_awards_considered || 0),
-        total_amount_uyu: number(summary.total_amount_uyu, null),
-        supplier_count: Number(summary.supplier_count || 0),
-        top_1_share: pct(summary.top_1_share),
-        top_3_share: pct(summary.top_3_share),
-        top_5_share: pct(summary.top_5_share),
-      },
-      top_suppliers: topSuppliers.map((item) => ({
-        supplier_view_id: text(item?.supplier_view_id, ""),
-        entity_id: text(item?.entity_id, ""),
-        supplier_tax_id: text(item?.supplier_tax_id, ""),
-        supplier_name: text(item?.supplier_name),
-        awards_count: Number(item?.awards_count || 0),
-        amount_uyu: number(item?.amount_uyu, null),
-        share_amount_pct: pct(item?.share_amount_pct),
-        share_count_pct: pct(item?.share_count_pct),
-        latest_award_at: text(item?.latest_award_at, ""),
-        latest_source_url: text(item?.latest_source_url, ""),
-      })),
-      coverage: {
-        status: text(coverage.status, "insufficient"),
-        status_label: coverageLabel(coverage.status),
-        window_months: Number(coverage.window_months || 24),
-        organization_filter_applied: Boolean(coverage.organization_filter_applied),
-        amount_coverage_ratio: pct(coverage.amount_coverage_ratio),
-        awards_with_amount: Number(coverage.awards_with_amount || 0),
-        awards_without_amount: Number(coverage.awards_without_amount || 0),
-      },
-      warnings: Array.isArray(raw?.warnings) ? raw.warnings.map((item) => text(item)) : [],
-      disclaimers: Array.isArray(raw?.disclaimers) ? raw.disclaimers.map((item) => text(item)) : [],
-      actions: {
-        product_href: text(raw?.actions?.product_href, ""),
-        graph_href: text(raw?.actions?.graph_href, ""),
-      },
+      summary: adaptSummary(raw),
+      ranking: adaptRanking(raw),
+      dependency_hotspots: adaptDependencyHotspots(raw),
+      product_reading: adaptReading(raw),
+      commercial_warnings: Array.isArray(raw?.commercial_warnings)
+        ? raw.commercial_warnings.map((item) => text(item))
+        : [],
+      disclaimers: Array.isArray(raw?.disclaimers)
+        ? raw.disclaimers.map((item) => text(item))
+        : [],
+      actions: adaptActions(),
       flags: {
-        no_data: Number(summary.total_awards_considered || 0) === 0,
+        partial_coverage: !["fuerte", "suficiente"].includes(text(raw?.concentration_summary?.data_strength, "parcial").toLowerCase()),
       },
     };
   }

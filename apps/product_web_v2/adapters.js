@@ -250,7 +250,69 @@
     return { ...defaults, ...(raw || {}) };
   }
 
+  function adaptIntelligenceOverview(raw) {
+    return {
+      meta: raw?.meta || null,
+      opportunity_overview: {
+        confidence: text(raw?.opportunity_overview?.confidence, "insufficient"),
+        summary: text(raw?.opportunity_overview?.summary, "Todavia no hay suficiente senal para construir una lectura integrada."),
+        notes: asArray(raw?.opportunity_overview?.notes).map((item) => text(item, "")).filter(Boolean),
+      },
+      pricing_intelligence: {
+        confidence: text(raw?.pricing_intelligence?.confidence, "insufficient"),
+        reference_range_min: raw?.pricing_intelligence?.reference_range_min ?? null,
+        reference_range_median: raw?.pricing_intelligence?.reference_range_median ?? null,
+        reference_range_max: raw?.pricing_intelligence?.reference_range_max ?? null,
+        currency: text(raw?.pricing_intelligence?.currency, "UYU"),
+        sample_size: Math.max(0, number(raw?.pricing_intelligence?.sample_size, 0)),
+        notes: asArray(raw?.pricing_intelligence?.notes).map((item) => text(item, "")).filter(Boolean),
+      },
+      award_price_benchmark: {
+        coverage: text(raw?.award_price_benchmark?.coverage, "insufficient"),
+        sample_size: Math.max(0, number(raw?.award_price_benchmark?.sample_size, 0)),
+        median_price: raw?.award_price_benchmark?.median_price ?? null,
+        currency: text(raw?.award_price_benchmark?.currency, "UYU"),
+        notes: asArray(raw?.award_price_benchmark?.notes).map((item) => text(item, "")).filter(Boolean),
+      },
+      risk_radar: {
+        coverage: text(raw?.risk_radar?.coverage, "insufficient"),
+        level: text(raw?.risk_radar?.level, "insufficient"),
+        key_signals: asArray(raw?.risk_radar?.key_signals).map((item) => text(item, "")).filter(Boolean),
+        notes: asArray(raw?.risk_radar?.notes).map((item) => text(item, "")).filter(Boolean),
+      },
+      competitor_concentration: {
+        coverage: text(raw?.competitor_concentration?.coverage, "insufficient"),
+        level: text(raw?.competitor_concentration?.level, "insufficient"),
+        top_1_share: number(raw?.competitor_concentration?.top_1_share, 0),
+        top_3_share: number(raw?.competitor_concentration?.top_3_share, 0),
+        supplier_count: Math.max(0, number(raw?.competitor_concentration?.supplier_count, 0)),
+        notes: asArray(raw?.competitor_concentration?.notes).map((item) => text(item, "")).filter(Boolean),
+      },
+      import_cost_proxy: {
+        coverage: text(raw?.import_cost_proxy?.coverage, "insufficient"),
+        confidence: text(raw?.import_cost_proxy?.confidence, "insufficient"),
+        reference_min: raw?.import_cost_proxy?.reference_min ?? null,
+        reference_median: raw?.import_cost_proxy?.reference_median ?? null,
+        reference_max: raw?.import_cost_proxy?.reference_max ?? null,
+        currency: text(raw?.import_cost_proxy?.currency, "USD"),
+        sample_size: Math.max(0, number(raw?.import_cost_proxy?.sample_size, 0)),
+        notes: asArray(raw?.import_cost_proxy?.notes).map((item) => text(item, "")).filter(Boolean),
+      },
+      coverage: {
+        coverage: text(raw?.coverage?.coverage, "insufficient"),
+        sources_available: asArray(raw?.coverage?.sources_available).map((item) => text(item, "")).filter(Boolean),
+        sources_missing: asArray(raw?.coverage?.sources_missing).map((item) => text(item, "")).filter(Boolean),
+        notes: asArray(raw?.coverage?.notes).map((item) => text(item, "")).filter(Boolean),
+      },
+      warnings: asArray(raw?.warnings).map((item) => text(item, "")).filter(Boolean),
+      disclaimers: asArray(raw?.disclaimers).map((item) => text(item, "")).filter(Boolean),
+      actions: raw?.actions || {},
+      deep_links: raw?.deep_links || {},
+    };
+  }
+
   window.ProductV2Adapters = {
+    adaptIntelligenceOverview,
     adaptFilters,
     adaptTenderListItem,
     adaptTenderListResponse,

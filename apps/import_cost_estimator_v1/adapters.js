@@ -4,117 +4,154 @@
     return normalized || fallback;
   }
 
-  function number(value, fallback = 0) {
+  function maybeNumber(value) {
     const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : fallback;
+    return Number.isFinite(parsed) ? parsed : null;
   }
 
-  function percentage(value, fallback = 0) {
-    return number(value, fallback);
+  function number(value, fallback = 0) {
+    const parsed = maybeNumber(value);
+    return parsed === null ? fallback : parsed;
   }
 
-  function viabilityTone(status) {
-    const normalized = text(status, "ajustado").toLowerCase();
-    if (normalized === "viable") return "ok";
-    if (normalized === "riesgoso") return "risk";
-    return "watch";
-  }
-
-  function qualityTone(level) {
-    const normalized = text(level, "parcial").toLowerCase();
-    if (normalized === "fuerte") return "ok";
-    if (normalized === "parcial") return "watch";
+  function toneForConfidence(level) {
+    const normalized = text(level, "insufficient").toLowerCase();
+    if (normalized === "strong") return "ok";
+    if (normalized === "partial") return "watch";
     return "risk";
   }
 
+  function labelForConfidence(level) {
+    const normalized = text(level, "insufficient").toLowerCase();
+    if (normalized === "strong") return "fuerte";
+    if (normalized === "partial") return "parcial";
+    return "insuficiente";
+  }
+
+  function adaptSummary(raw) {
+    const summary = raw?.cost_proxy_summary || {};
+    return {
+      sample_size: number(summary.sample_size, 0),
+      min_reference_value: maybeNumber(summary.min_reference_value),
+      median_reference_value: maybeNumber(summary.median_reference_value),
+      average_reference_value: maybeNumber(summary.average_reference_value),
+      max_reference_value: maybeNumber(summary.max_reference_value),
+      confidence: text(summary.confidence, "insufficient"),
+      confidence_label: labelForConfidence(summary.confidence),
+      confidence_tone: toneForConfidence(summary.confidence),
+      matching_strength: text(summary.matching_strength, summary.confidence),
+      matching_strength_label: labelForConfidence(summary.matching_strength),
+      matching_strength_tone: toneForConfidence(summary.matching_strength),
+      unit_label: text(summary.unit_label, "proxy"),
+      origin_countries: Array.isArray(summary.origin_countries) ? summary.origin_countries.map((item) => text(item)) : [],
+      ncm_codes: Array.isArray(summary.ncm_codes) ? summary.ncm_codes.map((item) => text(item)) : [],
+    };
+  }
+
   function adaptContext(raw) {
-    const ctx = raw?.product_context || {};
+    const context = raw?.observed_import_context || {};
     return {
-      product_name: text(ctx.product_name),
-      short_description: text(ctx.short_description),
-      ncm_code: text(ctx.ncm_code),
-      category: text(ctx.category),
-      origin_country: text(ctx.origin_country),
-      quantity: Math.max(0, number(ctx.quantity, 0)),
-      unit: text(ctx.unit, "unidad"),
-      estimated_fob_unit_price_usd: number(ctx.estimated_fob_unit_price_usd, 0),
+      item_label: text(context.item_label),
+      ncm_codes: Array.isArray(context.ncm_codes) ? context.ncm_codes.map((item) => text(item)) : [],
+      origin_countries: Array.isArray(context.origin_countries) ? context.origin_countries.map((item) => text(item)) : [],
+      incoterms: Array.isArray(context.incoterms) ? context.incoterms.map((item) => text(item)) : [],
+      matched_terms: Array.isArray(context.matched_terms) ? context.matched_terms.map((item) => text(item)) : [],
+      documents_considered: number(context.documents_considered, 0),
+      evidence_count: number(context.evidence_count, 0),
     };
   }
 
-  function adaptAssumptions(raw) {
-    const assumptions = raw?.assumptions || {};
-    return {
-      tariff_rate_pct: percentage(assumptions.tariff_rate_pct, 0),
-      vat_rate_pct: percentage(assumptions.vat_rate_pct, 0),
-      logistics_rate_pct: percentage(assumptions.logistics_rate_pct, 0),
-      insurance_rate_pct: percentage(assumptions.insurance_rate_pct, 0),
-      customs_fees_rate_pct: percentage(assumptions.customs_fees_rate_pct, 0),
-      procurement_benchmark_unit_price_uyu: number(assumptions.procurement_benchmark_unit_price_uyu, 0),
-      quality_level: text(assumptions.quality_level, "parcial"),
-      quality_tone: qualityTone(assumptions.quality_level),
-    };
-  }
+  function adaptSeries(raw) {
+    const items = Array.isArray(raw?.reference_series)
+      ? raw.reference_series
+          .map((row) => ({
+            observed_at: text(row?.observed_at),
+            reference_value: maybeNumber(row?.reference_value),
+            currency: text(row?.currency, "USD"),
+            incoterm: text(row?.incoterm, ""),
+            origin_country: text(row?.origin_country, ""),
+            document_id: text(row?.document_id, ""),
+            page: maybeNumber(row?.page),
+            snippet: text(row?.snippet, ""),
+            source_type: text(row?.source_type, ""),
+            source_url: text(row?.source_url, ""),
+          }))
+          .filter((row) => row.reference_value !== null)
+      : [];
 
-  function adaptBreakdown(raw) {
-    const breakdown = raw?.cost_breakdown || {};
     return {
-      base_cost_total_usd: number(breakdown.base_cost_total_usd, 0),
-      tariffs_estimated_usd: number(breakdown.tariffs_estimated_usd, 0),
-      taxes_estimated_usd: number(breakdown.taxes_estimated_usd, 0),
-      logistics_estimated_usd: number(breakdown.logistics_estimated_usd, 0),
-      insurance_estimated_usd: number(breakdown.insurance_estimated_usd, 0),
-      customs_fees_estimated_usd: number(breakdown.customs_fees_estimated_usd, 0),
-      landed_cost_total_usd: number(breakdown.landed_cost_total_usd, 0),
-    };
-  }
-
-  function adaptCommercial(raw) {
-    const commercial = raw?.commercial_result || {};
-    return {
-      landed_cost_unit_uyu: number(commercial.landed_cost_unit_uyu, 0),
-      benchmark_unit_uyu: number(commercial.benchmark_unit_uyu, 0),
-      apparent_margin_band_pct: {
-        min: percentage(commercial?.apparent_margin_band_pct?.min, 0),
-        max: percentage(commercial?.apparent_margin_band_pct?.max, 0),
+      items,
+      flags: {
+        empty: items.length === 0,
       },
-      viability_status: text(commercial.viability_status, "ajustado"),
-      viability_tone: viabilityTone(commercial.viability_status),
-      viability_score: Math.max(0, Math.min(100, number(commercial.viability_score, 0))),
-      rationale: text(commercial.rationale, "Sin racional disponible."),
     };
   }
 
-  function adaptActions() {
+  function adaptCoverage(raw) {
+    const coverage = raw?.coverage || {};
+    const level = text(coverage.coverage, "insufficient").toLowerCase();
+    const matching = text(coverage.matching_strength, level).toLowerCase();
     return {
-      product_v2_href: "/product-v2/#/tenders",
-      graph_v1_href: "/graph-v1/",
-      notes: ["Links conceptuales para revisión. Integración global pendiente en desktop."],
+      level,
+      label: labelForConfidence(level),
+      tone: toneForConfidence(level),
+      matching_strength: matching,
+      matching_label: labelForConfidence(matching),
+      matching_tone: toneForConfidence(matching),
+      documents_considered: number(coverage.documents_considered, 0),
+      parsed_documents: number(coverage.parsed_documents, 0),
+      matched_evidence_count: number(coverage.matched_evidence_count, 0),
+      notes: Array.isArray(coverage.notes) ? coverage.notes.map((item) => text(item)) : [],
     };
+  }
+
+  function adaptMeta(raw) {
+    const meta = raw?.meta || {};
+    return {
+      generated_at: text(meta.generated_at),
+      proxy_scope: text(meta.proxy_scope, "tender_document_context"),
+      tender_id: text(meta.tender_id, ""),
+      context_label: text(meta.context_label, "Import cost proxy"),
+      organization_name: text(meta.organization_name, ""),
+      matching_basis: text(meta.matching_basis, "document_observed_import_context"),
+      currency: text(meta.currency, "USD"),
+    };
+  }
+
+  function adaptActions(raw) {
+    return {
+      product_v2_href: text(raw?.actions?.product_v2_href, "/product-v2/#/tenders"),
+      award_price_benchmark_href: text(raw?.actions?.award_price_benchmark_href, ""),
+      graph_v1_href: "/graph-v1/",
+    };
+  }
+
+  function adaptWarnings(raw) {
+    return Array.isArray(raw?.warnings) ? raw.warnings.map((item) => text(item)) : [];
+  }
+
+  function adaptDisclaimers(raw) {
+    return Array.isArray(raw?.disclaimers) ? raw.disclaimers.map((item) => text(item)) : [];
   }
 
   function adaptImportCostEstimator(raw) {
-    const meta = raw?.meta || {};
+    const summary = adaptSummary(raw);
     const context = adaptContext(raw);
-    const assumptions = adaptAssumptions(raw);
-    const breakdown = adaptBreakdown(raw);
-    const commercial = adaptCommercial(raw);
+    const coverage = adaptCoverage(raw);
 
     return {
-      meta: {
-        generated_at: text(meta.generated_at),
-        quote_currency: text(meta.quote_currency, "USD"),
-        settlement_currency: text(meta.settlement_currency, "UYU"),
-        fx_rate_reference: number(meta.fx_rate_reference, 0),
-      },
+      meta: adaptMeta(raw),
+      summary,
       context,
-      assumptions,
-      breakdown,
-      commercial,
-      quality_warnings: Array.isArray(raw?.quality_warnings) ? raw.quality_warnings.map((item) => text(item)) : [],
-      disclaimers: Array.isArray(raw?.disclaimers) ? raw.disclaimers.map((item) => text(item)) : [],
-      actions: adaptActions(),
+      series: adaptSeries(raw),
+      coverage,
+      warnings: adaptWarnings(raw),
+      disclaimers: adaptDisclaimers(raw),
+      actions: adaptActions(raw),
       flags: {
-        partial_coverage: assumptions.quality_tone !== "ok",
+        insufficient: coverage.level === "insufficient",
+        no_series: summary.sample_size === 0,
+        weak_matching: coverage.matching_strength !== "strong",
       },
     };
   }

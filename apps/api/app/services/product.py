@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 import re
-from statistics import median
+import statistics
 import uuid
 
 from sqlalchemy import and_, case, func, or_, select
@@ -11,27 +11,53 @@ from sqlalchemy import and_, case, func, or_, select
 from app.schemas.product import (
     ProductAwardPriceBenchmarkActions,
     ProductAwardPriceBenchmarkCoverage,
+    ProductAwardPriceBenchmarkMeta,
     ProductAwardPriceBenchmarkResponse,
     ProductAwardPriceBenchmarkSeriesItem,
     ProductAwardPriceBenchmarkSummary,
     ProductCodeLabelOption,
-    ProductCompetitorConcentrationActions,
-    ProductCompetitorConcentrationCoverage,
+    ProductCompetitorConcentrationMeta,
     ProductCompetitorConcentrationResponse,
     ProductCompetitorConcentrationSummary,
-    ProductCompetitorConcentrationTopSupplierItem,
+    ProductCompetitorProductReading,
+    ProductCompetitorRankingItem,
+    ProductDependencyHotspotItem,
     ProductDocumentAskResponse,
     ProductDocumentEvidenceItem,
     ProductDocumentKeyFactItem,
     ProductDocumentSummaryResponse,
     ProductFilterOption,
     ProductFilterOptionsResponse,
-    ProductRiskRadarActions,
-    ProductRiskRadarCoverage,
-    ProductRiskRadarEvidenceItem,
+    ProductImportCostActions,
+    ProductImportCostCoverage,
+    ProductImportCostEstimatorMeta,
+    ProductImportCostEstimatorResponse,
+    ProductImportCostProxySummary,
+    ProductImportObservedContext,
+    ProductImportReferenceSeriesItem,
+    ProductIntelligenceOverviewActions,
+    ProductIntelligenceOverviewBenchmark,
+    ProductIntelligenceOverviewConcentration,
+    ProductIntelligenceOverviewCoverage,
+    ProductIntelligenceOverviewDeepLinks,
+    ProductIntelligenceOverviewImportCost,
+    ProductIntelligenceOverviewMeta,
+    ProductIntelligenceOverviewOpportunity,
+    ProductIntelligenceOverviewPricing,
+    ProductIntelligenceOverviewResponse,
+    ProductIntelligenceOverviewRisk,
+    ProductPricingActions,
+    ProductPricingBenchmarkContext,
+    ProductPricingConcentrationContext,
+    ProductPricingConcentrationTopSupplier,
+    ProductPricingCoverage,
+    ProductPricingImportCostContext,
+    ProductPricingIntelligenceMeta,
+    ProductPricingIntelligenceResponse,
+    ProductPricingSummary,
+    ProductRiskRadarItem,
     ProductRiskRadarResponse,
-    ProductRiskRadarSignalItem,
-    ProductRiskRadarSummary,
+    ProductRiskRadarTraceability,
     ProductSupplierEvidenceSummary,
     ProductSupplierProfileResponse,
     ProductSupplierRecentAwardItem,
@@ -56,9 +82,14 @@ from app.schemas.product import (
     ProductTenderSupplierSnapshot,
     ProductTenderSupplierSummary,
 )
+from app.schemas.observable_intelligence import ObservableIntelligenceOverview, ObservableSignal
+from app.services.observable_intelligence import ObservableIntelligenceBuilder
+from app.services.observable_intelligence_language import ObservableIntelligenceLanguage
+from app.services.observable_intelligence_notes import ObservableIntelligenceNotes
+from app.services.observable_intelligence_summary import ObservableIntelligenceSummaryBuilder
 from app.services.supplier import SupplierQueryService, collect_tender_enrichment_map
 from app.services.workspace import WorkspaceContext
-from procurement_db.models import Document, DocumentPageText, DocumentSegment, EntityIdentifier, SupplierAwardHistory, SupplierView, ExtractedFact, Tender, TenderScore
+from procurement_db.models import Document, DocumentPageText, DocumentSegment, ExtractedFact, SupplierAwardHistory, Tender, TenderScore
 
 
 SUMMARY_FACT_LABELS = {
@@ -146,6 +177,65 @@ GENERIC_SNIPPET_TERMS = (
     "condiciones particulares",
 )
 
+AWARD_BENCHMARK_STOP_WORDS = {
+    "a",
+    "adjudicacion",
+    "adjudicaciones",
+    "adquisicion",
+    "compra",
+    "compras",
+    "con",
+    "de",
+    "del",
+    "el",
+    "equipamiento",
+    "la",
+    "las",
+    "los",
+    "para",
+    "por",
+    "provision",
+    "servicio",
+    "servicios",
+    "suministro",
+    "y",
+}
+
+IMPORT_CONTEXT_COUNTRIES = {
+    "alemania": "Alemania",
+    "argentina": "Argentina",
+    "brasil": "Brasil",
+    "china": "China",
+    "corea": "Corea",
+    "españa": "España",
+    "espana": "España",
+    "estados unidos": "Estados Unidos",
+    "india": "India",
+    "italia": "Italia",
+    "mexico": "México",
+    "méxico": "México",
+    "turquia": "Turquía",
+    "turquía": "Turquía",
+    "uruguay": "Uruguay",
+}
+IMPORT_CONTEXT_INCOTERMS = ("FOB", "CIF", "CFR", "EXW", "DDP")
+IMPORT_CONTEXT_KEYWORDS = (
+    "aduana",
+    "importacion",
+    "importación",
+    "importado",
+    "importar",
+    "ncm",
+    "origen",
+    "fob",
+    "cif",
+)
+IMPORT_NCM_PATTERN = re.compile(r"\b(\d{4}[.\-]?\d{2}[.\-]?\d{2})\b")
+IMPORT_USD_PATTERNS = (
+    re.compile(r"\b(?:usd|u\$s|us\$)\s*([\d\.,]+)", re.IGNORECASE),
+    re.compile(r"([\d\.,]+)\s*(?:usd|u\$s|us\$)\b", re.IGNORECASE),
+)
+
 
 @dataclass(slots=True)
 class _DocumentEvidenceCandidate:
@@ -173,6 +263,27 @@ class _DocumentEvidenceCandidate:
     page_window: str | None = None
     grounding_reason: str | None = None
     support_span: int = 1
+
+
+@dataclass(slots=True)
+class _AwardBenchmarkCandidate:
+    row: SupplierAwardHistory
+    same_organization: bool
+    overlap_count: int
+
+
+@dataclass(slots=True)
+class _ImportCostReferenceCandidate:
+    reference_value: float
+    currency: str
+    incoterm: str | None
+    origin_country: str | None
+    document_id: str
+    page: int | None
+    snippet: str
+    source_type: str
+    observed_at: datetime | None
+    source_url: str | None
 
 
 class ProductTenderQueryService:
@@ -572,421 +683,221 @@ class ProductTenderQueryService:
 
     def get_award_price_benchmark(
         self,
+        tender_id_or_external_id: str,
         *,
-        tender_id: str | None,
-        organization_name: str | None,
-        supplier_tax_id: str | None,
-        window_months: int,
         workspace_context: WorkspaceContext,
+        organization_name: str | None = None,
+        window_months: int = 24,
+        supplier_tax_id: str | None = None,
+        comparison_key: str | None = None,
     ) -> ProductAwardPriceBenchmarkResponse:
         del workspace_context
-        if not tender_id and not organization_name:
-            raise LookupError("award benchmark requires tender_id or organization_name")
-
-        normalized_supplier_tax_id = self._normalize_rut(supplier_tax_id)
-        effective_window = max(1, min(window_months, 60))
-        cutoff_at = datetime.now(UTC) - timedelta(days=30 * effective_window)
-
         with self._session_manager.session() as session:
-            tender: Tender | None = None
-            tender_title: str | None = None
-            if tender_id:
-                tender = self._get_tender(session, tender_id)
-                tender_title = tender.title
-
-            effective_org_name = organization_name
-            if not effective_org_name and tender is not None:
-                effective_org_name = self._load_organization_name(session, tender.id)
-
-            normalized_org_name = self._normalize_name(effective_org_name)
-            rows = session.scalars(
-                select(SupplierAwardHistory)
-                .where(
-                    SupplierAwardHistory.amount_uyu.is_not(None),
-                    or_(
-                        SupplierAwardHistory.award_date.is_(None),
-                        SupplierAwardHistory.award_date >= cutoff_at,
-                    ),
-                )
-                .order_by(SupplierAwardHistory.award_date.desc().nullslast(), SupplierAwardHistory.created_at.desc())
-            ).all()
-
-        filtered_rows = [
-            row
-            for row in rows
-            if (
-                not normalized_org_name
-                or self._normalize_name(row.buyer_name) == normalized_org_name
-                or self._normalize_name(row.buyer_normalized_name) == normalized_org_name
+            tender = self._get_tender(session, tender_id_or_external_id)
+            resolved_organization_name = organization_name or self._load_organization_name(session, tender.id)
+            return self._build_award_price_benchmark(
+                session,
+                tender=tender,
+                organization_name=resolved_organization_name,
+                window_months=window_months,
+                supplier_tax_id=supplier_tax_id,
+                comparison_key=comparison_key,
             )
-            and (not normalized_supplier_tax_id or self._normalize_rut(row.supplier_tax_id) == normalized_supplier_tax_id)
-        ]
 
-        prices = [float(row.amount_uyu) for row in filtered_rows if row.amount_uyu is not None]
-        sample_size = len(prices)
-        confidence, comparability = self._classify_award_benchmark_confidence(
-            sample_size=sample_size,
-            organization_filter_applied=bool(normalized_org_name),
-        )
-        latest = filtered_rows[0] if filtered_rows else None
-        warnings = self._award_benchmark_warnings(
-            sample_size=sample_size,
-            organization_filter_applied=bool(normalized_org_name),
-            supplier_filter_applied=bool(normalized_supplier_tax_id),
-        )
-
-        return ProductAwardPriceBenchmarkResponse(
-            meta={
-                "generated_at": datetime.now(UTC).isoformat(),
-                "currency": "UYU",
-                "tender_id": tender_id,
-                "tender_title": tender_title,
-                "organization_scope": effective_org_name or "Sin filtro de organismo",
-                "window_months": effective_window,
-                "criteria_label": tender_title or effective_org_name or "Benchmark histórico de adjudicaciones",
-            },
-            benchmark_summary=ProductAwardPriceBenchmarkSummary(
-                sample_size=sample_size,
-                min_price_uyu=min(prices) if prices else None,
-                median_price_uyu=median(prices) if prices else None,
-                average_price_uyu=(sum(prices) / sample_size) if prices else None,
-                max_price_uyu=max(prices) if prices else None,
-                latest_price_uyu=float(latest.amount_uyu) if latest and latest.amount_uyu is not None else None,
-                latest_award_at=latest.award_date if latest else None,
-                latest_supplier=latest.supplier_name if latest else None,
-                latest_organization=latest.buyer_name if latest else None,
-                confidence=confidence,
-            ),
-            historical_series=[
-                ProductAwardPriceBenchmarkSeriesItem(
-                    award_id=row.award_id,
-                    ocid=row.ocid,
-                    date=row.award_date,
-                    award_price_uyu=float(row.amount_uyu) if row.amount_uyu is not None else None,
-                    supplier=row.supplier_name,
-                    supplier_tax_id=row.supplier_tax_id,
-                    organization=row.buyer_name,
-                    source_url=row.source_url or row.award_document_url,
-                )
-                for row in filtered_rows[:20]
-            ],
-            coverage=ProductAwardPriceBenchmarkCoverage(
-                confidence=confidence,
-                comparability=comparability,
-                organization_filter_applied=bool(normalized_org_name),
-                supplier_filter_applied=bool(normalized_supplier_tax_id),
-                window_months=effective_window,
-                sample_size=sample_size,
-                sample_size_threshold=5,
-                basis=[
-                    basis
-                    for basis in [
-                        "award_history.amount_uyu",
-                        "buyer_name exacto" if normalized_org_name else None,
-                        "supplier_tax_id exacto" if normalized_supplier_tax_id else None,
-                        f"ventana_{effective_window}_meses",
-                    ]
-                    if basis
-                ],
-            ),
-            warnings=warnings,
-            disclaimers=[
-                "Benchmark historico observado: no implica precio optimo universal.",
-                "La comparabilidad depende del contexto del llamado y no reemplaza lectura documental.",
-                "Esta V1 no es un pricing engine ni una prediccion exacta.",
-            ],
-            actions=ProductAwardPriceBenchmarkActions(
-                tender_href=f"/product-v2/#/tender/{tender_id}" if tender_id else None,
-                supplier_href=f"/supplier-v2/?rut={normalized_supplier_tax_id}" if normalized_supplier_tax_id else None,
-            ),
-        )
-
-    def get_risk_radar(
+    def get_import_cost_estimator(
         self,
+        tender_id_or_external_id: str,
         *,
-        tender_id: str,
         workspace_context: WorkspaceContext,
-    ) -> ProductRiskRadarResponse:
+    ) -> ProductImportCostEstimatorResponse:
         del workspace_context
         with self._session_manager.session() as session:
-            tender = self._get_tender(session, tender_id)
+            tender = self._get_tender(session, tender_id_or_external_id)
             organization_name = self._load_organization_name(session, tender.id)
             documents = session.scalars(
                 select(Document)
                 .where(Document.tender_id == tender.id)
                 .order_by(Document.downloaded_at.desc(), Document.created_at.desc())
             ).all()
-            facts = session.scalars(
-                select(ExtractedFact)
-                .join(Document, Document.id == ExtractedFact.document_id)
+            page_rows = session.execute(
+                select(
+                    Document.id.label("document_id"),
+                    Document.downloaded_at.label("downloaded_at"),
+                    Document.source_url.label("source_url"),
+                    DocumentPageText.page_number.label("page_number"),
+                    DocumentPageText.text_content.label("text_content"),
+                )
+                .join(DocumentPageText, DocumentPageText.document_id == Document.id)
                 .where(Document.tender_id == tender.id)
+                .order_by(Document.downloaded_at.desc(), DocumentPageText.page_number.asc())
+            ).all()
+            fact_rows = session.execute(
+                select(
+                    Document.id.label("document_id"),
+                    Document.downloaded_at.label("downloaded_at"),
+                    Document.source_url.label("source_url"),
+                    ExtractedFact.page_from.label("page_from"),
+                    ExtractedFact.source_snippet.label("source_snippet"),
+                )
+                .join(ExtractedFact, ExtractedFact.document_id == Document.id)
+                .where(
+                    Document.tender_id == tender.id,
+                    ExtractedFact.source_snippet.is_not(None),
+                    ExtractedFact.source_snippet != "",
+                )
+                .order_by(Document.downloaded_at.desc(), ExtractedFact.created_at.asc())
+            ).all()
+            return self._build_import_cost_estimator(
+                tender=tender,
+                organization_name=organization_name,
+                documents=documents,
+                page_rows=page_rows,
+                fact_rows=fact_rows,
+            )
+
+    def get_pricing_intelligence(
+        self,
+        tender_id_or_external_id: str,
+        *,
+        workspace_context: WorkspaceContext,
+        organization_name: str | None = None,
+        window_months: int = 24,
+    ) -> ProductPricingIntelligenceResponse:
+        del workspace_context
+        with self._session_manager.session() as session:
+            tender = self._get_tender(session, tender_id_or_external_id)
+            resolved_organization_name = organization_name or self._load_organization_name(session, tender.id)
+            benchmark = self._build_award_price_benchmark(
+                session,
+                tender=tender,
+                organization_name=resolved_organization_name,
+                window_months=window_months,
+                supplier_tax_id=None,
+                comparison_key=None,
+            )
+            documents = session.scalars(
+                select(Document)
+                .where(Document.tender_id == tender.id)
+                .order_by(Document.downloaded_at.desc(), Document.created_at.desc())
+            ).all()
+            page_rows = session.execute(
+                select(
+                    Document.id.label("document_id"),
+                    Document.downloaded_at.label("downloaded_at"),
+                    Document.source_url.label("source_url"),
+                    DocumentPageText.page_number.label("page_number"),
+                    DocumentPageText.text_content.label("text_content"),
+                )
+                .join(DocumentPageText, DocumentPageText.document_id == Document.id)
+                .where(Document.tender_id == tender.id)
+                .order_by(Document.downloaded_at.desc(), DocumentPageText.page_number.asc())
+            ).all()
+            fact_rows = session.execute(
+                select(
+                    Document.id.label("document_id"),
+                    Document.downloaded_at.label("downloaded_at"),
+                    Document.source_url.label("source_url"),
+                    ExtractedFact.page_from.label("page_from"),
+                    ExtractedFact.source_snippet.label("source_snippet"),
+                )
+                .join(ExtractedFact, ExtractedFact.document_id == Document.id)
+                .where(
+                    Document.tender_id == tender.id,
+                    ExtractedFact.source_snippet.is_not(None),
+                    ExtractedFact.source_snippet != "",
+                )
+                .order_by(Document.downloaded_at.desc(), ExtractedFact.created_at.asc())
+            ).all()
+            import_cost = self._build_import_cost_estimator(
+                tender=tender,
+                organization_name=resolved_organization_name,
+                documents=documents,
+                page_rows=page_rows,
+                fact_rows=fact_rows,
+            )
+            return self._build_pricing_intelligence(
+                tender=tender,
+                organization_name=resolved_organization_name,
+                window_months=window_months,
+                benchmark=benchmark,
+                import_cost=import_cost,
+            )
+
+    def get_intelligence_overview(
+        self,
+        tender_id_or_external_id: str,
+        *,
+        workspace_context: WorkspaceContext,
+        organization_name: str | None = None,
+        window_months: int = 24,
+    ) -> ProductIntelligenceOverviewResponse:
+        pricing = self.get_pricing_intelligence(
+            tender_id_or_external_id,
+            workspace_context=workspace_context,
+            organization_name=organization_name,
+            window_months=window_months,
+        )
+        tender_detail = self.get_tender(tender_id_or_external_id, workspace_context=workspace_context)
+        return self._build_intelligence_overview(
+            tender_detail=tender_detail,
+            pricing=pricing,
+            window_months=window_months,
+        )
+
+    def get_risk_radar(
+        self,
+        tender_id_or_external_id: str,
+        *,
+        workspace_context: WorkspaceContext,
+    ) -> ProductRiskRadarResponse:
+        detail = self.get_tender(tender_id_or_external_id, workspace_context=workspace_context)
+        with self._session_manager.session() as session:
+            tender = self._get_tender(session, tender_id_or_external_id)
+            fact_rows = session.execute(
+                select(
+                    ExtractedFact.fact_name.label("fact_name"),
+                    ExtractedFact.source_snippet.label("source_snippet"),
+                    ExtractedFact.page_from.label("page_from"),
+                    Document.title.label("document_title"),
+                )
+                .join(Document, Document.id == ExtractedFact.document_id)
+                .where(
+                    Document.tender_id == tender.id,
+                    ExtractedFact.source_snippet.is_not(None),
+                    ExtractedFact.source_snippet != "",
+                )
                 .order_by(ExtractedFact.confidence.desc(), ExtractedFact.created_at.asc())
             ).all()
-
-        parsed_documents = [document for document in documents if document.text_extraction_status in {"completed", "completed_partial"}]
-        coverage_status, extraction_completeness = self._classify_risk_radar_coverage(
-            documents_total=len(documents),
-            documents_parsed=len(parsed_documents),
-            facts_count=len(facts),
-        )
-
-        risk_signals: list[ProductRiskRadarSignalItem] = []
-        evidence_items: list[ProductRiskRadarEvidenceItem] = []
-        warnings: list[str] = []
-
-        signal_defs = [
-            ("plazo_corto", "Plazo corto para preparar oferta", self._build_deadline_signal(tender)),
-            ("garantia", "Garantia detectada", self._build_fact_signal(documents, facts, "guarantee_amount", "guarantee_type")),
-            ("multa_penalidad", "Penalidades o multas detectadas", self._build_fact_signal(documents, facts, "penalty_clause")),
-            ("criterio_evaluacion", "Criterio de evaluacion sensible", self._build_fact_signal(documents, facts, "evaluation_criterion")),
-        ]
-
-        analyzed_signal_types: list[str] = []
-        missing_signal_types: list[str] = []
-        for signal_type, title, result in signal_defs:
-            analyzed_signal_types.append(signal_type)
-            if result is None:
-                missing_signal_types.append(signal_type)
-                continue
-            signal, evidence = self._materialize_risk_signal(
-                signal_type=signal_type,
-                title=title,
-                result=result,
-            )
-            risk_signals.append(signal)
-            evidence_items.extend(evidence)
-
-        if coverage_status != "sufficient":
-            risk_signals.append(
-                ProductRiskRadarSignalItem(
-                    signal_type="cobertura_documental",
-                    title="Cobertura documental limitada",
-                    severity="medium" if documents else "insufficient",
-                    status="observed",
-                    summary=(
-                        "La cobertura documental es parcial; las senales observadas pueden ser incompletas."
-                        if documents
-                        else "No hay documentos visibles suficientes para sostener un analisis de riesgo confiable."
-                    ),
-                    evidence_ids=[],
-                )
-            )
-            warnings.append(
-                "La cobertura documental es parcial o incompleta; el radar no puede descartar riesgos no extraidos."
-            )
-
-        if not documents:
-            warnings.append("No hay documentos visibles para este tender en el contrato actual.")
-        elif not parsed_documents:
-            warnings.append("Hay documentos visibles, pero ninguno aparece parseado en la cobertura actual.")
-
-        if not risk_signals:
-            risk_level = "insufficient" if coverage_status != "sufficient" else "low"
-        else:
-            severity_order = {"insufficient": 3, "high": 2, "medium": 1, "low": 0}
-            risk_level = max(risk_signals, key=lambda item: severity_order.get(item.severity, -1)).severity
-
-        return ProductRiskRadarResponse(
-            meta={
-                "generated_at": datetime.now(UTC).isoformat(),
-                "tender_id": tender.external_id,
-                "tender_title": tender.title,
-                "organization_name": organization_name,
-            },
-            risk_summary=ProductRiskRadarSummary(
-                level=risk_level,
-                observed_signals=len([item for item in risk_signals if item.status == "observed"]),
-                high_signals=len([item for item in risk_signals if item.severity == "high"]),
-                medium_signals=len([item for item in risk_signals if item.severity == "medium"]),
-                low_signals=len([item for item in risk_signals if item.severity == "low"]),
-            ),
-            risk_signals=risk_signals,
-            evidence=evidence_items,
-            coverage=ProductRiskRadarCoverage(
-                status=coverage_status,
-                documents_total=len(documents),
-                documents_parsed=len(parsed_documents),
-                extraction_completeness=extraction_completeness,
-                analyzed_signal_types=analyzed_signal_types,
-                missing_signal_types=missing_signal_types,
-            ),
-            warnings=warnings,
-            disclaimers=[
-                "El radar muestra senales operativas observadas; no prueba fraude ni causalidad.",
-                "Sin cobertura documental suficiente, el radar degrada a warnings en lugar de inventar conclusiones.",
-            ],
-            actions=ProductRiskRadarActions(
-                tender_href=f"/product-v2/#/tender/{tender.external_id}",
-                evidence_href=f"/product-v2/#/tender/{tender.external_id}?section=evidence",
-                graph_href=f"/graph-v1/?tender_id={tender.external_id}",
-            ),
-        )
+        return self._build_risk_radar_response(detail, fact_rows=fact_rows)
 
     def get_competitor_concentration(
         self,
+        tender_id_or_external_id: str,
         *,
-        tender_id: str | None,
-        organization_name: str | None,
-        window_months: int,
         workspace_context: WorkspaceContext,
+        organization_name: str | None = None,
+        window_months: int = 24,
     ) -> ProductCompetitorConcentrationResponse:
         del workspace_context
-        if not tender_id and not organization_name:
-            raise LookupError("competitor concentration requires tender_id or organization_name")
-
-        effective_window = max(1, min(window_months, 60))
-        cutoff_at = datetime.now(UTC) - timedelta(days=30 * effective_window)
-
         with self._session_manager.session() as session:
-            tender: Tender | None = None
-            tender_title: str | None = None
-            if tender_id:
-                tender = self._get_tender(session, tender_id)
-                tender_title = tender.title
-
-            effective_org_name = organization_name
-            if not effective_org_name and tender is not None:
-                effective_org_name = self._load_organization_name(session, tender.id)
-            normalized_org_name = self._normalize_name(effective_org_name)
-
-            awards = session.scalars(
-                select(SupplierAwardHistory)
-                .where(
-                    or_(
-                        SupplierAwardHistory.award_date.is_(None),
-                        SupplierAwardHistory.award_date >= cutoff_at,
-                    )
-                )
-                .order_by(SupplierAwardHistory.award_date.desc().nullslast(), SupplierAwardHistory.created_at.desc())
-            ).all()
-
-            filtered_awards = [
-                award
-                for award in awards
-                if not normalized_org_name
-                or self._normalize_name(award.buyer_name) == normalized_org_name
-                or self._normalize_name(award.buyer_normalized_name) == normalized_org_name
-            ]
-
-            supplier_bindings = self._load_competitor_supplier_bindings(session, filtered_awards)
-
-        grouped: dict[str, dict] = {}
-        awards_with_amount = 0
-        total_amount_uyu = 0.0
-        for award in filtered_awards:
-            supplier_tax_id = self._normalize_rut(award.supplier_tax_id)
-            supplier_key = supplier_tax_id or self._normalize_name(award.supplier_name) or f"award:{award.id}"
-            binding = supplier_bindings.get(supplier_key, {})
-            current = grouped.setdefault(
-                supplier_key,
-                {
-                    "supplier_view_id": binding.get("supplier_view_id"),
-                    "entity_id": binding.get("entity_id"),
-                    "supplier_tax_id": supplier_tax_id or None,
-                    "supplier_name": binding.get("supplier_name") or award.supplier_name or supplier_tax_id or "Proveedor sin nombre",
-                    "awards_count": 0,
-                    "amount_uyu": 0.0,
-                    "latest_award_at": None,
-                    "latest_source_url": None,
-                },
+            tender = self._get_tender(session, tender_id_or_external_id)
+            resolved_organization_name = organization_name or self._load_organization_name(session, tender.id)
+            benchmark = self._build_award_price_benchmark(
+                session,
+                tender=tender,
+                organization_name=resolved_organization_name,
+                window_months=window_months,
+                supplier_tax_id=None,
+                comparison_key=None,
             )
-            current["awards_count"] += 1
-            if award.amount_uyu is not None:
-                awards_with_amount += 1
-                amount_uyu = float(award.amount_uyu)
-                current["amount_uyu"] += amount_uyu
-                total_amount_uyu += amount_uyu
-            if current["latest_award_at"] is None or (award.award_date and award.award_date > current["latest_award_at"]):
-                current["latest_award_at"] = award.award_date
-                current["latest_source_url"] = award.source_url or award.award_document_url
-
-        total_awards = len(filtered_awards)
-        supplier_count = len(grouped)
-        awards_without_amount = total_awards - awards_with_amount
-        metric_basis = "amount" if total_amount_uyu > 0 else "count"
-
-        top_suppliers = sorted(
-            grouped.values(),
-            key=lambda item: (
-                item["amount_uyu"] if total_amount_uyu > 0 else item["awards_count"],
-                item["awards_count"],
-            ),
-            reverse=True,
-        )
-
-        for item in top_suppliers:
-            item["share_count_pct"] = (item["awards_count"] / total_awards) if total_awards else None
-            item["share_amount_pct"] = (item["amount_uyu"] / total_amount_uyu) if total_amount_uyu > 0 else None
-
-        top_1_share = self._supplier_share_sum(top_suppliers, metric_basis=metric_basis, count=1)
-        top_3_share = self._supplier_share_sum(top_suppliers, metric_basis=metric_basis, count=3)
-        top_5_share = self._supplier_share_sum(top_suppliers, metric_basis=metric_basis, count=5)
-        level = self._classify_concentration_level(
-            total_awards=total_awards,
-            supplier_count=supplier_count,
-            top_1_share=top_1_share,
-            top_3_share=top_3_share,
-        )
-        coverage_status = "sufficient" if total_awards >= 5 and supplier_count >= 3 else "partial" if total_awards > 0 else "insufficient"
-        amount_coverage_ratio = (awards_with_amount / total_awards) if total_awards else 0.0
-        warnings = self._competitor_concentration_warnings(
-            total_awards=total_awards,
-            supplier_count=supplier_count,
-            amount_coverage_ratio=amount_coverage_ratio,
-            organization_filter_applied=bool(normalized_org_name),
-        )
-
-        return ProductCompetitorConcentrationResponse(
-            meta={
-                "generated_at": datetime.now(UTC).isoformat(),
-                "tender_id": tender_id,
-                "tender_title": tender_title,
-                "organization_scope": effective_org_name or "Sin filtro de organismo",
-                "window_months": effective_window,
-            },
-            concentration_summary=ProductCompetitorConcentrationSummary(
-                level=level,
-                metric_basis=metric_basis,
-                total_awards_considered=total_awards,
-                total_amount_uyu=total_amount_uyu if total_amount_uyu > 0 else None,
-                supplier_count=supplier_count,
-                top_1_share=top_1_share,
-                top_3_share=top_3_share,
-                top_5_share=top_5_share,
-            ),
-            top_suppliers=[
-                ProductCompetitorConcentrationTopSupplierItem(
-                    supplier_view_id=item["supplier_view_id"],
-                    entity_id=item["entity_id"],
-                    supplier_tax_id=item["supplier_tax_id"],
-                    supplier_name=item["supplier_name"],
-                    awards_count=item["awards_count"],
-                    amount_uyu=item["amount_uyu"] if total_amount_uyu > 0 else None,
-                    share_amount_pct=item["share_amount_pct"],
-                    share_count_pct=item["share_count_pct"],
-                    latest_award_at=item["latest_award_at"],
-                    latest_source_url=item["latest_source_url"],
-                )
-                for item in top_suppliers[:10]
-            ],
-            coverage=ProductCompetitorConcentrationCoverage(
-                status=coverage_status if level != "insufficient" else "insufficient",
-                window_months=effective_window,
-                organization_filter_applied=bool(normalized_org_name),
-                amount_coverage_ratio=amount_coverage_ratio,
-                awards_with_amount=awards_with_amount,
-                awards_without_amount=awards_without_amount,
-            ),
-            warnings=warnings,
-            disclaimers=[
-                "La concentracion observada describe adjudicaciones historicas; no implica colusion ni irregularidad.",
-                "Sin filtro de organismo o con muestra chica, la lectura debe tomarse como referencia descriptiva y no concluyente.",
-            ],
-            actions=ProductCompetitorConcentrationActions(
-                product_href=f"/product-v2/#/tender/{tender_id}" if tender_id else None,
-                graph_href=f"/graph-v1/?tender_id={tender_id}" if tender_id else None,
-            ),
-        )
+            concentration = self._build_pricing_concentration_context(benchmark)
+            return self._build_competitor_concentration_response(
+                tender=tender,
+                organization_name=resolved_organization_name,
+                window_months=window_months,
+                benchmark=benchmark,
+                concentration=concentration,
+            )
 
     def get_taxonomy_tree(
         self,
@@ -2149,257 +2060,1341 @@ class ProductTenderQueryService:
             sources.append("operational_enrichment")
         return ProductSupplierEvidenceSummary(coverage=coverage, notes=notes, sources=sources)
 
+    def _build_award_price_benchmark(
+        self,
+        session,
+        *,
+        tender: Tender,
+        organization_name: str | None,
+        window_months: int,
+        supplier_tax_id: str | None,
+        comparison_key: str | None,
+    ) -> ProductAwardPriceBenchmarkResponse:
+        normalized_org = self._normalize_benchmark_name(organization_name)
+        normalized_supplier_tax_id = self._normalize_rut(supplier_tax_id)
+        normalized_window_months = max(1, min(window_months, 60))
+        cutoff = datetime.now(UTC) - timedelta(days=normalized_window_months * 30)
+        query_text = comparison_key or tender.title
+        query_tokens = self._award_benchmark_tokens(query_text)
+
+        stmt = (
+            select(SupplierAwardHistory)
+            .where(
+                SupplierAwardHistory.amount_uyu.is_not(None),
+                SupplierAwardHistory.award_date.is_not(None),
+                SupplierAwardHistory.award_date >= cutoff,
+            )
+            .order_by(SupplierAwardHistory.award_date.desc(), SupplierAwardHistory.created_at.desc())
+        )
+        if normalized_supplier_tax_id:
+            stmt = stmt.where(SupplierAwardHistory.supplier_tax_id == normalized_supplier_tax_id)
+
+        rows = session.scalars(stmt).all()
+        candidates: list[_AwardBenchmarkCandidate] = []
+        for row in rows:
+            same_organization = bool(
+                normalized_org
+                and self._normalize_benchmark_name(row.buyer_normalized_name or row.buyer_name) == normalized_org
+            )
+            overlap_count = len(query_tokens & self._award_benchmark_tokens(row.award_title))
+            if query_tokens:
+                include = overlap_count >= 2 or (same_organization and overlap_count >= 1)
+            else:
+                include = same_organization
+            if include:
+                candidates.append(
+                    _AwardBenchmarkCandidate(
+                        row=row,
+                        same_organization=same_organization,
+                        overlap_count=overlap_count,
+                    )
+                )
+
+        candidates.sort(
+            key=lambda item: (
+                item.same_organization,
+                item.overlap_count,
+                item.row.award_date or datetime.min.replace(tzinfo=UTC),
+            ),
+            reverse=True,
+        )
+        selected = candidates[:20]
+        sample_size = len(selected)
+        same_org_count = sum(1 for item in selected if item.same_organization)
+        strong_overlap_count = sum(1 for item in selected if item.overlap_count >= 2)
+
+        coverage = self._classify_award_benchmark_coverage(
+            sample_size=sample_size,
+            query_tokens=query_tokens,
+            same_org_count=same_org_count,
+            strong_overlap_count=strong_overlap_count,
+        )
+
+        warnings: list[str] = []
+        notes: list[str] = []
+        if query_tokens:
+            notes.append("Comparabilidad armada con coincidencia textual prudente entre el tender actual y adjudicaciones historicas.")
+        else:
+            warnings.append("No se detecto una clave minima de comparabilidad; el benchmark no puede considerarse fuerte.")
+        if normalized_org:
+            notes.append("Se priorizaron adjudicaciones del mismo organismo cuando estuvieron disponibles.")
+        else:
+            warnings.append("No se detecto organismo del tender; la comparabilidad por comprador queda degradada.")
+        if normalized_supplier_tax_id:
+            notes.append("La muestra fue filtrada por supplier_tax_id.")
+        if sample_size == 0:
+            warnings.append("No hay adjudicaciones historicas comparables suficientes en la ventana consultada.")
+        elif sample_size < 5:
+            warnings.append("Muestra historica acotada; usar como referencia orientativa, no como ancla fuerte.")
+        if normalized_org and sample_size and same_org_count < sample_size:
+            warnings.append("La muestra mezcla adjudicaciones de mas de un organismo.")
+        if coverage != "strong":
+            warnings.append("La comparabilidad es parcial o insuficiente; no usar este benchmark como recomendacion comercial fuerte.")
+
+        amounts = [float(item.row.amount_uyu) for item in selected if item.row.amount_uyu is not None]
+        reference = selected[0].row if selected else None
+        historical_series = [
+            ProductAwardPriceBenchmarkSeriesItem(
+                date=item.row.award_date,
+                award_price=float(item.row.amount_uyu),
+                supplier=item.row.supplier_name,
+                organization=item.row.buyer_name,
+                ocid=item.row.ocid,
+                source_url=item.row.source_url or item.row.award_document_url,
+            )
+            for item in selected
+            if item.row.amount_uyu is not None
+        ]
+
+        return ProductAwardPriceBenchmarkResponse(
+            meta=ProductAwardPriceBenchmarkMeta(
+                generated_at=datetime.now(UTC),
+                currency="UYU",
+                benchmark_scope="historical_awards",
+                window_months=normalized_window_months,
+                context_label=(comparison_key or tender.title or "Benchmark historico de adjudicaciones"),
+                tender_id=tender.external_id,
+                organization_name=organization_name,
+                comparison_key=comparison_key,
+            ),
+            benchmark_summary=ProductAwardPriceBenchmarkSummary(
+                sample_size=sample_size,
+                reference_award_price=float(reference.amount_uyu) if reference and reference.amount_uyu is not None else None,
+                min_price=min(amounts) if amounts else None,
+                median_price=float(statistics.median(amounts)) if amounts else None,
+                max_price=max(amounts) if amounts else None,
+                reference_supplier=reference.supplier_name if reference else None,
+                reference_organization=reference.buyer_name if reference else None,
+                data_quality=coverage,
+                comparability=coverage,
+            ),
+            historical_series=historical_series,
+            coverage=ProductAwardPriceBenchmarkCoverage(
+                coverage=coverage,
+                comparability=coverage,
+                sample_size=sample_size,
+                same_organization_matches=same_org_count,
+                notes=self._dedupe_text_values(notes),
+            ),
+            warnings=self._dedupe_text_values(warnings),
+            actions=ProductAwardPriceBenchmarkActions(
+                product_v2_href=f"/product-v2/#/tenders/{tender.external_id}",
+                supplier_v2_href=f"/supplier-v2/?rut={normalized_supplier_tax_id}&mode=live" if normalized_supplier_tax_id else None,
+            ),
+        )
+
+    def _build_import_cost_estimator(
+        self,
+        *,
+        tender: Tender,
+        organization_name: str | None,
+        documents: list[Document],
+        page_rows,
+        fact_rows,
+    ) -> ProductImportCostEstimatorResponse:
+        parsed_documents = sum(
+            1 for document in documents if document.text_extraction_status in {"completed", "completed_partial"}
+        )
+        matched_terms: set[str] = set()
+        ncm_codes: set[str] = set()
+        origin_countries: set[str] = set()
+        incoterms: set[str] = set()
+        candidates: list[_ImportCostReferenceCandidate] = []
+        seen_reference_signatures: set[tuple[str, int | None, float, str | None]] = set()
+
+        for row in page_rows:
+            self._collect_import_context_from_text(
+                snippet=row.text_content,
+                document_id=str(row.document_id),
+                page=row.page_number,
+                observed_at=row.downloaded_at,
+                source_url=row.source_url,
+                source_type="document_page_text",
+                matched_terms=matched_terms,
+                ncm_codes=ncm_codes,
+                origin_countries=origin_countries,
+                incoterms=incoterms,
+                candidates=candidates,
+                seen_reference_signatures=seen_reference_signatures,
+            )
+        for row in fact_rows:
+            self._collect_import_context_from_text(
+                snippet=row.source_snippet,
+                document_id=str(row.document_id),
+                page=row.page_from,
+                observed_at=row.downloaded_at,
+                source_url=row.source_url,
+                source_type="extracted_fact",
+                matched_terms=matched_terms,
+                ncm_codes=ncm_codes,
+                origin_countries=origin_countries,
+                incoterms=incoterms,
+                candidates=candidates,
+                seen_reference_signatures=seen_reference_signatures,
+            )
+
+        candidates.sort(
+            key=lambda item: (
+                item.observed_at or datetime.min.replace(tzinfo=UTC),
+                item.page or 0,
+                item.reference_value,
+            ),
+            reverse=True,
+        )
+        reference_series = [
+            ProductImportReferenceSeriesItem(
+                observed_at=item.observed_at,
+                reference_value=item.reference_value,
+                currency=item.currency,
+                incoterm=item.incoterm,
+                origin_country=item.origin_country,
+                document_id=item.document_id,
+                page=item.page,
+                snippet=self._compact_page_snippet(item.snippet, limit=220),
+                source_type=item.source_type,
+                source_url=item.source_url,
+            )
+            for item in candidates[:12]
+        ]
+
+        confidence = self._classify_import_cost_confidence(
+            sample_size=len(candidates),
+            parsed_documents=parsed_documents,
+            has_ncm=bool(ncm_codes),
+            has_origin=bool(origin_countries),
+            has_incoterm=bool(incoterms),
+        )
+        warnings: list[str] = []
+        coverage_notes: list[str] = []
+        if not documents:
+            warnings.append("No hay documentos asociados al tender para observar contexto importador.")
+        if documents and parsed_documents == 0:
+            warnings.append("Hay documentos, pero ninguno esta parseado; el proxy queda sin base textual observable.")
+        if not ncm_codes:
+            warnings.append("No se detecto NCM en el expediente actual.")
+        else:
+            coverage_notes.append("Se detectaron referencias de NCM dentro del expediente.")
+        if not origin_countries:
+            warnings.append("No se detecto pais de origen en la evidencia disponible.")
+        else:
+            coverage_notes.append("Se detectaron referencias de origen en la evidencia disponible.")
+        if not incoterms:
+            warnings.append("No se detectaron Incoterms en los documentos visibles.")
+        if not candidates:
+            warnings.append("No se observaron referencias monetarias en USD asociadas a contexto importador dentro del tender.")
+        elif len(candidates) < 2:
+            warnings.append("La muestra de referencias monetarias es acotada; usar solo como proxy exploratorio.")
+        if confidence != "strong":
+            warnings.append("Este slice expone contexto/proxy observado; no debe leerse como costo landed exacto ni cotizacion comercial.")
+
+        values = [item.reference_value for item in candidates]
+        average_value = statistics.fmean(values) if values else None
+
+        return ProductImportCostEstimatorResponse(
+            meta=ProductImportCostEstimatorMeta(
+                generated_at=datetime.now(UTC),
+                proxy_scope="tender_document_context",
+                tender_id=tender.external_id,
+                context_label=tender.title or "Import cost proxy",
+                organization_name=organization_name,
+                matching_basis="document_observed_import_context",
+                currency="USD",
+            ),
+            cost_proxy_summary=ProductImportCostProxySummary(
+                sample_size=len(candidates),
+                min_reference_value=min(values) if values else None,
+                median_reference_value=float(statistics.median(values)) if values else None,
+                average_reference_value=float(average_value) if average_value is not None else None,
+                max_reference_value=max(values) if values else None,
+                confidence=confidence,
+                matching_strength=confidence,
+                unit_label="observed_price_proxy",
+                origin_countries=sorted(origin_countries),
+                ncm_codes=sorted(ncm_codes),
+            ),
+            observed_import_context=ProductImportObservedContext(
+                item_label=tender.title or "Tender",
+                ncm_codes=sorted(ncm_codes),
+                origin_countries=sorted(origin_countries),
+                incoterms=sorted(incoterms),
+                matched_terms=sorted(matched_terms),
+                documents_considered=len(documents),
+                evidence_count=len(candidates),
+            ),
+            reference_series=reference_series,
+            coverage=ProductImportCostCoverage(
+                coverage=confidence,
+                matching_strength=confidence,
+                documents_considered=len(documents),
+                parsed_documents=parsed_documents,
+                matched_evidence_count=len(candidates),
+                notes=self._dedupe_text_values(coverage_notes),
+            ),
+            warnings=self._dedupe_text_values(warnings),
+            disclaimers=[
+                "Import cost estimator v1 expone contexto/proxy observado en el expediente; no representa costo landed exacto.",
+                "No sustituye liquidacion aduanera, cotizacion comercial ni calculo tributario completo.",
+                "La ausencia de NCM, origen o referencias USD reduce la confiabilidad del proxy.",
+            ],
+            actions=ProductImportCostActions(
+                product_v2_href=f"/product-v2/#/tenders/{tender.external_id}",
+                award_price_benchmark_href=f"/award-price-benchmark-v1/?tender_id={tender.external_id}&mode=live",
+            ),
+        )
+
+    def _build_pricing_intelligence(
+        self,
+        *,
+        tender: Tender,
+        organization_name: str | None,
+        window_months: int,
+        benchmark: ProductAwardPriceBenchmarkResponse,
+        import_cost: ProductImportCostEstimatorResponse,
+    ) -> ProductPricingIntelligenceResponse:
+        concentration = self._build_pricing_concentration_context(benchmark)
+        benchmark_coverage = benchmark.coverage.coverage
+        import_coverage = import_cost.coverage.coverage
+        confidence = self._classify_pricing_intelligence_confidence(
+            benchmark_coverage=benchmark_coverage,
+            import_coverage=import_coverage,
+            benchmark_sample_size=benchmark.benchmark_summary.sample_size,
+            import_sample_size=import_cost.cost_proxy_summary.sample_size,
+        )
+
+        warnings: list[str] = []
+        notes: list[str] = []
+        sources_used = ["award_price_benchmark", "import_cost_proxy"]
+        sources_missing: list[str] = []
+
+        if benchmark_coverage == "strong":
+            notes.append("El benchmark historico aporta una referencia principal usable para este tender.")
+        elif benchmark_coverage == "partial":
+            warnings.append("El benchmark historico es parcial; usarlo como ancla orientativa y no como precio objetivo.")
+        else:
+            warnings.append("No hay benchmark historico suficientemente comparable para sostener una lectura fuerte.")
+            sources_missing.append("benchmark_strong")
+
+        if import_coverage == "strong":
+            notes.append("El contexto importador observable refuerza la lectura de pricing con evidencia documental.")
+        elif import_coverage == "partial":
+            warnings.append("El proxy importador es parcial; sirve como contexto, no como costo real.")
+        else:
+            warnings.append("No hay suficiente contexto importador observable para reforzar la lectura de pricing.")
+            sources_missing.append("import_context_strong")
+
+        if benchmark_coverage == "strong" and import_coverage in {"partial", "insufficient"}:
+            notes.append("La lectura depende principalmente de benchmark historico; el contexto importador no alcanza para ajuste fuerte.")
+        if benchmark_coverage in {"partial", "insufficient"} and import_coverage == "strong":
+            notes.append("La lectura depende mas del contexto importador que del benchmark historico.")
+        if benchmark.benchmark_summary.sample_size and concentration.supplier_count <= 2:
+            warnings.append("La muestra comparable tiene pocos suppliers; la concentracion descriptiva puede sobrerreaccionar.")
+        if concentration.coverage != "insufficient":
+            sources_used.append("concentration_context")
+        else:
+            sources_missing.append("concentration_context")
+        if concentration.coverage == "high":
+            notes.append("La concentracion observada puede afectar la interpretacion del benchmark historico.")
+
+        pricing_notes = [
+            f"Fuentes usadas: {', '.join(sources_used)}.",
+            "No devuelve target price exacto ni recomendacion automatica de oferta.",
+        ]
+        pricing_notes.extend(notes)
+
+        return ProductPricingIntelligenceResponse(
+            meta=ProductPricingIntelligenceMeta(
+                generated_at=datetime.now(UTC),
+                tender_id=tender.external_id,
+                context_label=tender.title or "Pricing intelligence",
+                organization_name=organization_name,
+                window_months=max(1, min(window_months, 60)),
+                sources_used=sources_used,
+            ),
+            pricing_summary=ProductPricingSummary(
+                confidence=confidence,
+                sample_size=max(
+                    benchmark.benchmark_summary.sample_size,
+                    import_cost.cost_proxy_summary.sample_size,
+                ),
+                benchmark_min_price=benchmark.benchmark_summary.min_price,
+                benchmark_median_price=benchmark.benchmark_summary.median_price,
+                benchmark_max_price=benchmark.benchmark_summary.max_price,
+                benchmark_currency=benchmark.meta.currency,
+                import_proxy_min_value=import_cost.cost_proxy_summary.min_reference_value,
+                import_proxy_median_value=import_cost.cost_proxy_summary.median_reference_value,
+                import_proxy_max_value=import_cost.cost_proxy_summary.max_reference_value,
+                import_proxy_currency=import_cost.meta.currency,
+                comparability=benchmark.benchmark_summary.comparability,
+                notes=self._dedupe_text_values(pricing_notes),
+            ),
+            benchmark_context=ProductPricingBenchmarkContext(
+                coverage=benchmark.coverage.coverage,
+                sample_size=benchmark.benchmark_summary.sample_size,
+                same_organization_matches=benchmark.coverage.same_organization_matches,
+                reference_award_price=benchmark.benchmark_summary.reference_award_price,
+                currency=benchmark.meta.currency,
+                warnings=self._dedupe_text_values(benchmark.warnings),
+            ),
+            concentration_context=concentration,
+            import_cost_context=ProductPricingImportCostContext(
+                coverage=import_cost.coverage.coverage,
+                sample_size=import_cost.cost_proxy_summary.sample_size,
+                currency=import_cost.meta.currency,
+                origin_countries=import_cost.cost_proxy_summary.origin_countries,
+                ncm_codes=import_cost.cost_proxy_summary.ncm_codes,
+                warnings=self._dedupe_text_values(import_cost.warnings),
+            ),
+            coverage=ProductPricingCoverage(
+                coverage=confidence,
+                sources_available=sources_used,
+                sources_missing=sources_missing,
+                notes=self._dedupe_text_values(notes),
+            ),
+            warnings=self._dedupe_text_values(warnings),
+            disclaimers=[
+                "Pricing intelligence v1 resume contexto observable de pricing; no es un pricing engine.",
+                "No devuelve precio objetivo exacto ni recomendacion automatica de oferta final.",
+                "Las fuentes pueden tener cobertura parcial o contradicciones; leer siempre benchmark, concentracion e import proxy en conjunto.",
+            ],
+            actions=ProductPricingActions(
+                product_v2_href=f"/product-v2/#/tenders/{tender.external_id}",
+                award_price_benchmark_href=f"/award-price-benchmark-v1/?tender_id={tender.external_id}&mode=live",
+                import_cost_estimator_href=f"/import-cost-estimator-v1/?tender_id={tender.external_id}&mode=live",
+            ),
+        )
+
+    def _build_intelligence_overview(
+        self,
+        *,
+        tender_detail: ProductTenderDetailResponse,
+        pricing: ProductPricingIntelligenceResponse,
+        window_months: int,
+    ) -> ProductIntelligenceOverviewResponse:
+        benchmark = self._summarize_intelligence_benchmark(pricing)
+        concentration = ProductIntelligenceOverviewConcentration(
+            coverage=pricing.concentration_context.coverage,
+            level=pricing.concentration_context.coverage,
+            top_1_share=pricing.concentration_context.top_1_share,
+            top_3_share=pricing.concentration_context.top_3_share,
+            supplier_count=pricing.concentration_context.supplier_count,
+            notes=list(pricing.concentration_context.notes),
+        )
+        import_cost = self._summarize_intelligence_import_cost(pricing)
+        risk = self._summarize_intelligence_risk(tender_detail)
+        coverage = self._classify_intelligence_overview_coverage(
+            pricing_coverage=pricing.coverage.coverage,
+            risk_coverage=risk.coverage,
+        )
+        observable_overview = self._build_observable_intelligence_overview(
+            tender_detail=tender_detail,
+            pricing=pricing,
+            benchmark=benchmark,
+            concentration=concentration,
+            import_cost=import_cost,
+            risk=risk,
+            coverage=coverage,
+            window_months=window_months,
+        )
+        actions = self._adapt_observable_actions(observable_overview)
+        deep_links = self._adapt_observable_deep_links(observable_overview)
+
+        warnings = self._dedupe_text_values([*pricing.warnings, *risk.notes])
+        disclaimers = self._dedupe_text_values(
+            [
+                *pricing.disclaimers,
+                "Esta vista compone seÃ±ales observables y coverage disponible; no reemplaza criterio comercial ni legal.",
+            ]
+        )
+        opportunity_notes = self._dedupe_text_values(
+            [
+                *pricing.pricing_summary.notes,
+                "Los links profundos permiten abrir cada slice sin duplicar toda su UI dentro de product-v2.",
+            ]
+        )
+        if pricing.pricing_summary.confidence == "strong":
+            opportunity_summary = "Hay suficiente contexto observable para una primera lectura unificada de pricing, benchmark y coverage."
+        elif pricing.pricing_summary.confidence == "partial":
+            opportunity_summary = "La oportunidad muestra seÃ±ales utiles, pero parte del contexto sigue incompleto y conviene profundizar en los slices aislados."
+        else:
+            opportunity_summary = "La oportunidad todavia no tiene coverage suficiente para una lectura fuerte; se muestran solo seÃ±ales parciales."
+
+        context_query_parts = [
+            ("tender_id", tender_detail.id),
+            ("organization_name", pricing.meta.organization_name or ""),
+            ("window_months", str(max(1, min(window_months, 60)))),
+            ("mode", "live"),
+        ]
+        context_query = "&".join(f"{key}={value}" for key, value in context_query_parts if value)
+
+        return ProductIntelligenceOverviewResponse(
+            meta=ProductIntelligenceOverviewMeta(
+                generated_at=datetime.now(UTC),
+                tender_id=tender_detail.id,
+                organization_name=pricing.meta.organization_name,
+                window_months=max(1, min(window_months, 60)),
+                context_label=pricing.meta.context_label,
+                sources_used=list(pricing.meta.sources_used),
+            ),
+            opportunity_overview=ProductIntelligenceOverviewOpportunity(
+                confidence=observable_overview.confidence_level,
+                summary=observable_overview.summary,
+                notes=list(observable_overview.notes),
+            ),
+            pricing_intelligence=ProductIntelligenceOverviewPricing(
+                confidence=pricing.pricing_summary.confidence,
+                reference_range_min=pricing.pricing_summary.benchmark_min_price,
+                reference_range_median=pricing.pricing_summary.benchmark_median_price,
+                reference_range_max=pricing.pricing_summary.benchmark_max_price,
+                currency=pricing.pricing_summary.benchmark_currency,
+                sample_size=pricing.pricing_summary.sample_size,
+                notes=list(pricing.pricing_summary.notes),
+            ),
+            award_price_benchmark=benchmark,
+            risk_radar=risk,
+            competitor_concentration=concentration,
+            import_cost_proxy=import_cost,
+            coverage=coverage,
+            warnings=[warning.message for warning in observable_overview.warnings],
+            disclaimers=[disclaimer.message for disclaimer in observable_overview.disclaimers],
+            actions=actions,
+            deep_links=deep_links,
+        )
+
+    def _build_observable_intelligence_overview(
+        self,
+        *,
+        tender_detail: ProductTenderDetailResponse,
+        pricing: ProductPricingIntelligenceResponse,
+        benchmark: ProductIntelligenceOverviewBenchmark,
+        concentration: ProductIntelligenceOverviewConcentration,
+        import_cost: ProductIntelligenceOverviewImportCost,
+        risk: ProductIntelligenceOverviewRisk,
+        coverage: ProductIntelligenceOverviewCoverage,
+        window_months: int,
+    ) -> ObservableIntelligenceOverview:
+        opportunity_summary = ObservableIntelligenceLanguage.overview_summary(
+            pricing.pricing_summary.confidence,
+            strong_subject="Hay suficiente contexto observable para una primera lectura unificada.",
+            partial_subject="Hay contexto observable parcial y conviene profundizar en los slices aislados.",
+            insufficient_subject="El contexto observable sigue siendo insuficiente para una lectura firme; se muestran solo señales parciales.",
+        )
+
+        context_query_parts = [
+            ("tender_id", tender_detail.id),
+            ("organization_name", pricing.meta.organization_name or ""),
+            ("window_months", str(max(1, min(window_months, 60)))),
+            ("mode", "live"),
+        ]
+        context_query = "&".join(f"{key}={value}" for key, value in context_query_parts if value)
+
+        opportunity_summary = ObservableIntelligenceSummaryBuilder.build_overview_summary(
+            coverage_level=coverage.coverage,
+            confidence_level=pricing.pricing_summary.confidence,
+            warning_count=len(self._dedupe_text_values([*pricing.warnings, *risk.notes])),
+            signal_count=len(risk.key_signals),
+            has_visible_evidence=risk.coverage in {"strong", "partial"},
+            insufficiency_markers=ObservableIntelligenceNotes.count_markers(len(coverage.sources_missing)),
+            strong_subject="Hay suficiente contexto observable para una primera lectura unificada.",
+            partial_subject="Hay contexto observable parcial y conviene profundizar en los slices aislados.",
+            insufficient_subject="El contexto observable sigue siendo insuficiente para una lectura firme; se muestran solo senales parciales.",
+        )
+
+        return ObservableIntelligenceBuilder.build_intelligence_overview(
+            summary=opportunity_summary,
+            confidence_level=coverage.coverage,
+            notes=[
+                *pricing.pricing_summary.notes,
+                ObservableIntelligenceLanguage.drilldown_note(),
+            ],
+            coverage=ObservableIntelligenceBuilder.build_coverage_summary(
+                coverage=coverage.coverage,
+                sources_available=coverage.sources_available,
+                sources_missing=coverage.sources_missing,
+                notes=coverage.notes,
+            ),
+            warnings=ObservableIntelligenceBuilder.build_warnings([*pricing.warnings, *risk.notes]),
+            disclaimers=ObservableIntelligenceBuilder.build_disclaimers(
+                [
+                    *pricing.disclaimers,
+                    ObservableIntelligenceLanguage.complementary_disclaimer(),
+                ]
+            ),
+            actions=[
+                ObservableIntelligenceBuilder.build_action(
+                    key="product_v2",
+                    label=ObservableIntelligenceLanguage.open_context_label("product-v2"),
+                    href=f"/product-v2/#/tender/{tender_detail.id}",
+                ),
+                ObservableIntelligenceBuilder.build_action(
+                    key="graph_v1",
+                    label=ObservableIntelligenceLanguage.open_context_label("graph-v1"),
+                    href=f"/graph-v1/?tender_id={tender_detail.id}",
+                ),
+            ],
+            deep_links=[
+                ObservableIntelligenceBuilder.build_deep_link(
+                    key="pricing_intelligence",
+                    label=ObservableIntelligenceLanguage.open_detail_label("pricing"),
+                    href=f"/pricing-intelligence-v1/?{context_query}",
+                ),
+                ObservableIntelligenceBuilder.build_deep_link(
+                    key="award_price_benchmark",
+                    label=ObservableIntelligenceLanguage.open_detail_label("benchmark historico"),
+                    href=f"/award-price-benchmark-v1/?{context_query}",
+                ),
+                ObservableIntelligenceBuilder.build_deep_link(
+                    key="risk_radar",
+                    label=ObservableIntelligenceLanguage.open_detail_label("radar de riesgo"),
+                    href=f"/risk-radar-v2/?tender_id={tender_detail.id}&mode=live",
+                ),
+                ObservableIntelligenceBuilder.build_deep_link(
+                    key="competitor_concentration",
+                    label=ObservableIntelligenceLanguage.open_detail_label("concentracion descriptiva"),
+                    href=f"/competitor-concentration-v1/?tender_id={tender_detail.id}&organization_name={pricing.meta.organization_name or ''}&window_months={max(1, min(window_months, 60))}&mode=live",
+                ),
+                ObservableIntelligenceBuilder.build_deep_link(
+                    key="import_cost_estimator",
+                    label=ObservableIntelligenceLanguage.open_detail_label("proxy de importacion"),
+                    href=f"/import-cost-estimator-v1/?tender_id={tender_detail.id}&mode=live",
+                ),
+            ],
+            blocks=[
+                ObservableIntelligenceBuilder.build_insight_block(
+                    key="pricing_intelligence",
+                    title="Pricing intelligence",
+                    confidence=pricing.pricing_summary.confidence,
+                    coverage=pricing.coverage.coverage,
+                    summary=self._build_observable_pricing_summary(pricing),
+                    notes=pricing.pricing_summary.notes,
+                ),
+                ObservableIntelligenceBuilder.build_insight_block(
+                    key="award_price_benchmark",
+                    title="Award price benchmark",
+                    confidence=benchmark.coverage,
+                    coverage=benchmark.coverage,
+                    summary=self._build_observable_benchmark_summary(benchmark),
+                    notes=benchmark.notes,
+                ),
+                self._build_observable_risk_block(tender_detail=tender_detail, risk=risk),
+                ObservableIntelligenceBuilder.build_insight_block(
+                    key="competitor_concentration",
+                    title="Competitor concentration",
+                    confidence=concentration.coverage,
+                    coverage=concentration.coverage,
+                    summary=self._build_observable_concentration_summary(concentration),
+                    notes=concentration.notes,
+                ),
+                ObservableIntelligenceBuilder.build_insight_block(
+                    key="import_cost_proxy",
+                    title="Import cost proxy",
+                    confidence=import_cost.confidence,
+                    coverage=import_cost.coverage,
+                    summary=self._build_observable_import_summary(import_cost),
+                    notes=import_cost.notes,
+                ),
+            ],
+        )
+
+    def _build_observable_pricing_summary(
+        self,
+        pricing: ProductPricingIntelligenceResponse,
+    ) -> str:
+        if pricing.pricing_summary.confidence == "strong":
+            return "Hay benchmark historico e import proxy suficientes para una lectura inicial de pricing."
+        if pricing.pricing_summary.confidence == "partial":
+            return "La lectura de pricing es util, pero parte del contexto comparable sigue incompleto."
+        return "La lectura de pricing todavia es insuficiente para una referencia fuerte."
+
+    def _build_observable_benchmark_summary(
+        self,
+        benchmark: ProductIntelligenceOverviewBenchmark,
+    ) -> str:
+        if benchmark.sample_size:
+            return f"El benchmark resume {benchmark.sample_size} adjudicaciones comparables observadas."
+        return "No hay adjudicaciones comparables suficientes para un benchmark util."
+
+    def _build_observable_concentration_summary(
+        self,
+        concentration: ProductIntelligenceOverviewConcentration,
+    ) -> str:
+        if concentration.supplier_count:
+            return (
+                f"La lectura descriptiva cubre {concentration.supplier_count} suppliers visibles "
+                f"y una participacion top-1 de {concentration.top_1_share:.0%}."
+            )
+        return "No hay universo comparable suficiente para leer concentracion con confianza."
+
+    def _build_observable_import_summary(
+        self,
+        import_cost: ProductIntelligenceOverviewImportCost,
+    ) -> str:
+        if import_cost.sample_size:
+            return f"El proxy importador usa {import_cost.sample_size} referencias documentales observadas."
+        return "No se detecto contexto importador suficiente para usar como proxy."
+
+    def _build_observable_risk_block(
+        self,
+        *,
+        tender_detail: ProductTenderDetailResponse,
+        risk: ProductIntelligenceOverviewRisk,
+    ):
+        signals: list[ObservableSignal] = []
+        days_to_deadline = None
+        if tender_detail.published_at and tender_detail.deadline:
+            days_to_deadline = max(
+                0,
+                int((tender_detail.deadline - tender_detail.published_at).total_seconds() // 86400),
+            )
+        if days_to_deadline is not None and days_to_deadline <= 10:
+            signals.append(
+                ObservableIntelligenceBuilder.build_signal(
+                    code="plazo_corto",
+                    label="Plazo corto",
+                    summary="El plazo entre publicacion y cierre es corto para una lectura comoda del expediente.",
+                    severity="medium",
+                    evidence=ObservableIntelligenceBuilder.build_evidence_reference(
+                        source_label="Calendario del tender",
+                    ),
+                )
+            )
+        if tender_detail.coverage_summary.documents_total == 0:
+            signals.append(
+                ObservableIntelligenceBuilder.build_signal(
+                    code="sin_cobertura_documental",
+                    label="Sin cobertura documental",
+                    summary="No hay documentos visibles para sostener una lectura documental mas firme.",
+                    severity="medium",
+                    evidence=ObservableIntelligenceBuilder.build_evidence_reference(
+                        source_label="Coverage documental",
+                    ),
+                )
+            )
+        elif tender_detail.coverage_summary.documents_pending or tender_detail.coverage_summary.extraction_completeness in {"none", "partial"}:
+            signals.append(
+                ObservableIntelligenceBuilder.build_signal(
+                    code="cobertura_documental_incompleta",
+                    label="Cobertura documental incompleta",
+                    summary="Todavia hay documentos pendientes o extraccion parcial dentro del expediente.",
+                    severity="medium",
+                    evidence=ObservableIntelligenceBuilder.build_evidence_reference(
+                        source_label="Coverage documental",
+                    ),
+                )
+            )
+        return ObservableIntelligenceBuilder.build_insight_block(
+            key="risk_radar",
+            title="Risk radar",
+            confidence=risk.coverage,
+            coverage=risk.coverage,
+            summary=self._build_observable_risk_summary(risk),
+            notes=risk.notes,
+            signals=signals,
+        )
+
+    def _build_observable_risk_summary(
+        self,
+        risk: ProductIntelligenceOverviewRisk,
+    ) -> str:
+        if risk.coverage == "strong":
+            return "La lectura de riesgo operativo se apoya en coverage documental suficiente."
+        if risk.coverage == "partial":
+            return "La lectura de riesgo operativo es parcial y se apoya en coverage documental incompleto."
+        return "La lectura de riesgo operativo sigue dominada por faltantes de coverage."
+
+    def _adapt_observable_actions(
+        self,
+        overview: ObservableIntelligenceOverview,
+    ) -> ProductIntelligenceOverviewActions:
+        lookup = {action.key: action.href for action in overview.actions}
+        return ProductIntelligenceOverviewActions(
+            product_v2_href=lookup.get("product_v2"),
+            graph_v1_href=lookup.get("graph_v1"),
+        )
+
+    def _adapt_observable_deep_links(
+        self,
+        overview: ObservableIntelligenceOverview,
+    ) -> ProductIntelligenceOverviewDeepLinks:
+        lookup = {link.key: link.href for link in overview.deep_links}
+        return ProductIntelligenceOverviewDeepLinks(
+            pricing_intelligence_href=lookup.get("pricing_intelligence"),
+            award_price_benchmark_href=lookup.get("award_price_benchmark"),
+            risk_radar_href=lookup.get("risk_radar"),
+            competitor_concentration_href=lookup.get("competitor_concentration"),
+            import_cost_estimator_href=lookup.get("import_cost_estimator"),
+        )
+
+    def _summarize_intelligence_benchmark(
+        self,
+        pricing: ProductPricingIntelligenceResponse,
+    ) -> ProductIntelligenceOverviewBenchmark:
+        notes = list(pricing.benchmark_context.warnings)
+        if pricing.benchmark_context.reference_award_price is None:
+            notes.append("No hay referencia puntual adjudicada en el contexto actual.")
+        return ProductIntelligenceOverviewBenchmark(
+            coverage=pricing.benchmark_context.coverage,
+            sample_size=pricing.benchmark_context.sample_size,
+            median_price=pricing.pricing_summary.benchmark_median_price,
+            currency=pricing.benchmark_context.currency,
+            notes=self._dedupe_text_values(notes),
+        )
+
+    def _summarize_intelligence_import_cost(
+        self,
+        pricing: ProductPricingIntelligenceResponse,
+    ) -> ProductIntelligenceOverviewImportCost:
+        notes = list(pricing.import_cost_context.warnings)
+        if not notes and pricing.import_cost_context.coverage == "insufficient":
+            notes.append(ObservableIntelligenceNotes.missing_context_note("contexto importador observable"))
+        return ProductIntelligenceOverviewImportCost(
+            coverage=pricing.import_cost_context.coverage,
+            confidence=pricing.import_cost_context.coverage,
+            reference_min=pricing.pricing_summary.import_proxy_min_value,
+            reference_median=pricing.pricing_summary.import_proxy_median_value,
+            reference_max=pricing.pricing_summary.import_proxy_max_value,
+            currency=pricing.pricing_summary.import_proxy_currency,
+            sample_size=pricing.import_cost_context.sample_size,
+            notes=self._dedupe_text_values(notes),
+        )
+
+    def _summarize_intelligence_risk(
+        self,
+        tender_detail: ProductTenderDetailResponse,
+    ) -> ProductIntelligenceOverviewRisk:
+        raw_strength = tender_detail.coverage_summary.evidence_strength or "low"
+        coverage = "insufficient"
+        if raw_strength in {"high", "strong"}:
+            coverage = "strong"
+        elif raw_strength in {"medium", "partial"}:
+            coverage = "partial"
+        key_signals: list[str] = []
+        if tender_detail.coverage_summary.documents_pending:
+            key_signals.append("documents_pending")
+        if tender_detail.coverage_summary.extraction_completeness in {"none", "partial"}:
+            key_signals.append("partial_extraction")
+        key_signals.extend(tender_detail.coverage_summary.important_gaps[:2])
+        notes = list(tender_detail.coverage_summary.important_gaps)
+        if not notes:
+            notes.append(ObservableIntelligenceNotes.no_observed_signal_note("riesgos operativos"))
+        level = "insufficient"
+        if coverage == "strong" and not tender_detail.coverage_summary.important_gaps:
+            level = "low"
+        elif coverage == "strong":
+            level = "medium"
+        elif coverage == "partial":
+            level = "medium"
+        return ProductIntelligenceOverviewRisk(
+            coverage=coverage,
+            level=level,
+            key_signals=self._dedupe_text_values(key_signals),
+            notes=self._dedupe_text_values(notes),
+        )
+
+    def _classify_intelligence_overview_coverage(
+        self,
+        *,
+        pricing_coverage: str,
+        risk_coverage: str,
+    ) -> ProductIntelligenceOverviewCoverage:
+        sources_available = ["pricing_intelligence"]
+        sources_missing: list[str] = []
+        notes: list[str] = []
+        if pricing_coverage in {"strong", "partial"}:
+            sources_available.append("award_price_benchmark")
+        else:
+            sources_missing.append("award_price_benchmark")
+            notes.append(ObservableIntelligenceNotes.limited_comparability_note("benchmark historico"))
+        if risk_coverage in {"strong", "partial"}:
+            sources_available.append("risk_summary")
+        else:
+            sources_missing.append("risk_summary")
+            notes.append(ObservableIntelligenceNotes.insufficient_note("coverage documental"))
+        if pricing_coverage == "strong" and risk_coverage in {"strong", "partial"}:
+            coverage = "strong"
+        elif pricing_coverage in {"strong", "partial"} or risk_coverage in {"strong", "partial"}:
+            coverage = "partial"
+        else:
+            coverage = "insufficient"
+        return ProductIntelligenceOverviewCoverage(
+            coverage=coverage,
+            sources_available=sources_available,
+            sources_missing=sources_missing,
+            notes=self._dedupe_text_values(notes),
+        )
+
+    def _build_risk_radar_response(
+        self,
+        tender_detail: ProductTenderDetailResponse,
+        *,
+        fact_rows,
+    ) -> ProductRiskRadarResponse:
+        coverage_strength = tender_detail.coverage_summary.evidence_strength
+        coverage_status = "incompleta"
+        if coverage_strength == "high":
+            coverage_status = "suficiente"
+        elif coverage_strength in {"medium", "partial"} or tender_detail.coverage_summary.documents_parsed:
+            coverage_status = "parcial"
+
+        reason_codes: list[str] = []
+        snippet = None
+        page_from = None
+        source_label = None
+        for row in fact_rows:
+            fact_name = str(row.fact_name or "").lower()
+            if "guarantee" in fact_name or "garantia" in fact_name:
+                reason_codes.append("garantia")
+            elif "penalty" in fact_name or "multa" in fact_name or "penal" in fact_name:
+                reason_codes.append("multa_penalidad")
+            elif "evaluation" in fact_name or "criterion" in fact_name or "criterio" in fact_name:
+                reason_codes.append("criterio_evaluacion")
+            if not snippet and row.source_snippet:
+                snippet = row.source_snippet
+                page_from = row.page_from
+                source_label = row.document_title
+        for fact in tender_detail.key_facts:
+            fact_type = (fact.fact_type or "").lower()
+            if "guarantee" in fact_type or "garantia" in fact_type:
+                reason_codes.append("garantia")
+            elif "penalty" in fact_type or "multa" in fact_type or "penal" in fact_type:
+                reason_codes.append("multa_penalidad")
+            elif "evaluation" in fact_type or "criterion" in fact_type or "criterio" in fact_type:
+                reason_codes.append("criterio_evaluacion")
+            if not snippet and fact.snippet:
+                snippet = fact.snippet
+                page_from = fact.page_from
+                source_label = fact.document_title
+        days_to_deadline = None
+        if tender_detail.published_at and tender_detail.deadline:
+            days_to_deadline = max(0, int((tender_detail.deadline - tender_detail.published_at).total_seconds() // 86400))
+            if days_to_deadline <= 10:
+                reason_codes.append("plazo_corto")
+        if tender_detail.coverage_summary.documents_pending or tender_detail.coverage_summary.extraction_completeness in {"none", "partial"}:
+            reason_codes.append("evidencia_incompleta")
+        reason_codes = self._dedupe_text_values(reason_codes)
+
+        weights = {
+            "plazo_corto": 22,
+            "garantia": 18,
+            "multa_penalidad": 18,
+            "criterio_evaluacion": 14,
+            "evidencia_incompleta": 24,
+        }
+        score = sum(weights.get(code, 10) for code in reason_codes)
+        if coverage_status == "parcial":
+            score += 8
+        elif coverage_status == "incompleta":
+            score += 18
+        score = max(0, min(score, 100))
+        primary_risk_type = reason_codes[0] if reason_codes else "evidencia_incompleta"
+        if score >= 75:
+            severity = "alta"
+        elif score >= 45:
+            severity = "media"
+        else:
+            severity = "baja"
+        warnings = list(tender_detail.coverage_summary.important_gaps)
+        if days_to_deadline is not None and days_to_deadline <= 10:
+            warnings.append("El plazo entre publicacion y cierre es corto para una lectura comoda del expediente.")
+        if not snippet:
+            snippet = "No se detecto evidencia puntual suficiente; la lectura se apoya en coverage documental y faltantes visibles."
+            source_label = "Coverage documental"
+        item = ProductRiskRadarItem(
+            tender_id=tender_detail.id,
+            tender_title=tender_detail.title,
+            org_name=tender_detail.org_name,
+            published_at=tender_detail.published_at,
+            deadline_at=tender_detail.deadline,
+            risk_score=score,
+            primary_risk_type=primary_risk_type,
+            severity=severity,
+            coverage_status=coverage_status,
+            traceability=ProductRiskRadarTraceability(
+                reason_codes=reason_codes or ["evidencia_incompleta"],
+                best_snippet=snippet,
+                source_label=source_label,
+                page_from=page_from,
+            ),
+            warnings=self._dedupe_text_values(warnings),
+        )
+        return ProductRiskRadarResponse(
+            fetched_at=datetime.now(UTC),
+            items=[item],
+            warnings=self._dedupe_text_values(warnings),
+            disclaimers=[
+                "Risk radar v2 resume seÃ±ales operativas observables y coverage documental; no implica fraude, corrupcion ni causalidad.",
+                "Si la cobertura es parcial o incompleta, la lectura se debe tomar como exploratoria.",
+            ],
+        )
+
+    def _build_competitor_concentration_response(
+        self,
+        *,
+        tender: Tender,
+        organization_name: str | None,
+        window_months: int,
+        benchmark: ProductAwardPriceBenchmarkResponse,
+        concentration: ProductPricingConcentrationContext,
+    ) -> ProductCompetitorConcentrationResponse:
+        coverage = concentration.coverage
+        if coverage == "high":
+            level = "alta"
+            data_strength = "fuerte"
+        elif coverage == "medium":
+            level = "media"
+            data_strength = "parcial"
+        else:
+            level = "insuficiente"
+            data_strength = "debil"
+        ranking = [
+            ProductCompetitorRankingItem(
+                supplier_name=item.supplier,
+                wins=item.awards_count,
+                share=item.share_amount_pct if item.share_amount_pct else item.share_count_pct,
+                last_award_at=benchmark.historical_series[index].date if index < len(benchmark.historical_series) else None,
+                dominance_signal="alta" if (item.share_amount_pct if item.share_amount_pct else item.share_count_pct) >= 0.5 else "media" if (item.share_amount_pct if item.share_amount_pct else item.share_count_pct) >= 0.25 else "baja",
+            )
+            for index, item in enumerate(concentration.top_suppliers)
+        ]
+        recurring = ranking[0] if ranking else None
+        org_scope = organization_name or "Universo observado"
+        commercial_warnings = list(concentration.notes)
+        if benchmark.coverage.coverage != "strong":
+            commercial_warnings.append("La muestra comparable no es lo suficientemente fuerte como para leer estructura competitiva con alta confianza.")
+        if concentration.supplier_count <= 2:
+            commercial_warnings.append("El universo visible tiene pocos suppliers; la lectura de concentracion puede sobrerreaccionar.")
+        product_reading = ProductCompetitorProductReading(
+            historical_fact=(
+                f"Se observaron {benchmark.benchmark_summary.sample_size} adjudicaciones comparables y {concentration.supplier_count} suppliers visibles."
+                if benchmark.benchmark_summary.sample_size
+                else "No hay adjudicaciones comparables suficientes para una lectura descriptiva fuerte."
+            ),
+            interpretative_signal=(
+                "La concentracion observada describe reparto visible de adjudicaciones, no estructura completa de mercado."
+            ),
+            commercial_warning=(
+                "La lectura sirve como contexto competitivo; no implica irregularidad ni coordinacion anticompetitiva por si sola."
+            ),
+        )
+        return ProductCompetitorConcentrationResponse(
+            meta=ProductCompetitorConcentrationMeta(
+                generated_at=datetime.now(UTC),
+                analysis_period=f"ultimos {max(1, min(window_months, 60))} meses",
+                category=tender.title or "Tender",
+                organization_scope=org_scope,
+            ),
+            concentration_summary=ProductCompetitorConcentrationSummary(
+                concentration_level=level,
+                recurring_winner=recurring.supplier_name if recurring else None,
+                recurring_winner_share=recurring.share if recurring else 0.0,
+                recurring_winner_wins=recurring.wins if recurring else 0,
+                total_awards_analyzed=benchmark.benchmark_summary.sample_size,
+                data_strength=data_strength,
+            ),
+            competitor_ranking=ranking,
+            dependency_hotspots=[
+                ProductDependencyHotspotItem(
+                    organization=org_scope,
+                    category=tender.title or "Tender",
+                    top_supplier=recurring.supplier_name,
+                    top_supplier_share=recurring.share,
+                    warning="La concentracion observada se apoya solo en adjudicaciones comparables visibles en esta ventana.",
+                )
+                for recurring in ranking[:1]
+            ],
+            product_reading=product_reading,
+            commercial_warnings=self._dedupe_text_values(commercial_warnings),
+            disclaimers=[
+                "La concentracion historica observada no constituye prueba de coordinacion anticompetitiva ni irregularidad.",
+                "Describe solo el universo comparable visible bajo los filtros actuales y puede degradar a parcial o insuficiente.",
+            ],
+        )
+
+    def _build_pricing_concentration_context(
+        self,
+        benchmark: ProductAwardPriceBenchmarkResponse,
+    ) -> ProductPricingConcentrationContext:
+        if not benchmark.historical_series:
+            return ProductPricingConcentrationContext(
+                coverage="insufficient",
+                sample_size=0,
+                supplier_count=0,
+                top_1_share=0.0,
+                top_3_share=0.0,
+                notes=["No hay muestra historica comparable suficiente para describir concentracion."],
+                top_suppliers=[],
+            )
+
+        by_supplier: dict[str, dict[str, float | int | None | str]] = {}
+        total_amount = 0.0
+        total_count = 0
+        for item in benchmark.historical_series:
+            supplier = item.supplier or "Proveedor sin nombre"
+            record = by_supplier.setdefault(
+                supplier,
+                {
+                    "supplier": supplier,
+                    "awards_count": 0,
+                    "amount_uyu": 0.0,
+                },
+            )
+            record["awards_count"] = int(record["awards_count"] or 0) + 1
+            if item.award_price is not None:
+                record["amount_uyu"] = float(record["amount_uyu"] or 0.0) + float(item.award_price)
+                total_amount += float(item.award_price)
+            total_count += 1
+
+        ranked = sorted(
+            by_supplier.values(),
+            key=lambda row: (float(row["amount_uyu"] or 0.0), int(row["awards_count"] or 0)),
+            reverse=True,
+        )
+        top_suppliers = [
+            ProductPricingConcentrationTopSupplier(
+                supplier=str(row["supplier"]),
+                awards_count=int(row["awards_count"] or 0),
+                amount_uyu=float(row["amount_uyu"] or 0.0) if total_amount else None,
+                share_amount_pct=(float(row["amount_uyu"] or 0.0) / total_amount) if total_amount else 0.0,
+                share_count_pct=(int(row["awards_count"] or 0) / total_count) if total_count else 0.0,
+            )
+            for row in ranked[:5]
+        ]
+        top_1_share = top_suppliers[0].share_amount_pct if top_suppliers else 0.0
+        top_3_share = sum(item.share_amount_pct for item in top_suppliers[:3])
+        if total_count < 3 or len(ranked) < 2:
+            coverage = "insufficient"
+        elif top_1_share >= 0.6 or top_3_share >= 0.9:
+            coverage = "high"
+        else:
+            coverage = "medium"
+
+        notes = []
+        if coverage == "high":
+            notes.append("La muestra comparable esta concentrada en pocos suppliers visibles.")
+        elif coverage == "medium":
+            notes.append("La muestra comparable muestra concentracion descriptiva moderada.")
+        else:
+            notes.append("La muestra comparable es demasiado chica para leer concentracion con confianza.")
+
+        return ProductPricingConcentrationContext(
+            coverage=coverage,
+            sample_size=total_count,
+            supplier_count=len(ranked),
+            top_1_share=top_1_share,
+            top_3_share=top_3_share,
+            notes=notes,
+            top_suppliers=top_suppliers,
+        )
+
+    def _classify_pricing_intelligence_confidence(
+        self,
+        *,
+        benchmark_coverage: str,
+        import_coverage: str,
+        benchmark_sample_size: int,
+        import_sample_size: int,
+    ) -> str:
+        if benchmark_coverage == "strong" and benchmark_sample_size >= 5:
+            if import_coverage in {"strong", "partial"}:
+                return "strong"
+            return "partial"
+        if benchmark_coverage == "partial" or import_coverage == "partial":
+            return "partial"
+        if import_coverage == "strong" and import_sample_size >= 2:
+            return "partial"
+        return "insufficient"
+
+    def _collect_import_context_from_text(
+        self,
+        *,
+        snippet: str | None,
+        document_id: str,
+        page: int | None,
+        observed_at: datetime | None,
+        source_url: str | None,
+        source_type: str,
+        matched_terms: set[str],
+        ncm_codes: set[str],
+        origin_countries: set[str],
+        incoterms: set[str],
+        candidates: list[_ImportCostReferenceCandidate],
+        seen_reference_signatures: set[tuple[str, int | None, float, str | None]],
+    ) -> None:
+        text = (snippet or "").strip()
+        if not text:
+            return
+        normalized = self._normalize_import_context_text(text)
+        local_matched_terms: set[str] = set()
+        local_ncm_codes: set[str] = set()
+        local_incoterms: set[str] = set()
+        local_origin_countries: set[str] = set()
+
+        for keyword in IMPORT_CONTEXT_KEYWORDS:
+            if keyword in normalized:
+                local_matched_terms.add(keyword)
+        for raw_ncm in IMPORT_NCM_PATTERN.findall(text):
+            cleaned = raw_ncm.replace("-", ".")
+            if "." not in cleaned:
+                cleaned = f"{cleaned[:4]}.{cleaned[4:6]}.{cleaned[6:8]}"
+            local_ncm_codes.add(cleaned)
+            local_matched_terms.add("ncm")
+        for incoterm in IMPORT_CONTEXT_INCOTERMS:
+            if re.search(rf"\b{incoterm}\b", text, flags=re.IGNORECASE):
+                local_incoterms.add(incoterm)
+                local_matched_terms.add(incoterm.lower())
+        for pattern, display in IMPORT_CONTEXT_COUNTRIES.items():
+            if pattern in normalized:
+                local_origin_countries.add(display)
+                local_matched_terms.add("origen")
+
+        matched_terms.update(local_matched_terms)
+        ncm_codes.update(local_ncm_codes)
+        incoterms.update(local_incoterms)
+        origin_countries.update(local_origin_countries)
+
+        is_import_context = bool(
+            local_ncm_codes
+            or local_incoterms
+            or local_origin_countries
+            or local_matched_terms
+        )
+        if not is_import_context:
+            return
+
+        detected_origin = next(iter(sorted(local_origin_countries)), None)
+        detected_incoterm = next(iter(sorted(local_incoterms)), None)
+        for pattern in IMPORT_USD_PATTERNS:
+            for match in pattern.finditer(text):
+                amount = self._parse_import_amount(match.group(1))
+                if amount is None:
+                    continue
+                signature = (document_id, page, amount, detected_incoterm)
+                if signature in seen_reference_signatures:
+                    continue
+                seen_reference_signatures.add(signature)
+                candidates.append(
+                    _ImportCostReferenceCandidate(
+                        reference_value=amount,
+                        currency="USD",
+                        incoterm=detected_incoterm,
+                        origin_country=detected_origin,
+                        document_id=document_id,
+                        page=page,
+                        snippet=text,
+                        source_type=source_type,
+                        observed_at=observed_at,
+                        source_url=source_url,
+                    )
+                )
+
+    def _classify_import_cost_confidence(
+        self,
+        *,
+        sample_size: int,
+        parsed_documents: int,
+        has_ncm: bool,
+        has_origin: bool,
+        has_incoterm: bool,
+    ) -> str:
+        if parsed_documents == 0 or sample_size == 0:
+            return "insufficient"
+        if sample_size >= 2 and has_ncm and has_origin and has_incoterm:
+            return "strong"
+        return "partial"
+
+    def _normalize_import_context_text(self, value: str) -> str:
+        normalized = re.sub(r"\s+", " ", value.lower()).strip()
+        return normalized
+
+    def _parse_import_amount(self, raw_value: str | None) -> float | None:
+        if not raw_value:
+            return None
+        digits = str(raw_value).strip()
+        if not digits:
+            return None
+        cleaned = digits.replace(" ", "")
+        if "," in cleaned and "." in cleaned:
+            if cleaned.rfind(",") > cleaned.rfind("."):
+                cleaned = cleaned.replace(".", "").replace(",", ".")
+            else:
+                cleaned = cleaned.replace(",", "")
+        elif "." in cleaned:
+            parts = cleaned.split(".")
+            if len(parts) == 2 and len(parts[1]) == 3:
+                cleaned = "".join(parts)
+        elif "," in cleaned:
+            parts = cleaned.split(",")
+            if len(parts) == 2 and len(parts[1]) == 3:
+                cleaned = "".join(parts)
+            else:
+                cleaned = cleaned.replace(".", "").replace(",", ".")
+        try:
+            parsed = float(cleaned)
+        except ValueError:
+            return None
+        if parsed <= 0:
+            return None
+        return parsed
+
     def _is_product_rubro(self, value: str | None) -> bool:
         if not value:
             return False
         # Avoid surfacing procurement method codes as if they were product-grade rubros.
         return len(value.strip()) > 3 and " " in value.strip()
 
+    def _classify_award_benchmark_coverage(
+        self,
+        *,
+        sample_size: int,
+        query_tokens: set[str],
+        same_org_count: int,
+        strong_overlap_count: int,
+    ) -> str:
+        if sample_size < 2:
+            return "insufficient"
+        if query_tokens and sample_size >= 5 and same_org_count >= 3 and strong_overlap_count >= 3:
+            return "strong"
+        return "partial"
+
+    def _award_benchmark_tokens(self, value: str | None) -> set[str]:
+        normalized = re.sub(r"[^a-z0-9áéíóúñü ]+", " ", (value or "").lower())
+        return {
+            token
+            for token in normalized.split()
+            if len(token) >= 4 and token not in AWARD_BENCHMARK_STOP_WORDS
+        }
+
+    def _normalize_benchmark_name(self, value: str | None) -> str:
+        if not value:
+            return ""
+        return " ".join(str(value).upper().split())
+
+    def _dedupe_text_values(self, values: list[str]) -> list[str]:
+        return ObservableIntelligenceBuilder.dedupe_text_values(values)
+
     def _normalize_rut(self, value: str | None) -> str:
         if not value:
             return ""
         return "".join(ch for ch in str(value) if ch.isdigit())
-
-    def _normalize_name(self, value: str | None) -> str:
-        if not value:
-            return ""
-        return " ".join(str(value).strip().upper().split())
-
-    def _classify_award_benchmark_confidence(
-        self,
-        *,
-        sample_size: int,
-        organization_filter_applied: bool,
-    ) -> tuple[str, str]:
-        if sample_size == 0:
-            return "insufficient", "insufficient"
-        if organization_filter_applied and sample_size >= 5:
-            return "strong", "organization_scoped"
-        if sample_size >= 3:
-            return "partial", "contextual"
-        return "insufficient", "thin_sample"
-
-    def _award_benchmark_warnings(
-        self,
-        *,
-        sample_size: int,
-        organization_filter_applied: bool,
-        supplier_filter_applied: bool,
-    ) -> list[str]:
-        warnings: list[str] = []
-        if sample_size == 0:
-            warnings.append("No hay adjudicaciones observadas que cumplan el criterio actual.")
-            return warnings
-        if sample_size < 5:
-            warnings.append("La muestra historica es chica; usar el benchmark solo como referencia orientativa.")
-        if not organization_filter_applied:
-            warnings.append("No hay filtro exacto de organismo; la comparabilidad queda mas debil.")
-        if supplier_filter_applied:
-            warnings.append("El filtro por supplier achica la muestra y puede volverla menos representativa.")
-        return warnings
-
-    def _classify_risk_radar_coverage(
-        self,
-        *,
-        documents_total: int,
-        documents_parsed: int,
-        facts_count: int,
-    ) -> tuple[str, str]:
-        if documents_total == 0:
-            return "insufficient", "none"
-        if documents_parsed == 0:
-            return "insufficient", "low"
-        if documents_parsed < documents_total or facts_count == 0:
-            return "partial", "partial"
-        return "sufficient", "high"
-
-    def _build_deadline_signal(self, tender: Tender) -> dict | None:
-        if tender.published_at is None or tender.closing_at is None:
-            return None
-        lead_days = max(0, int((tender.closing_at - tender.published_at).total_seconds() // 86400))
-        if lead_days > 14:
-            return None
-        severity = "high" if lead_days <= 7 else "medium"
-        return {
-            "severity": severity,
-            "summary": f"El plazo entre publicacion y cierre es de {lead_days} dias corridos.",
-            "evidence": [
-                {
-                    "label": "Metadata del tender",
-                    "snippet": f"Publicado {tender.published_at.date()} y cierre {tender.closing_at.date()}.",
-                    "document_id": None,
-                    "document_title": None,
-                    "page_from": None,
-                    "page_to": None,
-                    "source_label": "Metadata tender",
-                    "source_url": None,
-                    "evidence_kind": "tender_dates",
-                }
-            ],
-        }
-
-    def _build_fact_signal(self, documents: list[Document], facts: list[ExtractedFact], *fact_names: str) -> dict | None:
-        matching = [fact for fact in facts if fact.fact_name in fact_names]
-        if not matching:
-            return None
-        strongest = matching[0]
-        severity = "high" if strongest.fact_name == "penalty_clause" else "medium"
-        summary = {
-            "guarantee_amount": "Se detecto una referencia a garantia economica o de mantenimiento de oferta.",
-            "guarantee_type": "Se detecto una garantia exigida en el pliego.",
-            "penalty_clause": "Se detecto una clausula de multas, penalidades o rescision.",
-            "evaluation_criterion": "Se detecto un criterio de evaluacion que conviene revisar manualmente.",
-        }.get(strongest.fact_name, "Se detecto una señal operativa relevante en la documentacion.")
-        return {
-            "severity": severity,
-            "summary": summary,
-            "evidence": [
-                self._fact_to_risk_evidence(documents, fact)
-                for fact in matching[:3]
-            ],
-        }
-
-    def _fact_to_risk_evidence(self, documents: list[Document], fact: ExtractedFact) -> dict:
-        document = next((item for item in documents if item.id == fact.document_id), None)
-        return {
-            "label": SUMMARY_FACT_LABELS.get(fact.fact_name, fact.fact_name),
-            "snippet": self._compact_page_snippet(fact.source_snippet, limit=220),
-            "document_id": str(fact.document_id),
-            "document_title": document.title if document else None,
-            "page_from": fact.page_from,
-            "page_to": fact.page_to,
-            "source_label": document.document_type if document else "document",
-            "source_url": document.source_url if document else None,
-            "evidence_kind": "extracted_fact",
-        }
-
-    def _materialize_risk_signal(
-        self,
-        *,
-        signal_type: str,
-        title: str,
-        result: dict,
-    ) -> tuple[ProductRiskRadarSignalItem, list[ProductRiskRadarEvidenceItem]]:
-        evidence_ids: list[str] = []
-        evidence_items: list[ProductRiskRadarEvidenceItem] = []
-        for index, evidence in enumerate(result.get("evidence", []), start=1):
-            evidence_id = f"{signal_type}:{index}"
-            evidence_ids.append(evidence_id)
-            evidence_items.append(
-                ProductRiskRadarEvidenceItem(
-                    evidence_id=evidence_id,
-                    signal_type=signal_type,
-                    label=evidence.get("label") or title,
-                    snippet=evidence.get("snippet"),
-                    document_id=evidence.get("document_id"),
-                    document_title=evidence.get("document_title"),
-                    page_from=evidence.get("page_from"),
-                    page_to=evidence.get("page_to"),
-                    source_label=evidence.get("source_label"),
-                    source_url=evidence.get("source_url"),
-                    evidence_kind=evidence.get("evidence_kind") or "context",
-                )
-            )
-        return (
-            ProductRiskRadarSignalItem(
-                signal_type=signal_type,
-                title=title,
-                severity=result.get("severity") or "medium",
-                status="observed",
-                summary=result.get("summary") or title,
-                evidence_ids=evidence_ids,
-            ),
-            evidence_items,
-        )
-
-    def _load_competitor_supplier_bindings(self, session, awards: list[SupplierAwardHistory]) -> dict[str, dict[str, str | None]]:
-        tax_ids = sorted({self._normalize_rut(award.supplier_tax_id) for award in awards if self._normalize_rut(award.supplier_tax_id)})
-        if not tax_ids:
-            return {}
-        rows = session.execute(
-            select(
-                SupplierView.id,
-                SupplierView.entity_id,
-                SupplierView.supplier_tax_id,
-                SupplierView.canonical_name,
-                EntityIdentifier.normalized_value,
-            )
-            .select_from(SupplierView)
-            .join(
-                EntityIdentifier,
-                and_(
-                    EntityIdentifier.entity_id == SupplierView.entity_id,
-                    EntityIdentifier.scheme_code == "rut_uy",
-                    EntityIdentifier.is_active.is_(True),
-                ),
-                isouter=True,
-            )
-            .where(
-                or_(
-                    SupplierView.supplier_tax_id.in_(tax_ids),
-                    EntityIdentifier.normalized_value.in_(tax_ids),
-                )
-            )
-        ).all()
-        bindings: dict[str, dict[str, str | None]] = {}
-        for row in rows:
-            for key in {self._normalize_rut(row.supplier_tax_id), self._normalize_rut(row.normalized_value)}:
-                if not key:
-                    continue
-                bindings[key] = {
-                    "supplier_view_id": str(row.id),
-                    "entity_id": str(row.entity_id),
-                    "supplier_name": row.canonical_name,
-                }
-        return bindings
-
-    def _supplier_share_sum(self, items: list[dict], *, metric_basis: str, count: int) -> float | None:
-        selected = items[:count]
-        if not selected:
-            return None
-        if metric_basis == "amount":
-            shares = [item.get("share_amount_pct") for item in selected if item.get("share_amount_pct") is not None]
-        else:
-            shares = [item.get("share_count_pct") for item in selected if item.get("share_count_pct") is not None]
-        return sum(shares) if shares else None
-
-    def _classify_concentration_level(
-        self,
-        *,
-        total_awards: int,
-        supplier_count: int,
-        top_1_share: float | None,
-        top_3_share: float | None,
-    ) -> str:
-        if total_awards < 5 or supplier_count < 3:
-            return "insufficient"
-        top1 = float(top_1_share or 0.0)
-        top3 = float(top_3_share or 0.0)
-        if top1 >= 0.6 or top3 >= 0.85:
-            return "high"
-        if top1 >= 0.4 or top3 >= 0.65:
-            return "medium"
-        return "low"
-
-    def _competitor_concentration_warnings(
-        self,
-        *,
-        total_awards: int,
-        supplier_count: int,
-        amount_coverage_ratio: float,
-        organization_filter_applied: bool,
-    ) -> list[str]:
-        warnings: list[str] = []
-        if total_awards == 0:
-            warnings.append("No hay adjudicaciones observadas para el criterio actual.")
-            return warnings
-        if total_awards < 5 or supplier_count < 3:
-            warnings.append("La muestra es chica para inferir una lectura robusta de concentracion.")
-        if not organization_filter_applied:
-            warnings.append("No hay filtro exacto de organismo; la lectura mezcla universos mas amplios.")
-        if amount_coverage_ratio < 0.8:
-            warnings.append("Una parte relevante de las adjudicaciones no tiene monto normalizado; la concentracion por monto es parcial.")
-        return warnings
 
     def _get_procurement_type_taxonomy(self) -> ProductTaxonomyTreeResponse:
         with self._session_manager.session() as session:

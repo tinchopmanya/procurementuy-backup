@@ -1,72 +1,111 @@
 (function initAwardPriceBenchmarkLabV1DataProvider() {
-  function readSearchParams() {
+  const DEFAULT_WINDOW_MONTHS = 24;
+
+  function getSearchParams() {
     return new URLSearchParams(window.location.search || "");
   }
 
-  function currentMode(explicitMode) {
-    if (explicitMode) return explicitMode;
-    const params = readSearchParams();
-    return params.get("mode") || "live";
+  function normalizeMode(mode) {
+    const normalized = String(mode || "").trim().toLowerCase();
+    if (normalized === "demo") return "demo";
+    if (normalized === "live") return "live";
+    return "live";
   }
 
-  function buildApiUrl(path) {
-    const params = readSearchParams();
-    const apiBase = (params.get("api_base") || "").replace(/\/$/, "");
-    return `${apiBase}${path}`;
+  function readContextFromLocation() {
+    const params = getSearchParams();
+    return {
+      mode: normalizeMode(params.get("mode")),
+      api_base: params.get("api_base") || "",
+      tender_id: params.get("tender_id") || params.get("tender_external_id") || "",
+      organization_name: params.get("organization_name") || "",
+      window_months: params.get("window_months") || String(DEFAULT_WINDOW_MONTHS),
+      supplier_tax_id: params.get("supplier_tax_id") || "",
+      comparison_key: params.get("comparison_key") || "",
+    };
   }
 
-  async function fetchJson(path) {
-    const response = await fetch(buildApiUrl(path), {
-      headers: { Accept: "application/json" },
+  function buildLiveUrl(context) {
+    const tenderId = String(context?.tender_id || "").trim();
+    if (!tenderId) {
+      throw new Error("Modo live requiere ?tender_id= o ?tender_external_id= para construir el benchmark.");
+    }
+
+    const params = new URLSearchParams();
+    params.set("tender_id", tenderId);
+
+    const organizationName = String(context?.organization_name || "").trim();
+    if (organizationName) params.set("organization_name", organizationName);
+
+    const windowMonths = Number.parseInt(String(context?.window_months || DEFAULT_WINDOW_MONTHS), 10);
+    params.set(
+      "window_months",
+      String(Number.isFinite(windowMonths) && windowMonths > 0 ? windowMonths : DEFAULT_WINDOW_MONTHS),
+    );
+
+    const supplierTaxId = String(context?.supplier_tax_id || "").trim();
+    if (supplierTaxId) params.set("supplier_tax_id", supplierTaxId);
+
+    const comparisonKey = String(context?.comparison_key || "").trim();
+    if (comparisonKey) params.set("comparison_key", comparisonKey);
+
+    const apiBase = String(context?.api_base || "").trim().replace(/\/+$/, "");
+    const endpointPath = `/api/v1/product/award-price-benchmark?${params.toString()}`;
+    return apiBase ? `${apiBase}${endpointPath}` : endpointPath;
+  }
+
+  async function getDemoPayload() {
+    const payload = window.AwardPriceBenchmarkLabV1MockData?.getDemoPayload?.();
+    if (!payload) {
+      throw new Error("Demo award price benchmark payload unavailable");
+    }
+    return payload;
+  }
+
+  async function getLivePayload(context) {
+    const response = await fetch(buildLiveUrl(context), {
+      headers: {
+        Accept: "application/json",
+      },
     });
+
     if (!response.ok) {
-      let detail = `HTTP ${response.status}`;
+      let detail = "";
       try {
         const payload = await response.json();
-        detail = payload?.detail?.detail || payload?.detail || detail;
-      } catch (_error) {
-        // noop
+        detail = payload?.detail?.detail || payload?.detail || payload?.message || "";
+      } catch (error) {
+        detail = "";
       }
-      throw new Error(String(detail));
+      const suffix = detail ? ` ${detail}` : "";
+      throw new Error(`Live award price benchmark request failed (${response.status}).${suffix}`);
     }
+
     return response.json();
   }
 
-  async function getAwardPriceBenchmarkData({ mode } = {}) {
-    const effectiveMode = currentMode(mode);
+  async function getAwardPriceBenchmarkData({ mode, context } = {}) {
+    const locationContext = readContextFromLocation();
+    const effectiveMode = normalizeMode(mode || locationContext.mode);
+    const effectiveContext = {
+      ...locationContext,
+      ...(context || {}),
+    };
+
     if (effectiveMode === "demo") {
-      const payload = window.AwardPriceBenchmarkLabV1MockData?.getDemoPayload?.();
-      if (!payload) {
-        throw new Error("Demo award price benchmark payload unavailable");
-      }
-      return payload;
+      return getDemoPayload();
     }
 
-    if (effectiveMode !== "live") {
-      throw new Error(`Unsupported award price benchmark mode: ${effectiveMode}`);
+    if (effectiveMode === "live") {
+      return getLivePayload(effectiveContext);
     }
 
-    const params = readSearchParams();
-    const tenderId = params.get("tender_id");
-    const organizationName = params.get("organization_name");
-    const supplierTaxId = params.get("supplier_tax_id");
-    const windowMonths = params.get("window_months") || "24";
-
-    if (!tenderId && !organizationName) {
-      throw new Error("Live benchmark requires ?tender_id=... or ?organization_name=...");
-    }
-
-    const query = new URLSearchParams();
-    if (tenderId) query.set("tender_id", tenderId);
-    if (organizationName) query.set("organization_name", organizationName);
-    if (supplierTaxId) query.set("supplier_tax_id", supplierTaxId);
-    query.set("window_months", windowMonths);
-
-    return fetchJson(`/api/v1/product/award-price-benchmark?${query.toString()}`);
+    throw new Error(`Unsupported award price benchmark mode: ${effectiveMode}`);
   }
 
   window.AwardPriceBenchmarkV1DataProvider = {
-    currentMode,
+    DEFAULT_WINDOW_MONTHS,
+    readContextFromLocation,
     getAwardPriceBenchmarkData,
   };
 })();

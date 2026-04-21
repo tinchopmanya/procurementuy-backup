@@ -17,8 +17,10 @@ PRODUCT_WEB_V2_DIR = Path(__file__).resolve().parents[2] / "product_web_v2"
 GRAPH_WEB_V1_DIR = Path(__file__).resolve().parents[2] / "graph_web_v1"
 SUPPLIER_WEB_V2_DIR = Path(__file__).resolve().parents[2] / "supplier_web_v2"
 AWARD_PRICE_BENCHMARK_LAB_V1_DIR = Path(__file__).resolve().parents[2] / "award_price_benchmark_lab_v1"
-RISK_RADAR_WEB_V2_DIR = Path(__file__).resolve().parents[2] / "risk_radar_web_v2"
 COMPETITOR_CONCENTRATION_LAB_V1_DIR = Path(__file__).resolve().parents[2] / "competitor_concentration_lab_v1"
+IMPORT_COST_ESTIMATOR_V1_DIR = Path(__file__).resolve().parents[2] / "import_cost_estimator_v1"
+PRICING_INTELLIGENCE_LAB_V1_DIR = Path(__file__).resolve().parents[2] / "pricing_intelligence_lab_v1"
+RISK_RADAR_WEB_V2_DIR = Path(__file__).resolve().parents[2] / "risk_radar_web_v2"
 
 
 def _render_shell(index_path: Path) -> HTMLResponse:
@@ -97,16 +99,8 @@ def create_app() -> FastAPI:
         application.mount(
             "/award-price-benchmark-v1",
             StaticFiles(directory=AWARD_PRICE_BENCHMARK_LAB_V1_DIR, html=True),
-            name="award-price-benchmark-v1",
+            name="award-price-benchmark-web-v1",
         )
-    if RISK_RADAR_WEB_V2_DIR.exists():
-        @application.get("/risk-radar-v2", include_in_schema=False)
-        @application.get("/risk-radar-v2/", include_in_schema=False)
-        @application.get("/risk-radar-v2/index.html", include_in_schema=False)
-        def risk_radar_shell_v2() -> HTMLResponse:
-            return _render_shell(RISK_RADAR_WEB_V2_DIR / "index.html")
-
-        application.mount("/risk-radar-v2", StaticFiles(directory=RISK_RADAR_WEB_V2_DIR, html=True), name="risk-radar-v2")
     if COMPETITOR_CONCENTRATION_LAB_V1_DIR.exists():
         @application.get("/competitor-concentration-v1", include_in_schema=False)
         @application.get("/competitor-concentration-v1/", include_in_schema=False)
@@ -117,7 +111,43 @@ def create_app() -> FastAPI:
         application.mount(
             "/competitor-concentration-v1",
             StaticFiles(directory=COMPETITOR_CONCENTRATION_LAB_V1_DIR, html=True),
-            name="competitor-concentration-v1",
+            name="competitor-concentration-web-v1",
+        )
+    if IMPORT_COST_ESTIMATOR_V1_DIR.exists():
+        @application.get("/import-cost-estimator-v1", include_in_schema=False)
+        @application.get("/import-cost-estimator-v1/", include_in_schema=False)
+        @application.get("/import-cost-estimator-v1/index.html", include_in_schema=False)
+        def import_cost_estimator_shell_v1() -> HTMLResponse:
+            return _render_shell(IMPORT_COST_ESTIMATOR_V1_DIR / "index.html")
+
+        application.mount(
+            "/import-cost-estimator-v1",
+            StaticFiles(directory=IMPORT_COST_ESTIMATOR_V1_DIR, html=True),
+            name="import-cost-estimator-web-v1",
+        )
+    if PRICING_INTELLIGENCE_LAB_V1_DIR.exists():
+        @application.get("/pricing-intelligence-v1", include_in_schema=False)
+        @application.get("/pricing-intelligence-v1/", include_in_schema=False)
+        @application.get("/pricing-intelligence-v1/index.html", include_in_schema=False)
+        def pricing_intelligence_shell_v1() -> HTMLResponse:
+            return _render_shell(PRICING_INTELLIGENCE_LAB_V1_DIR / "index.html")
+
+        application.mount(
+            "/pricing-intelligence-v1",
+            StaticFiles(directory=PRICING_INTELLIGENCE_LAB_V1_DIR, html=True),
+            name="pricing-intelligence-web-v1",
+        )
+    if RISK_RADAR_WEB_V2_DIR.exists():
+        @application.get("/risk-radar-v2", include_in_schema=False)
+        @application.get("/risk-radar-v2/", include_in_schema=False)
+        @application.get("/risk-radar-v2/index.html", include_in_schema=False)
+        def risk_radar_shell_v2() -> HTMLResponse:
+            return _render_shell(RISK_RADAR_WEB_V2_DIR / "index.html")
+
+        application.mount(
+            "/risk-radar-v2",
+            StaticFiles(directory=RISK_RADAR_WEB_V2_DIR, html=True),
+            name="risk-radar-web-v2",
         )
     return application
 

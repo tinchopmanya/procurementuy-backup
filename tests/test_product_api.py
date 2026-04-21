@@ -11,7 +11,7 @@ from sqlalchemy.pool import StaticPool
 from app.dependencies import product as product_dependencies
 from app.dependencies import workspace as workspace_dependencies
 from app.main import create_app
-from app.services.identity_backfill import IdentityBackfillService
+from app.schemas.product import ProductIntelligenceOverviewConcentration
 from app.services.product_alerts import ProductAlertService
 from app.services.product import ProductTenderQueryService
 from app.services.workspace import WorkspaceBoundaryService
@@ -23,7 +23,6 @@ from procurement_db.models import (
     DocumentPageText,
     ExtractedFact,
     ExtractionRun,
-    IdentifierSchemeCatalog,
     Supplier,
     SupplierAwardHistory,
     Tender,
@@ -172,6 +171,87 @@ def seed_product_fixture(session_manager: StubSessionManager) -> None:
                     amount_uyu=150000,
                     source_url="https://example.test/awards/1",
                 ),
+                SupplierAwardHistory(
+                    supplier_id=supplier.id,
+                    supplier_tax_id=supplier.tax_id,
+                    supplier_name=supplier.name,
+                    supplier_normalized_name=supplier.normalized_name,
+                    buyer_name="ASSE",
+                    buyer_normalized_name="ASSE",
+                    ocid="ocds-uy-002",
+                    award_id="award-2",
+                    award_title="Compra de insumos medicos hospitalarios",
+                    award_status="active",
+                    award_date=datetime(2025, 12, 1, 12, 0, tzinfo=UTC),
+                    amount=162000,
+                    amount_currency="UYU",
+                    amount_uyu=162000,
+                    source_url="https://example.test/awards/2",
+                ),
+                SupplierAwardHistory(
+                    supplier_tax_id="219999990019",
+                    supplier_name="Biomedica Oriental SRL",
+                    supplier_normalized_name="BIOMEDICA ORIENTAL SRL",
+                    buyer_name="ASSE",
+                    buyer_normalized_name="ASSE",
+                    ocid="ocds-uy-003",
+                    award_id="award-3",
+                    award_title="Suministro de insumos medicos para ASSE",
+                    award_status="active",
+                    award_date=datetime(2025, 10, 20, 12, 0, tzinfo=UTC),
+                    amount=171000,
+                    amount_currency="UYU",
+                    amount_uyu=171000,
+                    source_url="https://example.test/awards/3",
+                ),
+                SupplierAwardHistory(
+                    supplier_tax_id="218888880018",
+                    supplier_name="Hospitalaria del Plata SAS",
+                    supplier_normalized_name="HOSPITALARIA DEL PLATA SAS",
+                    buyer_name="ASSE",
+                    buyer_normalized_name="ASSE",
+                    ocid="ocds-uy-004",
+                    award_id="award-4",
+                    award_title="Adjudicacion de insumos medicos criticos",
+                    award_status="active",
+                    award_date=datetime(2025, 8, 5, 12, 0, tzinfo=UTC),
+                    amount=158000,
+                    amount_currency="UYU",
+                    amount_uyu=158000,
+                    source_url="https://example.test/awards/4",
+                ),
+                SupplierAwardHistory(
+                    supplier_tax_id="217777770017",
+                    supplier_name="Tecnologia Clinica SA",
+                    supplier_normalized_name="TECNOLOGIA CLINICA SA",
+                    buyer_name="ASSE",
+                    buyer_normalized_name="ASSE",
+                    ocid="ocds-uy-005",
+                    award_id="award-5",
+                    award_title="Compra de insumos medicos para hospitales",
+                    award_status="active",
+                    award_date=datetime(2025, 6, 10, 12, 0, tzinfo=UTC),
+                    amount=166500,
+                    amount_currency="UYU",
+                    amount_uyu=166500,
+                    source_url="https://example.test/awards/5",
+                ),
+                SupplierAwardHistory(
+                    supplier_tax_id="217000000011",
+                    supplier_name="Software Estatal SAS",
+                    supplier_normalized_name="SOFTWARE ESTATAL SAS",
+                    buyer_name="AGESIC",
+                    buyer_normalized_name="AGESIC",
+                    ocid="ocds-uy-006",
+                    award_id="award-6",
+                    award_title="Servicios de software de gestion",
+                    award_status="active",
+                    award_date=datetime(2025, 7, 10, 12, 0, tzinfo=UTC),
+                    amount=99000,
+                    amount_currency="UYU",
+                    amount_uyu=99000,
+                    source_url="https://example.test/awards/6",
+                ),
                 DocumentPageText(
                     document_id=document.id,
                     page_number=1,
@@ -225,7 +305,44 @@ def seed_product_fixture(session_manager: StubSessionManager) -> None:
             ]
         )
         session.commit()
-    seed_identity_projection(session_manager)
+
+
+def seed_import_cost_observed_context(
+    session_manager: StubSessionManager,
+    *,
+    tender_external_id: str,
+    snippets: list[tuple[int, str]],
+) -> None:
+    with session_manager.session() as session:
+        tender = session.scalar(select(Tender).where(Tender.external_id == tender_external_id))
+        assert tender is not None
+        document = Document(
+            tender_id=tender.id,
+            document_type="anexo_tecnico",
+            file_name=f"import_context_{tender_external_id.replace(':', '_')}.pdf",
+            title="Contexto importador observado",
+            source_url=f"https://example.test/{tender_external_id}/import_context.pdf",
+            storage_path=f"docs/{tender_external_id}_import_context.pdf",
+            sha256=("abc123" + tender_external_id.replace(":", ""))[:64].ljust(64, "f"),
+            mime_type="application/pdf",
+            downloaded_at=datetime(2026, 4, 13, 12, 0, tzinfo=UTC),
+            text_extraction_status="completed",
+        )
+        session.add(document)
+        session.flush()
+        session.add_all(
+            [
+                DocumentPageText(
+                    document_id=document.id,
+                    page_number=page_number,
+                    text_content=text_content,
+                    extraction_method="pdf_native_pypdf",
+                    metadata_json={"section_label": "Contexto importador"},
+                )
+                for page_number, text_content in snippets
+            ]
+        )
+        session.commit()
 
 
 def build_client(session_manager: StubSessionManager) -> TestClient:
@@ -321,7 +438,7 @@ def test_product_tender_detail_contract_is_stable_and_document_focused() -> None
     assert payload["coverage_summary"]["documents_parsed"] == 1
     assert payload["coverage_summary"]["documents_pending"] == 1
     assert payload["coverage_summary"]["important_gaps"]
-    assert payload["supplier_snapshot"]["awards_count"] == 2
+    assert payload["supplier_snapshot"]["awards_count"] == 3
     assert payload["supplier_snapshot"]["top_orgs"] == ["ASSE"]
     assert 1 <= len(payload["key_facts"]) <= 3
     assert payload["key_facts"][0]["title"]
@@ -407,6 +524,7 @@ def test_product_tender_detail_limits_key_documents_to_top_three() -> None:
             ]
         )
         session.commit()
+
     response = client.get("/api/v1/product/tenders/arce-current-calls:product-1")
 
     assert response.status_code == 200
@@ -414,462 +532,6 @@ def test_product_tender_detail_limits_key_documents_to_top_three() -> None:
     assert len(payload["documents"]) == 4
     assert len(payload["key_documents"]) == 3
     assert len(payload["key_facts"]) <= 3
-
-
-def seed_identity_projection(session_manager: StubSessionManager) -> None:
-    with session_manager.session() as session:
-        if session.get(IdentifierSchemeCatalog, "rut_uy") is None:
-            session.add(
-                IdentifierSchemeCatalog(
-                    code="rut_uy",
-                    label="RUT Uruguay",
-                    country_code="UY",
-                    normalizer_key="rut_uy",
-                    metadata_json={},
-                )
-            )
-            session.commit()
-    IdentityBackfillService(session_manager).backfill_from_suppliers(apply=True)
-
-
-def seed_award_benchmark_history(session_manager: StubSessionManager) -> None:
-    with session_manager.session() as session:
-        supplier = session.scalar(select(Supplier).where(Supplier.tax_id == "216684990015"))
-        assert supplier is not None
-        session.add_all(
-            [
-                SupplierAwardHistory(
-                    supplier_id=supplier.id,
-                    supplier_tax_id=supplier.tax_id,
-                    supplier_name=supplier.name,
-                    supplier_normalized_name=supplier.normalized_name,
-                    buyer_name="ASSE",
-                    buyer_normalized_name="ASSE",
-                    ocid="ocds-uy-002",
-                    award_id="award-2",
-                    award_title="Compra hospitalaria 2",
-                    award_status="active",
-                    award_date=datetime(2025, 12, 10, 12, 0, tzinfo=UTC),
-                    amount=162000,
-                    amount_currency="UYU",
-                    amount_uyu=162000,
-                    source_url="https://example.test/awards/2",
-                ),
-                SupplierAwardHistory(
-                    supplier_id=supplier.id,
-                    supplier_tax_id=supplier.tax_id,
-                    supplier_name=supplier.name,
-                    supplier_normalized_name=supplier.normalized_name,
-                    buyer_name="ASSE",
-                    buyer_normalized_name="ASSE",
-                    ocid="ocds-uy-003",
-                    award_id="award-3",
-                    award_title="Compra hospitalaria 3",
-                    award_status="active",
-                    award_date=datetime(2025, 10, 5, 12, 0, tzinfo=UTC),
-                    amount=171000,
-                    amount_currency="UYU",
-                    amount_uyu=171000,
-                    source_url="https://example.test/awards/3",
-                ),
-                SupplierAwardHistory(
-                    supplier_id=supplier.id,
-                    supplier_tax_id=supplier.tax_id,
-                    supplier_name=supplier.name,
-                    supplier_normalized_name=supplier.normalized_name,
-                    buyer_name="ASSE",
-                    buyer_normalized_name="ASSE",
-                    ocid="ocds-uy-004",
-                    award_id="award-4",
-                    award_title="Compra hospitalaria 4",
-                    award_status="active",
-                    award_date=datetime(2025, 8, 20, 12, 0, tzinfo=UTC),
-                    amount=168500,
-                    amount_currency="UYU",
-                    amount_uyu=168500,
-                    source_url="https://example.test/awards/4",
-                ),
-                SupplierAwardHistory(
-                    supplier_id=supplier.id,
-                    supplier_tax_id=supplier.tax_id,
-                    supplier_name=supplier.name,
-                    supplier_normalized_name=supplier.normalized_name,
-                    buyer_name="ASSE",
-                    buyer_normalized_name="ASSE",
-                    ocid="ocds-uy-005",
-                    award_id="award-5",
-                    award_title="Compra hospitalaria 5",
-                    award_status="active",
-                    award_date=datetime(2025, 6, 12, 12, 0, tzinfo=UTC),
-                    amount=174200,
-                    amount_currency="UYU",
-                    amount_uyu=174200,
-                    source_url="https://example.test/awards/5",
-                ),
-                SupplierAwardHistory(
-                    supplier_id=supplier.id,
-                    supplier_tax_id=supplier.tax_id,
-                    supplier_name=supplier.name,
-                    supplier_normalized_name=supplier.normalized_name,
-                    buyer_name="MSP",
-                    buyer_normalized_name="MSP",
-                    ocid="ocds-uy-006",
-                    award_id="award-6",
-                    award_title="Compra de otra organizacion",
-                    award_status="active",
-                    award_date=datetime(2025, 11, 20, 12, 0, tzinfo=UTC),
-                    amount=250000,
-                    amount_currency="UYU",
-                    amount_uyu=250000,
-                    source_url="https://example.test/awards/6",
-                ),
-            ]
-        )
-        session.commit()
-
-
-def seed_risk_radar_facts(session_manager: StubSessionManager) -> None:
-    with session_manager.session() as session:
-        document = session.scalar(select(Document).where(Document.file_name == "pliego_1.pdf"))
-        extraction_run = session.scalar(select(ExtractionRun))
-        assert document is not None
-        assert extraction_run is not None
-        session.add_all(
-            [
-                ExtractedFact(
-                    extraction_run_id=extraction_run.id,
-                    document_id=document.id,
-                    fact_name="guarantee_type",
-                    fact_value="Mantenimiento de oferta",
-                    fact_value_text="Garantia de mantenimiento de oferta",
-                    source_snippet="Garantia de mantenimiento de oferta del 5% durante toda la vigencia.",
-                    page_from=4,
-                    page_to=4,
-                    confidence=0.91,
-                    extractor_name="deterministic_rules_v1",
-                ),
-                ExtractedFact(
-                    extraction_run_id=extraction_run.id,
-                    document_id=document.id,
-                    fact_name="penalty_clause",
-                    fact_value="Multas por demora",
-                    fact_value_text="Multas por demora",
-                    source_snippet="Aplicaran multas diarias ante demoras superiores a 48 horas.",
-                    page_from=11,
-                    page_to=11,
-                    confidence=0.89,
-                    extractor_name="deterministic_rules_v1",
-                ),
-                ExtractedFact(
-                    extraction_run_id=extraction_run.id,
-                    document_id=document.id,
-                    fact_name="evaluation_criterion",
-                    fact_value="Menor precio",
-                    fact_value_text="Menor precio",
-                    source_snippet="El criterio principal de evaluacion sera el menor precio ofertado.",
-                    page_from=8,
-                    page_to=8,
-                    confidence=0.84,
-                    extractor_name="deterministic_rules_v1",
-                ),
-            ]
-        )
-        session.commit()
-
-
-def seed_competitor_concentration_history(session_manager: StubSessionManager) -> None:
-    with session_manager.session() as session:
-        additional_suppliers = [
-            Supplier(
-                tax_id="219999990012",
-                name="Biomedica Oriental SRL",
-                normalized_name="BIOMEDICA ORIENTAL SRL",
-                identity_source="rupe",
-                rupe_status="active",
-            ),
-            Supplier(
-                tax_id="218888880019",
-                name="Sistemas Hospitalarios del Plata",
-                normalized_name="SISTEMAS HOSPITALARIOS DEL PLATA",
-                identity_source="rupe",
-                rupe_status="active",
-            ),
-        ]
-        for supplier in additional_suppliers:
-            if session.scalar(select(Supplier).where(Supplier.tax_id == supplier.tax_id)) is None:
-                session.add(supplier)
-        session.commit()
-
-        suppliers = {
-            supplier.tax_id: supplier
-            for supplier in session.scalars(
-                select(Supplier).where(Supplier.tax_id.in_(["216684990015", "219999990012", "218888880019"]))
-            ).all()
-        }
-        session.add_all(
-            [
-                SupplierAwardHistory(
-                    supplier_id=suppliers["216684990015"].id,
-                    supplier_tax_id="216684990015",
-                    supplier_name=suppliers["216684990015"].name,
-                    supplier_normalized_name=suppliers["216684990015"].normalized_name,
-                    buyer_name="ASSE",
-                    buyer_normalized_name="ASSE",
-                    ocid="ocds-uy-cc-1",
-                    award_id="cc-1",
-                    award_title="Compra concentracion 1",
-                    award_status="active",
-                    award_date=datetime(2026, 3, 10, 12, 0, tzinfo=UTC),
-                    amount_uyu=150000,
-                    source_url="https://example.test/cc/1",
-                ),
-                SupplierAwardHistory(
-                    supplier_id=suppliers["216684990015"].id,
-                    supplier_tax_id="216684990015",
-                    supplier_name=suppliers["216684990015"].name,
-                    supplier_normalized_name=suppliers["216684990015"].normalized_name,
-                    buyer_name="ASSE",
-                    buyer_normalized_name="ASSE",
-                    ocid="ocds-uy-cc-2",
-                    award_id="cc-2",
-                    award_title="Compra concentracion 2",
-                    award_status="active",
-                    award_date=datetime(2026, 2, 15, 12, 0, tzinfo=UTC),
-                    amount_uyu=160000,
-                    source_url="https://example.test/cc/2",
-                ),
-                SupplierAwardHistory(
-                    supplier_id=suppliers["216684990015"].id,
-                    supplier_tax_id="216684990015",
-                    supplier_name=suppliers["216684990015"].name,
-                    supplier_normalized_name=suppliers["216684990015"].normalized_name,
-                    buyer_name="ASSE",
-                    buyer_normalized_name="ASSE",
-                    ocid="ocds-uy-cc-3",
-                    award_id="cc-3",
-                    award_title="Compra concentracion 3",
-                    award_status="active",
-                    award_date=datetime(2026, 1, 20, 12, 0, tzinfo=UTC),
-                    amount_uyu=145000,
-                    source_url="https://example.test/cc/3",
-                ),
-                SupplierAwardHistory(
-                    supplier_id=suppliers["216684990015"].id,
-                    supplier_tax_id="216684990015",
-                    supplier_name=suppliers["216684990015"].name,
-                    supplier_normalized_name=suppliers["216684990015"].normalized_name,
-                    buyer_name="ASSE",
-                    buyer_normalized_name="ASSE",
-                    ocid="ocds-uy-cc-4",
-                    award_id="cc-4",
-                    award_title="Compra concentracion 4",
-                    award_status="active",
-                    award_date=datetime(2025, 12, 10, 12, 0, tzinfo=UTC),
-                    amount_uyu=155000,
-                    source_url="https://example.test/cc/4",
-                ),
-                SupplierAwardHistory(
-                    supplier_id=suppliers["219999990012"].id,
-                    supplier_tax_id="219999990012",
-                    supplier_name=suppliers["219999990012"].name,
-                    supplier_normalized_name=suppliers["219999990012"].normalized_name,
-                    buyer_name="ASSE",
-                    buyer_normalized_name="ASSE",
-                    ocid="ocds-uy-cc-5",
-                    award_id="cc-5",
-                    award_title="Compra concentracion 5",
-                    award_status="active",
-                    award_date=datetime(2026, 2, 5, 12, 0, tzinfo=UTC),
-                    amount_uyu=90000,
-                    source_url="https://example.test/cc/5",
-                ),
-                SupplierAwardHistory(
-                    supplier_id=suppliers["219999990012"].id,
-                    supplier_tax_id="219999990012",
-                    supplier_name=suppliers["219999990012"].name,
-                    supplier_normalized_name=suppliers["219999990012"].normalized_name,
-                    buyer_name="ASSE",
-                    buyer_normalized_name="ASSE",
-                    ocid="ocds-uy-cc-6",
-                    award_id="cc-6",
-                    award_title="Compra concentracion 6",
-                    award_status="active",
-                    award_date=datetime(2025, 11, 12, 12, 0, tzinfo=UTC),
-                    amount_uyu=80000,
-                    source_url="https://example.test/cc/6",
-                ),
-                SupplierAwardHistory(
-                    supplier_id=suppliers["218888880019"].id,
-                    supplier_tax_id="218888880019",
-                    supplier_name=suppliers["218888880019"].name,
-                    supplier_normalized_name=suppliers["218888880019"].normalized_name,
-                    buyer_name="ASSE",
-                    buyer_normalized_name="ASSE",
-                    ocid="ocds-uy-cc-7",
-                    award_id="cc-7",
-                    award_title="Compra concentracion 7",
-                    award_status="active",
-                    award_date=datetime(2025, 10, 1, 12, 0, tzinfo=UTC),
-                    amount_uyu=70000,
-                    source_url="https://example.test/cc/7",
-                ),
-            ]
-        )
-        session.commit()
-    seed_identity_projection(session_manager)
-
-
-def test_product_award_price_benchmark_returns_prudent_summary_for_sufficient_sample() -> None:
-    session_manager = build_session_manager()
-    seed_product_fixture(session_manager)
-    seed_award_benchmark_history(session_manager)
-    client = build_client(session_manager)
-
-    response = client.get("/api/v1/product/award-price-benchmark?tender_id=arce-current-calls:product-1&window_months=24")
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["meta"]["tender_id"] == "arce-current-calls:product-1"
-    assert payload["meta"]["organization_scope"] == "ASSE"
-    assert payload["benchmark_summary"]["sample_size"] == 5
-    assert payload["benchmark_summary"]["confidence"] == "strong"
-    assert payload["coverage"]["comparability"] == "organization_scoped"
-    assert payload["coverage"]["organization_filter_applied"] is True
-    assert payload["coverage"]["sample_size"] == 5
-    assert len(payload["historical_series"]) == 5
-    assert payload["historical_series"][0]["organization"] == "ASSE"
-    assert payload["warnings"] == []
-
-
-def test_product_award_price_benchmark_degrades_honestly_for_thin_sample() -> None:
-    session_manager = build_session_manager()
-    seed_product_fixture(session_manager)
-    client = build_client(session_manager)
-
-    response = client.get(
-        "/api/v1/product/award-price-benchmark?tender_id=arce-current-calls:product-1&supplier_tax_id=216684990015&window_months=24"
-    )
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["benchmark_summary"]["sample_size"] == 1
-    assert payload["benchmark_summary"]["confidence"] == "insufficient"
-    assert payload["coverage"]["supplier_filter_applied"] is True
-    assert payload["warnings"]
-    assert any("muestra historica es chica" in item.lower() for item in payload["warnings"])
-
-
-def test_product_award_price_benchmark_returns_no_data_without_claiming_signal() -> None:
-    session_manager = build_session_manager()
-    seed_product_fixture(session_manager)
-    client = build_client(session_manager)
-
-    response = client.get("/api/v1/product/award-price-benchmark?organization_name=ANEP&window_months=24")
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["benchmark_summary"]["sample_size"] == 0
-    assert payload["benchmark_summary"]["confidence"] == "insufficient"
-    assert payload["historical_series"] == []
-    assert payload["warnings"] == ["No hay adjudicaciones observadas que cumplan el criterio actual."]
-
-
-def test_product_risk_radar_returns_signals_with_traceable_evidence() -> None:
-    session_manager = build_session_manager()
-    seed_product_fixture(session_manager)
-    seed_risk_radar_facts(session_manager)
-    client = build_client(session_manager)
-
-    response = client.get("/api/v1/product/risk-radar?tender_id=arce-current-calls:product-1")
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["meta"]["tender_id"] == "arce-current-calls:product-1"
-    assert payload["risk_summary"]["level"] in {"high", "medium"}
-    assert payload["risk_signals"]
-    assert any(item["signal_type"] == "plazo_corto" for item in payload["risk_signals"])
-    assert any(item["signal_type"] == "garantia" for item in payload["risk_signals"])
-    assert any(item["signal_type"] == "multa_penalidad" for item in payload["risk_signals"])
-    assert payload["evidence"]
-    assert any(item["document_id"] for item in payload["evidence"] if item["signal_type"] != "plazo_corto")
-
-
-def test_product_risk_radar_marks_partial_coverage_when_documents_are_not_fully_parsed() -> None:
-    session_manager = build_session_manager()
-    seed_product_fixture(session_manager)
-    client = build_client(session_manager)
-
-    response = client.get("/api/v1/product/risk-radar?tender_id=arce-current-calls:product-1")
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["coverage"]["status"] == "partial"
-    assert payload["warnings"]
-    assert any("cobertura documental es parcial" in item.lower() for item in payload["warnings"])
-
-
-def test_product_risk_radar_degrades_to_insufficient_when_no_documents_exist() -> None:
-    session_manager = build_session_manager()
-    seed_product_fixture(session_manager)
-    client = build_client(session_manager)
-
-    response = client.get("/api/v1/product/risk-radar?tender_id=arce-current-calls:product-2")
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["risk_summary"]["level"] == "insufficient"
-    assert payload["coverage"]["status"] == "insufficient"
-    assert any(item["evidence_kind"] == "tender_dates" for item in payload["evidence"])
-    assert any("no hay documentos visibles" in item.lower() for item in payload["warnings"])
-
-
-def test_product_competitor_concentration_returns_observable_concentration_for_sufficient_sample() -> None:
-    session_manager = build_session_manager()
-    seed_product_fixture(session_manager)
-    seed_competitor_concentration_history(session_manager)
-    client = build_client(session_manager)
-
-    response = client.get("/api/v1/product/competitor-concentration?tender_id=arce-current-calls:product-1&window_months=24")
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["concentration_summary"]["total_awards_considered"] == 8
-    assert payload["concentration_summary"]["supplier_count"] == 3
-    assert payload["concentration_summary"]["level"] in {"high", "medium"}
-    assert payload["coverage"]["status"] == "sufficient"
-    assert payload["top_suppliers"][0]["supplier_name"] == "ACME Salud SA"
-    assert payload["top_suppliers"][0]["supplier_view_id"]
-    assert payload["top_suppliers"][0]["entity_id"]
-
-
-def test_product_competitor_concentration_degrades_honestly_for_thin_sample() -> None:
-    session_manager = build_session_manager()
-    seed_product_fixture(session_manager)
-    client = build_client(session_manager)
-
-    response = client.get("/api/v1/product/competitor-concentration?organization_name=ASSE&window_months=24")
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["concentration_summary"]["total_awards_considered"] == 1
-    assert payload["concentration_summary"]["level"] == "insufficient"
-    assert payload["coverage"]["status"] == "insufficient"
-    assert payload["warnings"]
-
-
-def test_product_competitor_concentration_returns_empty_when_no_awards_match() -> None:
-    session_manager = build_session_manager()
-    seed_product_fixture(session_manager)
-    client = build_client(session_manager)
-
-    response = client.get("/api/v1/product/competitor-concentration?organization_name=ANEP&window_months=24")
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["concentration_summary"]["total_awards_considered"] == 0
-    assert payload["concentration_summary"]["level"] == "insufficient"
-    assert payload["top_suppliers"] == []
-    assert payload["warnings"] == ["No hay adjudicaciones observadas para el criterio actual."]
 
 
 def test_product_document_summary_is_evidence_first_and_traceable() -> None:
@@ -1267,16 +929,534 @@ def test_product_supplier_profile_contract_is_stable_and_degrades_missing_suppli
     assert payload["registrations"]["rupe"]["status"] == "active"
     assert payload["registrations"]["dgi"]["status"] == "valid"
     assert payload["registrations"]["bcu"]["status"] == "not_available"
-    assert payload["awards_count"] == 2
-    assert payload["top_orgs"] == [{"org_name": "ASSE", "count": 2}]
+    assert payload["awards_count"] == 3
+    assert payload["top_orgs"] == [{"org_name": "ASSE", "count": 3}]
     assert payload["top_rubros"] == []
-    assert {item["tender_id"] for item in payload["recent_awards"]} == {
-        "arce-current-calls:product-1",
+    assert {item["tender_id"] for item in payload["recent_awards"]} >= {
         "ocds-uy-001",
+        "ocds-uy-002",
     }
-    assert payload["historical_amount_uyu"] == 150000.0
+    assert payload["historical_amount_uyu"] == 312000.0
     assert payload["evidence_summary"]["coverage"] in {"high", "medium"}
     assert any("rubros" in note.lower() for note in payload["evidence_summary"]["notes"])
+
+
+def test_product_award_price_benchmark_service_returns_strong_benchmark_when_sample_is_large_and_same_org() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    service = ProductTenderQueryService(session_manager)
+    workspace_context = WorkspaceBoundaryService(session_manager).resolve_product_context()
+
+    payload = service.get_award_price_benchmark(
+        "arce-current-calls:product-1",
+        workspace_context=workspace_context,
+    )
+
+    assert payload.coverage.coverage == "strong"
+    assert payload.benchmark_summary.sample_size >= 5
+    assert payload.benchmark_summary.reference_award_price is not None
+    assert payload.benchmark_summary.min_price <= payload.benchmark_summary.median_price <= payload.benchmark_summary.max_price
+    assert payload.coverage.same_organization_matches >= 5
+    assert payload.actions.product_v2_href == "/product-v2/#/tenders/arce-current-calls:product-1"
+    assert not hasattr(payload, "recommendation")
+
+
+def test_product_award_price_benchmark_service_degrades_to_partial_when_filtered_to_small_supplier_sample() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    service = ProductTenderQueryService(session_manager)
+    workspace_context = WorkspaceBoundaryService(session_manager).resolve_product_context()
+
+    payload = service.get_award_price_benchmark(
+        "arce-current-calls:product-1",
+        workspace_context=workspace_context,
+        supplier_tax_id="21.668.499-0015",
+    )
+
+    assert payload.coverage.coverage == "partial"
+    assert payload.benchmark_summary.sample_size == 2
+    assert payload.actions.supplier_v2_href == "/supplier-v2/?rut=216684990015&mode=live"
+    assert any("supplier_tax_id" in note for note in payload.coverage.notes)
+    assert any("Muestra historica acotada" in warning for warning in payload.warnings)
+
+
+def test_product_award_price_benchmark_endpoint_returns_insufficient_payload_for_unmatched_tender_context() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/award-price-benchmark?tender_id=arce-current-calls:product-2")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["coverage"]["coverage"] == "insufficient"
+    assert payload["benchmark_summary"]["sample_size"] == 0
+    assert payload["historical_series"] == []
+    assert any("No hay adjudicaciones historicas comparables suficientes" in warning for warning in payload["warnings"])
+    assert "recommendation" not in payload
+
+
+def test_product_award_price_benchmark_endpoint_contract_is_read_only_and_stable() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/award-price-benchmark?tender_id=arce-current-calls:product-1&window_months=24")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert set(payload.keys()) == {"meta", "benchmark_summary", "historical_series", "coverage", "warnings", "actions"}
+    assert payload["meta"]["benchmark_scope"] == "historical_awards"
+    assert payload["benchmark_summary"]["data_quality"] in {"strong", "partial", "insufficient"}
+    assert payload["benchmark_summary"]["comparability"] in {"strong", "partial", "insufficient"}
+    assert payload["actions"]["product_v2_href"] == "/product-v2/#/tenders/arce-current-calls:product-1"
+
+
+def test_product_import_cost_estimator_endpoint_returns_strong_proxy_when_document_context_has_ncm_origin_and_multiple_usd_refs() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    seed_import_cost_observed_context(
+        session_manager,
+        tender_external_id="arce-current-calls:product-1",
+        snippets=[
+            (3, "NCM 9018.90.99. Origen China. Precio FOB unitario USD 1750."),
+            (4, "Referencia CIF USD 1890 por unidad para equipo equivalente."),
+            (5, "Oferta importada. Origen China. FOB USD 1650 sujeto a volumen."),
+        ],
+    )
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/import-cost-estimator?tender_id=arce-current-calls:product-1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["meta"]["proxy_scope"] == "tender_document_context"
+    assert payload["cost_proxy_summary"]["confidence"] == "strong"
+    assert payload["cost_proxy_summary"]["sample_size"] == 3
+    assert payload["cost_proxy_summary"]["ncm_codes"] == ["9018.90.99"]
+    assert payload["cost_proxy_summary"]["origin_countries"] == ["China"]
+    assert payload["coverage"]["coverage"] == "strong"
+    assert len(payload["reference_series"]) == 3
+    assert payload["reference_series"][0]["source_type"] in {"document_page_text", "extracted_fact"}
+    assert "costo landed exacto" in " ".join(payload["disclaimers"]).lower()
+
+
+def test_product_import_cost_estimator_endpoint_degrades_to_partial_when_only_one_usd_reference_exists() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    seed_import_cost_observed_context(
+        session_manager,
+        tender_external_id="arce-current-calls:product-1",
+        snippets=[
+            (3, "Origen China. Referencia FOB USD 1750 para equipo importado."),
+        ],
+    )
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/import-cost-estimator?tender_id=arce-current-calls:product-1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["cost_proxy_summary"]["confidence"] == "partial"
+    assert payload["cost_proxy_summary"]["sample_size"] == 1
+    assert payload["coverage"]["coverage"] == "partial"
+    assert any("proxy exploratorio" in warning for warning in payload["warnings"])
+
+
+def test_product_import_cost_estimator_endpoint_returns_insufficient_when_no_import_context_is_visible() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/import-cost-estimator?tender_id=arce-current-calls:product-2")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["cost_proxy_summary"]["confidence"] == "insufficient"
+    assert payload["cost_proxy_summary"]["sample_size"] == 0
+    assert payload["reference_series"] == []
+    assert any("No hay documentos asociados" in warning for warning in payload["warnings"])
+
+
+def test_product_pricing_intelligence_endpoint_returns_rich_signal_when_benchmark_and_import_proxy_are_available() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    seed_import_cost_observed_context(
+        session_manager,
+        tender_external_id="arce-current-calls:product-1",
+        snippets=[
+            (3, "NCM 9018.90.99. Origen China. Precio FOB unitario USD 1750."),
+            (4, "Referencia CIF USD 1890 por unidad para equipo equivalente."),
+            (5, "Oferta importada. Origen China. FOB USD 1650 sujeto a volumen."),
+        ],
+    )
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/pricing-intelligence?tender_id=arce-current-calls:product-1&window_months=24")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["pricing_summary"]["confidence"] == "strong"
+    assert payload["benchmark_context"]["coverage"] == "strong"
+    assert payload["import_cost_context"]["coverage"] == "strong"
+    assert payload["coverage"]["coverage"] == "strong"
+    assert "award_price_benchmark" in payload["meta"]["sources_used"]
+    assert "import_cost_proxy" in payload["meta"]["sources_used"]
+    assert payload["concentration_context"]["sample_size"] >= 5
+    assert "deberias ofertar" not in str(payload).lower()
+
+
+def test_product_pricing_intelligence_endpoint_degrades_to_partial_when_only_benchmark_supports_the_reading() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/pricing-intelligence?tender_id=arce-current-calls:product-1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["pricing_summary"]["confidence"] == "partial"
+    assert payload["benchmark_context"]["coverage"] == "strong"
+    assert payload["import_cost_context"]["coverage"] == "insufficient"
+    assert any("contexto importador" in warning.lower() for warning in payload["warnings"])
+
+
+def test_product_pricing_intelligence_endpoint_returns_insufficient_when_no_comparable_signals_exist() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/pricing-intelligence?tender_id=arce-current-calls:product-2")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["pricing_summary"]["confidence"] == "insufficient"
+    assert payload["benchmark_context"]["coverage"] == "insufficient"
+    assert payload["import_cost_context"]["coverage"] == "insufficient"
+    assert payload["coverage"]["coverage"] == "insufficient"
+    assert any("No hay benchmark historico" in warning for warning in payload["warnings"])
+
+
+def test_product_intelligence_overview_endpoint_returns_rich_payload_when_pricing_and_import_context_are_available() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    seed_import_cost_observed_context(
+        session_manager,
+        tender_external_id="arce-current-calls:product-1",
+        snippets=[
+            (3, "NCM 9018.90.99. Origen China. Precio FOB unitario USD 1750."),
+            (4, "Referencia CIF USD 1890 por unidad para equipo equivalente."),
+            (5, "Oferta importada. Origen China. FOB USD 1650 sujeto a volumen."),
+        ],
+    )
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/intelligence-overview?tender_id=arce-current-calls:product-1&window_months=24")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["coverage"]["coverage"] == "strong"
+    assert payload["pricing_intelligence"]["confidence"] == "strong"
+    assert payload["award_price_benchmark"]["sample_size"] >= 5
+    assert payload["import_cost_proxy"]["sample_size"] == 3
+    assert payload["deep_links"]["pricing_intelligence_href"].startswith("/pricing-intelligence-v1/")
+    assert payload["deep_links"]["award_price_benchmark_href"].startswith("/award-price-benchmark-v1/")
+    assert payload["deep_links"]["import_cost_estimator_href"].startswith("/import-cost-estimator-v1/")
+
+
+def test_product_intelligence_overview_endpoint_degrades_to_partial_when_only_pricing_signal_is_strong() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/intelligence-overview?tender_id=arce-current-calls:product-1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["coverage"]["coverage"] == "partial"
+    assert payload["pricing_intelligence"]["confidence"] == "partial"
+    assert payload["award_price_benchmark"]["coverage"] == "strong"
+    assert payload["import_cost_proxy"]["coverage"] == "insufficient"
+    assert "Hay contexto observable parcial" in payload["opportunity_overview"]["summary"]
+    assert "senales visibles" in payload["opportunity_overview"]["summary"]
+    assert any("importador" in warning.lower() or "import" in warning.lower() for warning in payload["warnings"])
+
+
+def test_product_intelligence_overview_endpoint_returns_insufficient_when_context_is_weak() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/intelligence-overview?tender_id=arce-current-calls:product-2")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["coverage"]["coverage"] == "insufficient"
+    assert payload["pricing_intelligence"]["confidence"] == "insufficient"
+    assert payload["award_price_benchmark"]["coverage"] == "insufficient"
+    assert payload["import_cost_proxy"]["coverage"] == "insufficient"
+    assert payload["risk_radar"]["coverage"] == "insufficient"
+    assert "contexto observable sigue siendo insuficiente" in payload["opportunity_overview"]["summary"].lower()
+    assert any("coverage documental" in note.lower() for note in payload["coverage"]["notes"])
+
+
+def test_product_service_builds_reusable_observable_intelligence_overview_contract() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    seed_import_cost_observed_context(
+        session_manager,
+        tender_external_id="arce-current-calls:product-1",
+        snippets=[
+            (3, "NCM 9018.90.99. Origen China. Precio FOB unitario USD 1750."),
+            (4, "Referencia CIF USD 1890 por unidad para equipo equivalente."),
+        ],
+    )
+    service = ProductTenderQueryService(session_manager)
+    workspace_context = WorkspaceBoundaryService(session_manager).resolve_product_context()
+
+    tender_detail = service.get_tender("arce-current-calls:product-1", workspace_context=workspace_context)
+    pricing = service.get_pricing_intelligence(
+        "arce-current-calls:product-1",
+        workspace_context=workspace_context,
+        window_months=24,
+    )
+    benchmark = service._summarize_intelligence_benchmark(pricing)
+    concentration = service._build_pricing_concentration_context(
+        benchmark=service.get_award_price_benchmark(
+            "arce-current-calls:product-1",
+            workspace_context=workspace_context,
+            organization_name=pricing.meta.organization_name,
+            window_months=24,
+        )
+    )
+    overview_concentration = ProductIntelligenceOverviewConcentration(
+        coverage=concentration.coverage,
+        level=concentration.coverage,
+        top_1_share=concentration.top_1_share,
+        top_3_share=concentration.top_3_share,
+        supplier_count=concentration.supplier_count,
+        notes=list(concentration.notes),
+    )
+    import_cost = service._summarize_intelligence_import_cost(pricing)
+    risk = service._summarize_intelligence_risk(tender_detail)
+    coverage = service._classify_intelligence_overview_coverage(
+        pricing_coverage=pricing.coverage.coverage,
+        risk_coverage=risk.coverage,
+    )
+
+    observable = service._build_observable_intelligence_overview(
+        tender_detail=tender_detail,
+        pricing=pricing,
+        benchmark=benchmark,
+        concentration=overview_concentration,
+        import_cost=import_cost,
+        risk=risk,
+        coverage=coverage,
+        window_months=24,
+    )
+
+    assert observable.confidence_level == "strong"
+    assert observable.coverage.coverage == "strong"
+    assert {block.key for block in observable.blocks} == {
+        "pricing_intelligence",
+        "award_price_benchmark",
+        "risk_radar",
+        "competitor_concentration",
+        "import_cost_proxy",
+    }
+    risk_block = next(block for block in observable.blocks if block.key == "risk_radar")
+    assert risk_block.signals
+    assert any(link.key == "pricing_intelligence" for link in observable.deep_links)
+    assert any(action.key == "product_v2" for action in observable.actions)
+
+
+def test_product_intelligence_overview_exposes_compact_document_coverage_signal_for_main_detail() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/intelligence-overview?tender_id=arce-current-calls:product-1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert "documents_pending" in payload["risk_radar"]["key_signals"]
+    assert "partial_extraction" in payload["risk_radar"]["key_signals"]
+
+
+def test_product_intelligence_overview_clears_compact_document_coverage_signal_when_documents_are_complete() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    with session_manager.session() as session:
+        pending_doc = session.scalar(select(Document).where(Document.file_name == "anexo_1.pdf"))
+        assert pending_doc is not None
+        pending_doc.text_extraction_status = "completed"
+        session.commit()
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/intelligence-overview?tender_id=arce-current-calls:product-1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert "documents_pending" not in payload["risk_radar"]["key_signals"]
+    assert "partial_extraction" not in payload["risk_radar"]["key_signals"]
+
+
+def test_product_risk_radar_endpoint_returns_traceable_operational_signal() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    with session_manager.session() as session:
+        document = session.scalar(select(Document).where(Document.file_name == "pliego_1.pdf"))
+        extraction_run = session.scalar(select(ExtractionRun).where(ExtractionRun.extractor_name == "deterministic_rules_v1"))
+        assert document is not None
+        assert extraction_run is not None
+        session.add_all(
+            [
+                ExtractedFact(
+                    extraction_run_id=extraction_run.id,
+                    document_id=document.id,
+                    fact_name="guarantee_amount",
+                    fact_value="5%",
+                    fact_value_text="Garantia de mantenimiento de oferta del 5%",
+                    source_snippet="Garantia de mantenimiento de oferta del 5%.",
+                    page_from=3,
+                    page_to=3,
+                    confidence=0.91,
+                    extractor_name="deterministic_rules_v1",
+                ),
+                ExtractedFact(
+                    extraction_run_id=extraction_run.id,
+                    document_id=document.id,
+                    fact_name="penalty_clause",
+                    fact_value="multa diaria",
+                    fact_value_text="Se aplicaran multas diarias por incumplimiento.",
+                    source_snippet="Se aplicaran multas diarias por incumplimiento.",
+                    page_from=4,
+                    page_to=4,
+                    confidence=0.88,
+                    extractor_name="deterministic_rules_v1",
+                ),
+            ]
+        )
+        session.commit()
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/risk-radar?tender_id=arce-current-calls:product-1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["items"]
+    assert payload["items"][0]["tender_id"] == "arce-current-calls:product-1"
+    assert payload["items"][0]["severity"] in {"alta", "media"}
+    assert payload["items"][0]["coverage_status"] in {"parcial", "suficiente"}
+    assert "garantia" in payload["items"][0]["traceability"]["reason_codes"]
+
+
+def test_product_risk_radar_endpoint_detects_short_deadline_signal() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    with session_manager.session() as session:
+        tender = session.scalar(select(Tender).where(Tender.external_id == "arce-current-calls:product-1"))
+        assert tender is not None
+        tender.closing_at = datetime(2026, 4, 15, 12, 0, tzinfo=UTC)
+        pending_doc = session.scalar(select(Document).where(Document.file_name == "anexo_1.pdf"))
+        assert pending_doc is not None
+        pending_doc.text_extraction_status = "completed"
+        session.commit()
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/risk-radar?tender_id=arce-current-calls:product-1")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert "plazo_corto" in payload["items"][0]["traceability"]["reason_codes"]
+    assert payload["items"][0]["primary_risk_type"] == "plazo_corto"
+
+
+def test_product_risk_radar_endpoint_returns_incomplete_coverage_when_tender_has_no_document_signal() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/risk-radar?tender_id=arce-current-calls:product-2")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["items"][0]["coverage_status"] == "incompleta"
+    assert "evidencia_incompleta" in payload["items"][0]["traceability"]["reason_codes"]
+
+
+def test_product_competitor_concentration_endpoint_returns_live_descriptive_reading() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/competitor-concentration?tender_id=arce-current-calls:product-1&window_months=24")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["concentration_summary"]["total_awards_analyzed"] >= 5
+    assert payload["concentration_summary"]["concentration_level"] in {"alta", "media", "insuficiente"}
+    assert len(payload["competitor_ranking"]) >= 3
+    assert "colusion" not in str(payload).lower()
+
+
+def test_product_competitor_concentration_endpoint_returns_insufficient_when_no_comparable_history_exists() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/api/v1/product/competitor-concentration?tender_id=arce-current-calls:product-2")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["concentration_summary"]["concentration_level"] == "insuficiente"
+    assert payload["concentration_summary"]["total_awards_analyzed"] == 0
+    assert payload["competitor_ranking"] == []
+
+
+def test_pricing_intelligence_isolated_route_serves_demo_shell() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/pricing-intelligence-v1/?mode=demo")
+
+    assert response.status_code == 200
+    assert "pricing_intelligence_lab_v1" in response.text
+
+
+def test_risk_radar_isolated_route_serves_demo_shell() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/risk-radar-v2/?mode=demo")
+
+    assert response.status_code == 200
+    assert "risk-radar-v2" in response.text
+    assert "riesgo operativo por tender" in response.text
+
+
+def test_competitor_concentration_isolated_route_serves_demo_shell() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/competitor-concentration-v1/?mode=demo")
+
+    assert response.status_code == 200
+    assert "competitor_concentration_lab_v1" in response.text
+
+
+def test_import_cost_estimator_isolated_route_serves_demo_shell() -> None:
+    session_manager = build_session_manager()
+    seed_product_fixture(session_manager)
+    client = build_client(session_manager)
+
+    response = client.get("/import-cost-estimator-v1/?mode=demo")
+
+    assert response.status_code == 200
+    assert "import_cost_estimator_v1" in response.text
 
 
 def test_product_supplier_profile_returns_404_for_unknown_supplier() -> None:

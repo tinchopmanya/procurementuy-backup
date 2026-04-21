@@ -706,7 +706,13 @@ class SupplierQueryService:
         return items
 
     def get_supplier(self, rut: str) -> SupplierDetailResponse:
-        return self.get_supplier_by_entity_id(self._resolve_entity_id_by_rut(rut))
+        normalized_rut = normalize_tax_id_value(rut)
+        try:
+            return self.get_supplier_by_entity_id(self._resolve_entity_id_by_rut(rut))
+        except LookupError:
+            if not normalized_rut:
+                raise
+            return self._get_supplier_legacy_by_rut(normalized_rut)
 
     def get_supplier_by_entity_id(self, supplier_view_id: str) -> SupplierDetailResponse:
         with self._session_manager.session() as session:
@@ -796,7 +802,13 @@ class SupplierQueryService:
             )
 
     def list_supplier_awards(self, rut: str, limit: int = 100, offset: int = 0) -> list[SupplierAwardItem]:
-        return self.list_supplier_awards_by_entity_id(self._resolve_entity_id_by_rut(rut), limit=limit, offset=offset)
+        normalized_rut = normalize_tax_id_value(rut)
+        try:
+            return self.list_supplier_awards_by_entity_id(self._resolve_entity_id_by_rut(rut), limit=limit, offset=offset)
+        except LookupError:
+            if not normalized_rut:
+                return []
+            return self._list_supplier_awards_legacy(normalized_rut, limit=limit, offset=offset)
 
     def list_supplier_awards_by_entity_id(self, supplier_view_id: str, limit: int = 100, offset: int = 0) -> list[SupplierAwardItem]:
         with self._session_manager.session() as session:
@@ -814,6 +826,52 @@ class SupplierQueryService:
         if result.status != "exact" or result.entity_id is None:
             raise LookupError("supplier not resolved")
         return result.entity_id
+
+    def _get_supplier_legacy_by_rut(self, tax_id: str) -> SupplierDetailResponse:
+        with self._session_manager.session() as session:
+            supplier = session.scalar(select(Supplier).where(Supplier.tax_id == tax_id))
+            if supplier is None:
+                raise LookupError("supplier not found")
+            stats = self._supplier_relation_stats(session, [tax_id]).get(tax_id, {})
+            dgi_status = supplier.dgi_cert_status
+            return SupplierDetailResponse(
+                tax_id=supplier.tax_id,
+                name=supplier.name,
+                normalized_name=supplier.normalized_name,
+                rupe_status=supplier.rupe_status,
+                rupe_country=supplier.rupe_country,
+                rupe_address=supplier.rupe_address,
+                rupe_locality=supplier.rupe_locality,
+                rupe_department=supplier.rupe_department,
+                rupe_updated_at=supplier.rupe_updated_at,
+                dgi_cert_status=dgi_status,
+                dgi_cert_issue_date=supplier.dgi_cert_issue_date,
+                dgi_cert_expiry_date=supplier.dgi_cert_expiry_date,
+                dgi_denomination=supplier.dgi_denomination,
+                dgi_fiscal_address=supplier.dgi_fiscal_address,
+                dgi_checked_at=supplier.dgi_checked_at,
+                dgi_status_note=self._dgi_status_note(dgi_status),
+                tender_count=stats.get("tender_count", 0),
+                award_count=stats.get("award_count", 0),
+                historical_amount_uyu=stats.get("historical_amount_uyu"),
+                last_activity_at=supplier.last_activity_at or stats.get("last_activity_at"),
+                frequent_organizations=[
+                    SupplierFrequentItem(value=value, count=count)
+                    for value, count in stats.get("frequent_organizations", [])[:5]
+                ],
+                frequent_categories=[
+                    SupplierFrequentItem(value=value, count=count)
+                    for value, count in stats.get("frequent_categories", [])[:5]
+                ],
+                evidence=self._supplier_evidence(session, supplier, tax_id=tax_id),
+            )
+
+    def _list_supplier_awards_legacy(self, tax_id: str, *, limit: int, offset: int) -> list[SupplierAwardItem]:
+        with self._session_manager.session() as session:
+            items = self._history_award_items(session, tax_id)
+            items.extend(self._fact_award_items(session, tax_id))
+            items.sort(key=lambda item: item.published_at or datetime.min.replace(tzinfo=UTC), reverse=True)
+            return items[offset : offset + limit]
 
     def _get_supplier_resource_context(self, session, supplier_view_id: str) -> _SupplierResourceContext:
         try:
