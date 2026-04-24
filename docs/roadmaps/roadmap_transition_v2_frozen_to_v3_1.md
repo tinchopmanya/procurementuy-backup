@@ -198,6 +198,23 @@ Con la vertical licitaciones ya estable para demo interna, el milestone siguient
   - builders de signals y evidence references
   - builder final del overview reusable
 
+## K. Reconstruccion pragmatica del shell comercial en integration/codex-0c8d-merge
+
+Sobre la branch de integracion se detecto una brecha de runtime: `product-v2` y `supplier-v2` estaban montados, pero el shell comercial esperado no estaba realmente servido.
+
+Milestone cerrado en esta branch:
+
+- landing real en `/`
+- `/access`
+- `/account`
+- `/pricing`
+- `/help`
+- `favicon.ico`
+- continuidad visible shell -> `product-v2` -> `supplier-v2`
+- branding visible a `PliegoClaro`
+
+Esto deja la branch con una capa comercial minima usable y honesta para piloto, sin fingir auth externa ni billing real.
+
 ### Licitaciones-specific
 
 - consultas sobre `Tender`, `Document`, `ExtractedFact` y `SupplierAwardHistory`

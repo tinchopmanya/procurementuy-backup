@@ -3,259 +3,106 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ProcurementUY · Landing comercial v1</title>
-    <style>
-      :root {
-        --bg: #070d18;
-        --panel: #101d34;
-        --panel-soft: #172a49;
-        --line: #334f75;
-        --text: #edf3ff;
-        --muted: #9db1d1;
-        --brand: #80dbff;
-        --ok: #93eac1;
-      }
-      * { box-sizing: border-box; }
-      body {
-        margin: 0;
-        background:
-          radial-gradient(circle at 15% -10%, rgba(89, 135, 255, 0.26), transparent 34%),
-          linear-gradient(180deg, #070d18 0%, #0c1628 100%);
-        color: var(--text);
-        font-family: Inter, "Segoe UI", system-ui, sans-serif;
-      }
-      .page { min-height: 100vh; }
-      .container { max-width: 1160px; margin: 0 auto; padding: 24px 20px 44px; }
-      .kicker {
-        display: inline-flex;
-        padding: 6px 10px;
-        border-radius: 999px;
-        border: 1px solid var(--line);
-        background: rgba(128, 219, 255, 0.08);
-        color: var(--brand);
-        text-transform: uppercase;
-        letter-spacing: .09em;
-        font-size: .72rem;
-        font-weight: 700;
-      }
-      h1, h2, h3, p { margin: 0; }
-      .hero {
-        border: 1px solid var(--line);
-        border-radius: 22px;
-        background: linear-gradient(160deg, rgba(16,29,52,.97), rgba(11,20,36,.99));
-        padding: 26px;
-      }
-      .hero h1 {
-        margin-top: 14px;
-        font-size: clamp(1.9rem, 3.4vw, 3rem);
-        line-height: 1.12;
-      }
-      .hero p {
-        margin-top: 12px;
-        max-width: 78ch;
-        color: var(--muted);
-        line-height: 1.5;
-      }
-      .cta-row {
-        display: flex;
-        gap: 10px;
-        flex-wrap: wrap;
-        margin-top: 18px;
-      }
-      .btn {
-        border: 1px solid var(--line);
-        border-radius: 10px;
-        padding: 10px 14px;
-        text-decoration: none;
-        color: var(--text);
-        font-weight: 600;
-      }
-      .btn.primary {
-        background: #1c456d;
-        border-color: #5d8fc9;
-      }
-      .btn.secondary {
-        background: #132741;
-      }
-      .section {
-        margin-top: 14px;
-        border: 1px solid var(--line);
-        border-radius: 18px;
-        background: linear-gradient(165deg, rgba(16,29,52,.94), rgba(10,18,33,.96));
-        padding: 18px;
-      }
-      .section-title {
-        font-size: 1.2rem;
-        margin-top: 8px;
-      }
-      .section-sub {
-        margin-top: 8px;
-        color: var(--muted);
-        line-height: 1.45;
-      }
-      .grid-3, .grid-2 {
-        display: grid;
-        gap: 10px;
-        margin-top: 14px;
-      }
-      .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .card {
-        border: 1px solid var(--line);
-        border-radius: 12px;
-        background: var(--panel-soft);
-        padding: 12px;
-      }
-      .card h3 { font-size: 1rem; }
-      .card p {
-        margin-top: 6px;
-        color: var(--muted);
-        line-height: 1.45;
-        font-size: .95rem;
-      }
-      .step {
-        display: grid;
-        grid-template-columns: auto 1fr;
-        gap: 10px;
-        align-items: start;
-      }
-      .badge {
-        width: 28px;
-        height: 28px;
-        border-radius: 999px;
-        border: 1px solid var(--line);
-        display: grid;
-        place-items: center;
-        color: var(--ok);
-        font-weight: 700;
-      }
-      .quote {
-        border-left: 3px solid #5a89c3;
-        padding-left: 10px;
-        color: var(--muted);
-        line-height: 1.5;
-      }
-      .final-cta {
-        text-align: left;
-      }
-      .micro {
-        margin-top: 8px;
-        font-size: .9rem;
-        color: var(--muted);
-      }
-      @media (max-width: 960px) {
-        .grid-3, .grid-2 { grid-template-columns: 1fr; }
-      }
-    </style>
+    <title>PliegoClaro Licitaciones</title>
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="stylesheet" href="/shell-assets/site.css" />
+    <script src="/shell-assets/session.js" defer></script>
   </head>
   <body>
-    <div class="page">
-      <main class="container">
-        <section class="hero">
-          <span class="kicker">Procurement intelligence</span>
-          <h1>ProcurementUY</h1>
-          <p>
-            Plataforma B2B para equipos que compiten en licitaciones con un enfoque evidence-first.
-            Unifica pricing, competencia, riesgo y viabilidad comercial para decidir mejor, con trazabilidad.
-          </p>
-          <div class="cta-row">
-            <a href="#" class="btn primary">Solicitar demo guiada</a>
-            <a href="#" class="btn secondary">Ver piloto de 30 días</a>
+    <div class="shell-page">
+      <header class="shell-header">
+        <div class="shell-header__inner">
+          <a class="brand-lockup" href="/">
+            <span class="brand-lockup__kicker">PliegoClaro</span>
+            <strong>PliegoClaro Licitaciones</strong>
+          </a>
+          <nav class="shell-nav">
+            <a href="/access">Acceso</a>
+            <a href="/account">Cuenta</a>
+            <a href="/pricing">Planes</a>
+            <a href="/help">Ayuda</a>
+            <a href="/product-v2/">Producto</a>
+          </nav>
+        </div>
+      </header>
+
+      <main class="shell-main shell-main--wide">
+        <section class="hero-card">
+          <div class="hero-card__copy">
+            <span class="eyebrow">Piloto guiado para licitaciones</span>
+            <h1>Leer pliegos, priorizar oportunidades y decidir con mas contexto.</h1>
+            <p class="lead">
+              PliegoClaro Licitaciones unifica lectura documental, pricing, benchmark,
+              riesgo y contexto competitivo sobre una experiencia simple de piloto.
+            </p>
+            <div class="action-row">
+              <a class="button button--primary" href="/access">Entrar al piloto</a>
+              <a class="button button--secondary" href="/product-v2/">Abrir producto</a>
+              <a class="button button--ghost" href="/pricing">Ver planes</a>
+            </div>
+            <div class="status-strip">
+              <span class="status-pill status-pill--brand">Sin auth externa</span>
+              <span class="status-pill">Sesion local honesta</span>
+              <span class="status-pill">Sin billing real</span>
+            </div>
           </div>
-          <p class="micro">Sin promesas mágicas: decisiones más sólidas, con mejor contexto y evidencia verificable.</p>
+          <aside class="hero-card__aside">
+            <div class="snapshot-card">
+              <span class="snapshot-card__label">Recorrido recomendado</span>
+              <ol class="compact-steps">
+                <li>Configurar acceso local de piloto.</li>
+                <li>Abrir el explorer en <strong>product-v2</strong>.</li>
+                <li>Entrar al detalle de un tender.</li>
+                <li>Profundizar con supplier-v2 o drill-downs.</li>
+              </ol>
+              <a class="text-link" href="/help">Ver ayuda rapida</a>
+            </div>
+          </aside>
         </section>
 
-        <section class="section">
-          <span class="kicker">Bloques de valor</span>
-          <h2 class="section-title">Capacidades clave para competir con más criterio</h2>
-          <p class="section-sub">Cada módulo está orientado a reducir incertidumbre comercial sin reemplazar el juicio del equipo.</p>
-          <div class="grid-3">
-            <article class="card">
-              <h3>Tender dossier / decision workspace</h3>
-              <p>Resumen accionable del llamado, con foco en requisitos críticos y señales de decisión.</p>
-            </article>
-            <article class="card">
-              <h3>Documentos clave y evidencia</h3>
-              <p>Contexto documental priorizado para entender bases, comparativos y criterios de evaluación.</p>
-            </article>
-            <article class="card">
-              <h3>Graph de relaciones</h3>
-              <p>Relaciones entre organismos, proveedores y adjudicaciones para detectar patrones relevantes.</p>
-            </article>
-            <article class="card">
-              <h3>Radar de riesgos</h3>
-              <p>Alertas tempranas sobre exposición operativa, concentración y señales de riesgo comercial.</p>
-            </article>
-            <article class="card">
-              <h3>Benchmark de precios</h3>
-              <p>Precios adjudicados observados para calibrar rangos y discutir hipótesis de oferta.</p>
-            </article>
-            <article class="card">
-              <h3>Concentración y viabilidad</h3>
-              <p>Lectura de presión competitiva y escenarios de viabilidad para definir estrategia de bid.</p>
-            </article>
-          </div>
+        <section class="content-grid">
+          <article class="info-card">
+            <span class="eyebrow">Lo que resuelve hoy</span>
+            <h2>Menos lectura ciega, mas decision comercial.</h2>
+            <p>
+              El producto ordena la informacion visible hoy sin inventar capas que aun no
+              existen. Si una senal no alcanza, se degrada con honestidad.
+            </p>
+            <ul class="bullet-list">
+              <li>Explorer de oportunidades sobre <code>/api/v1/product/*</code>.</li>
+              <li>Tender detail con overview observable y evidencia.</li>
+              <li>Supplier-v2 para profundizar proveedor y adjudicaciones.</li>
+              <li>Drill-downs conectados para pricing, benchmark, riesgo, importacion y concentracion.</li>
+            </ul>
+          </article>
+
+          <article class="info-card">
+            <span class="eyebrow">Modo actual</span>
+            <h2>Piloto local controlado</h2>
+            <p>
+              Esta capa comercial no promete SSO, checkout ni billing autoservicio.
+              Sirve para demos serias, pilotos guiados y validacion operativa sobre la base real.
+            </p>
+            <div class="action-stack">
+              <a class="button button--secondary" href="/account">Ver cuenta actual</a>
+              <a class="button button--ghost" href="/help">Entender el flujo</a>
+            </div>
+          </article>
         </section>
 
-        <section class="section">
-          <span class="kicker">Cómo funciona</span>
-          <h2 class="section-title">Detectar · Entender · Decidir</h2>
-          <p class="section-sub">Flujo corto para pasar de información dispersa a decisiones comerciales defendibles.</p>
-          <div class="grid-3">
-            <article class="card step">
-              <div class="badge">1</div>
-              <div>
-                <h3>Detectar</h3>
-                <p>Identificá llamados y cambios de contexto que impactan precio, riesgo y probabilidad de éxito.</p>
-              </div>
-            </article>
-            <article class="card step">
-              <div class="badge">2</div>
-              <div>
-                <h3>Entender</h3>
-                <p>Contrastá benchmark histórico, costo estimado y presión competitiva con trazabilidad de fuentes.</p>
-              </div>
-            </article>
-            <article class="card step">
-              <div class="badge">3</div>
-              <div>
-                <h3>Decidir y competir mejor</h3>
-                <p>Definí la oferta con escenarios comparables y una lectura prudente de viabilidad comercial.</p>
-              </div>
-            </article>
-          </div>
-        </section>
-
-        <section class="section">
-          <span class="kicker">Credibilidad</span>
-          <h2 class="section-title">Lenguaje sobrio, evidencia trazable y prudencia analítica</h2>
-          <div class="grid-2">
-            <article class="card">
-              <h3>Para equipos B2B que rinden cuentas</h3>
-              <p>La plataforma prioriza señales explicables y supuestos visibles para conversaciones internas y comité.</p>
-            </article>
-            <article class="card">
-              <h3>Sin claims exagerados</h3>
-              <p>No promete adjudicaciones ni resultados garantizados. Apoya decisiones con contexto verificable.</p>
-            </article>
-          </div>
-          <p class="quote" style="margin-top: 12px;">
-            “ProcurementUY está diseñado para reducir ruido en procesos de licitación: más claridad de escenario,
-            mejor justificación comercial y decisiones con respaldo documental.”
-          </p>
-        </section>
-
-        <section class="section final-cta">
-          <span class="kicker">Próximo paso</span>
-          <h2 class="section-title">Coordiná una demo comercial o un piloto controlado</h2>
-          <p class="section-sub">
-            Evaluamos juntos tu proceso actual y definimos un plan de adopción incremental, sin cambios abruptos.
-          </p>
-          <div class="cta-row">
-            <a href="#" class="btn primary">Agendar reunión</a>
-            <a href="#" class="btn secondary">Solicitar propuesta de piloto</a>
-          </div>
-          <p class="micro">CTA de maqueta: sin wiring real en esta versión aislada.</p>
+        <section class="feature-grid">
+          <article class="feature-card">
+            <h3>Explorer comercial</h3>
+            <p>Filtros, prioridad y apertura rapida de llamados desde product-v2.</p>
+          </article>
+          <article class="feature-card">
+            <h3>Decision workspace</h3>
+            <p>Resumen ejecutivo del tender con evidencia, cobertura y siguiente accion.</p>
+          </article>
+          <article class="feature-card">
+            <h3>Perfil de proveedor</h3>
+            <p>Entrada compacta a registracion, awards y continuidad con el producto.</p>
+          </article>
         </section>
       </main>
     </div>

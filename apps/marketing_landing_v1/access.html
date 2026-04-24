@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PliegoClaro Licitaciones · Acceso</title>
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="stylesheet" href="/shell-assets/site.css" />
+    <script src="/shell-assets/session.js" defer></script>
+  </head>
+  <body>
+    <div class="shell-page">
+      <header class="shell-header">
+        <div class="shell-header__inner">
+          <a class="brand-lockup" href="/">
+            <span class="brand-lockup__kicker">PliegoClaro</span>
+            <strong>Acceso de piloto</strong>
+          </a>
+          <nav class="shell-nav">
+            <a href="/">Inicio</a>
+            <a href="/account">Cuenta</a>
+            <a href="/pricing">Planes</a>
+            <a href="/help">Ayuda</a>
+            <a href="/product-v2/">Producto</a>
+          </nav>
+        </div>
+      </header>
+
+      <main class="shell-main shell-main--split">
+        <section class="panel-card">
+          <span class="eyebrow">Acceso local</span>
+          <h1>Configura una sesion simple de piloto</h1>
+          <p class="lead">
+            Esta branch no integra auth externa. Guardamos un contexto local de sesion
+            para que el shell, product-v2 y supplier-v2 compartan el mismo espacio de trabajo.
+          </p>
+
+          <form id="access-form" class="form-grid">
+            <label>
+              Espacio de trabajo
+              <input id="workspace-slug" name="workspace_slug" placeholder="local-dev" required />
+            </label>
+            <label>
+              Proveedor de acceso
+              <input id="auth-provider" name="auth_provider" placeholder="dev_local" required />
+            </label>
+            <label>
+              Identidad
+              <input id="auth-subject" name="auth_subject" placeholder="local-dev-user" required />
+            </label>
+            <label>
+              Nombre visible
+              <input id="auth-display-name" name="auth_display_name" placeholder="Equipo piloto" />
+            </label>
+            <label>
+              Email
+              <input id="auth-email" name="auth_email" placeholder="piloto@pliegoclaro.local" />
+            </label>
+            <div class="action-row">
+              <button class="button button--primary" type="submit">Guardar sesion</button>
+              <a class="button button--ghost" href="/account">Ver cuenta</a>
+              <a class="button button--secondary" href="/product-v2/">Ir al producto</a>
+            </div>
+          </form>
+
+          <div id="access-feedback" class="notice-card" hidden></div>
+        </section>
+
+        <aside class="panel-card">
+          <span class="eyebrow">Como sigue</span>
+          <h2>Despues de entrar</h2>
+          <ol class="compact-steps">
+            <li>Revisa la cuenta actual y el espacio activo.</li>
+            <li>Abre product-v2 para explorar oportunidades.</li>
+            <li>Entra al detalle de un tender y usa supplier-v2 cuando necesites profundidad.</li>
+          </ol>
+          <div class="status-block">
+            <strong>Estado de esta capa</strong>
+            <p>Sesion local de piloto, sin proveedor externo y sin billing.</p>
+          </div>
+          <div class="status-block">
+            <strong>Sesion actual</strong>
+            <p data-session-summary>Sin sesion guardada todavia.</p>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <script>
+      document.addEventListener("DOMContentLoaded", () => {
+        const sessionApi = window.PliegoClaroSession;
+        const form = document.getElementById("access-form");
+        const feedback = document.getElementById("access-feedback");
+        const summaryEls = document.querySelectorAll("[data-session-summary]");
+        const current = sessionApi.resolveSession();
+
+        document.getElementById("workspace-slug").value = current.workspace_slug;
+        document.getElementById("auth-provider").value = current.auth_provider;
+        document.getElementById("auth-subject").value = current.auth_subject;
+        document.getElementById("auth-display-name").value = current.auth_display_name;
+        document.getElementById("auth-email").value = current.auth_email || "";
+
+        function refreshSummary() {
+          const session = sessionApi.resolveSession();
+          const summary = `${session.workspace_name} · ${session.auth_display_name || session.auth_subject} · ${session.auth_provider}`;
+          summaryEls.forEach((node) => {
+            node.textContent = summary;
+          });
+        }
+
+        refreshSummary();
+
+        form.addEventListener("submit", (event) => {
+          event.preventDefault();
+          const formData = new FormData(form);
+          const session = sessionApi.writeSession({
+            workspace_slug: formData.get("workspace_slug"),
+            auth_provider: formData.get("auth_provider"),
+            auth_subject: formData.get("auth_subject"),
+            auth_display_name: formData.get("auth_display_name"),
+            auth_email: formData.get("auth_email"),
+          });
+          feedback.hidden = false;
+          feedback.innerHTML = `
+            <strong>Sesion guardada.</strong>
+            <p>Se activo <strong>${session.workspace_name}</strong> para <strong>${session.auth_display_name || session.auth_subject}</strong>.</p>
+            <div class="action-row">
+              <a class="button button--primary" href="/account">Abrir cuenta</a>
+              <a class="button button--secondary" href="/product-v2/">Abrir producto</a>
+            </div>
+          `;
+          refreshSummary();
+        });
+      });
+    </script>
+  </body>
+</html>

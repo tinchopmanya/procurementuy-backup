@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PliegoClaro Licitaciones · Cuenta</title>
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="stylesheet" href="/shell-assets/site.css" />
+    <script src="/shell-assets/session.js" defer></script>
+  </head>
+  <body>
+    <div class="shell-page">
+      <header class="shell-header">
+        <div class="shell-header__inner">
+          <a class="brand-lockup" href="/">
+            <span class="brand-lockup__kicker">PliegoClaro</span>
+            <strong>Cuenta de piloto</strong>
+          </a>
+          <nav class="shell-nav">
+            <a href="/">Inicio</a>
+            <a href="/access">Acceso</a>
+            <a href="/pricing">Planes</a>
+            <a href="/help">Ayuda</a>
+            <a href="/product-v2/">Producto</a>
+          </nav>
+        </div>
+      </header>
+
+      <main class="shell-main shell-main--wide">
+        <section class="content-grid">
+          <article class="panel-card">
+            <span class="eyebrow">Contexto actual</span>
+            <h1>Cuenta y espacio activos</h1>
+            <p class="lead">Esta vista resume la sesion local usada por el shell comercial y por las superficies de producto en esta branch.</p>
+            <div id="account-state" class="stats-grid"></div>
+            <div class="action-row">
+              <a class="button button--primary" href="/product-v2/">Abrir product-v2</a>
+              <a class="button button--secondary" href="/supplier-v2/">Abrir supplier-v2</a>
+              <button id="clear-session" class="button button--ghost" type="button">Cerrar sesion local</button>
+            </div>
+          </article>
+
+          <article class="panel-card">
+            <span class="eyebrow">Limites actuales</span>
+            <h2>Que es real y que no</h2>
+            <ul class="bullet-list">
+              <li>Real: contexto local de sesion compartido entre shell y producto.</li>
+              <li>Real: espacio de trabajo usado en headers de la API de producto.</li>
+              <li>No resuelto: auth externa, SSO u onboarding autoservicio.</li>
+              <li>No resuelto: billing, checkout o planes aplicados por sistema.</li>
+            </ul>
+            <div class="notice-card">
+              Esta cuenta existe para demos y pilotos guiados. El objetivo de esta capa es continuidad y claridad, no simular una plataforma de auth que aun no esta integrada.
+            </div>
+          </article>
+        </section>
+      </main>
+    </div>
+
+    <script>
+      document.addEventListener("DOMContentLoaded", () => {
+        const sessionApi = window.PliegoClaroSession;
+        const stateEl = document.getElementById("account-state");
+        const clearButton = document.getElementById("clear-session");
+
+        function render() {
+          const session = sessionApi.resolveSession();
+          stateEl.innerHTML = `
+            <article class="stat-card">
+              <span class="stat-card__label">Espacio activo</span>
+              <strong>${session.workspace_name}</strong>
+              <p>${session.workspace_slug}</p>
+            </article>
+            <article class="stat-card">
+              <span class="stat-card__label">Identidad</span>
+              <strong>${session.auth_display_name || session.auth_subject}</strong>
+              <p>${session.auth_subject}</p>
+            </article>
+            <article class="stat-card">
+              <span class="stat-card__label">Proveedor</span>
+              <strong>${session.auth_provider}</strong>
+              <p>${session.auth_email || "Sin email declarado"}</p>
+            </article>
+            <article class="stat-card">
+              <span class="stat-card__label">Modo</span>
+              <strong>${sessionApi.hasStoredSession() ? "Sesion local configurada" : "Bootstrap local por defecto"}</strong>
+              <p>Sin auth externa ni billing.</p>
+            </article>
+          `;
+        }
+
+        clearButton.addEventListener("click", () => {
+          sessionApi.clearSession();
+          render();
+        });
+
+        render();
+      });
+    </script>
+  </body>
+</html>

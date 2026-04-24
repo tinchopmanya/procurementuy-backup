@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.v1.router import router as api_v1_router
@@ -16,6 +16,7 @@ WEB_V2_DIR = Path(__file__).resolve().parents[2] / "web_v2"
 PRODUCT_WEB_V2_DIR = Path(__file__).resolve().parents[2] / "product_web_v2"
 GRAPH_WEB_V1_DIR = Path(__file__).resolve().parents[2] / "graph_web_v1"
 SUPPLIER_WEB_V2_DIR = Path(__file__).resolve().parents[2] / "supplier_web_v2"
+MARKETING_LANDING_V1_DIR = Path(__file__).resolve().parents[2] / "marketing_landing_v1"
 AWARD_PRICE_BENCHMARK_LAB_V1_DIR = Path(__file__).resolve().parents[2] / "award_price_benchmark_lab_v1"
 COMPETITOR_CONCENTRATION_LAB_V1_DIR = Path(__file__).resolve().parents[2] / "competitor_concentration_lab_v1"
 IMPORT_COST_ESTIMATOR_V1_DIR = Path(__file__).resolve().parents[2] / "import_cost_estimator_v1"
@@ -41,6 +42,49 @@ def create_app() -> FastAPI:
     )
 
     application.include_router(api_v1_router, prefix="/api/v1")
+    if MARKETING_LANDING_V1_DIR.exists():
+        @application.get("/", include_in_schema=False)
+        @application.get("/index.html", include_in_schema=False)
+        def landing_shell() -> HTMLResponse:
+            return _render_shell(MARKETING_LANDING_V1_DIR / "index.html")
+
+        @application.get("/access", include_in_schema=False)
+        @application.get("/access/", include_in_schema=False)
+        @application.get("/login", include_in_schema=False)
+        @application.get("/login/", include_in_schema=False)
+        @application.get("/access.html", include_in_schema=False)
+        def access_shell() -> HTMLResponse:
+            return _render_shell(MARKETING_LANDING_V1_DIR / "access.html")
+
+        @application.get("/account", include_in_schema=False)
+        @application.get("/account/", include_in_schema=False)
+        @application.get("/account.html", include_in_schema=False)
+        def account_shell() -> HTMLResponse:
+            return _render_shell(MARKETING_LANDING_V1_DIR / "account.html")
+
+        @application.get("/pricing", include_in_schema=False)
+        @application.get("/pricing/", include_in_schema=False)
+        @application.get("/plans", include_in_schema=False)
+        @application.get("/plans/", include_in_schema=False)
+        @application.get("/pricing.html", include_in_schema=False)
+        def pricing_shell() -> HTMLResponse:
+            return _render_shell(MARKETING_LANDING_V1_DIR / "pricing.html")
+
+        @application.get("/help", include_in_schema=False)
+        @application.get("/help/", include_in_schema=False)
+        @application.get("/help.html", include_in_schema=False)
+        def help_shell() -> HTMLResponse:
+            return _render_shell(MARKETING_LANDING_V1_DIR / "help.html")
+
+        @application.get("/favicon.ico", include_in_schema=False)
+        def favicon() -> FileResponse:
+            return FileResponse(MARKETING_LANDING_V1_DIR / "favicon.svg", media_type="image/svg+xml")
+
+        application.mount(
+            "/shell-assets",
+            StaticFiles(directory=MARKETING_LANDING_V1_DIR, html=False),
+            name="marketing-landing-v1-assets",
+        )
     if WEB_DIR.exists():
         @application.get("/app", include_in_schema=False)
         @application.get("/app/", include_in_schema=False)

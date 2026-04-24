@@ -9,6 +9,25 @@ def test_main_registers_original_and_v2_shell_routes() -> None:
     main_py = _read("apps/api/app/main.py")
 
     for route in (
+        '"/"',
+        '"/index.html"',
+        '"/access"',
+        '"/access/"',
+        '"/access.html"',
+        '"/login"',
+        '"/login/"',
+        '"/account"',
+        '"/account/"',
+        '"/account.html"',
+        '"/pricing"',
+        '"/pricing/"',
+        '"/pricing.html"',
+        '"/plans"',
+        '"/plans/"',
+        '"/help"',
+        '"/help/"',
+        '"/help.html"',
+        '"/favicon.ico"',
         '"/app"',
         '"/app/"',
         '"/app/index.html"',
@@ -45,6 +64,9 @@ def test_main_registers_original_and_v2_shell_routes() -> None:
     ):
         assert route in main_py
 
+    assert '"/shell-assets"' in main_py
+    assert 'StaticFiles(directory=MARKETING_LANDING_V1_DIR, html=False)' in main_py
+    assert 'name="marketing-landing-v1-assets"' in main_py
     assert 'application.mount("/app", StaticFiles(directory=WEB_DIR, html=True), name="web")' in main_py
     assert 'application.mount("/product", StaticFiles(directory=PRODUCT_WEB_DIR, html=True), name="product-web")' in main_py
     assert 'application.mount("/app-v2", StaticFiles(directory=WEB_V2_DIR, html=True), name="web-v2")' in main_py
@@ -295,7 +317,7 @@ def test_product_v2_exposes_contextual_link_to_award_benchmark_route_without_emb
     assert 'return `/award-price-benchmark-v1/?${params.toString()}`;' in product_v2
     assert "Resumen de inteligencia observable" in product_v2
     assert "buildOverviewRiskHighlights" in product_v2
-    assert "Señales rapidas de riesgo" in product_v2
+    assert "Senales rapidas de riesgo" in product_v2
     assert "Plazo corto" in product_v2
     assert "Cobertura documental incompleta" in product_v2
     assert "Sin cobertura documental" in product_v2
@@ -304,7 +326,7 @@ def test_product_v2_exposes_contextual_link_to_award_benchmark_route_without_emb
     assert "Abrir radar de riesgo" in product_v2
     assert "Abrir proxy de importacion" in product_v2
     assert "Abrir concentracion descriptiva" in product_v2
-    assert "Abrir benchmark histórico" in product_v2
+    assert "Abrir benchmark historico" in product_v2
 
 
 def test_graph_api_contract_files_and_router_wiring_exist() -> None:

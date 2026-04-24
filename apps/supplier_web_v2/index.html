@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ProcurementUY · supplier-v2</title>
+    <title>PliegoClaro Licitaciones - Proveedor</title>
     <style>
       :root {
         --bg: #060b14;
@@ -22,7 +22,9 @@
         margin: 0;
         color: var(--text);
         font-family: "Segoe UI", system-ui, sans-serif;
-        background: radial-gradient(circle at 15% -10%, rgba(72,130,255,.28), transparent 30%), linear-gradient(180deg, #050911 0%, #0a1423 100%);
+        background:
+          radial-gradient(circle at 15% -10%, rgba(72,130,255,.28), transparent 30%),
+          linear-gradient(180deg, #050911 0%, #0a1423 100%);
       }
       .page { min-height: 100vh; padding: 24px; }
       .shell { max-width: 1180px; margin: 0 auto; display: grid; gap: 14px; }
@@ -31,11 +33,30 @@
       .kicker { color: var(--brand); text-transform: uppercase; letter-spacing: .1em; font-size: .74rem; font-weight: 700; }
       h1, h2, h3 { margin: 0; }
       .subtitle, .helper { margin: 8px 0 0; color: var(--muted); line-height: 1.45; }
+      .shell-nav { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+      .shell-nav a {
+        padding: 9px 13px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        background: rgba(255,255,255,.04);
+        color: var(--muted);
+        font-size: .9rem;
+        transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+      }
+      .shell-nav a:hover,
+      .shell-nav a:focus-visible {
+        outline: none;
+        border-color: var(--brand);
+        color: var(--text);
+        background: rgba(103,218,255,.08);
+      }
       .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
       label { display: grid; gap: 6px; font-size: .82rem; color: var(--muted); }
       select, input, button { border-radius: 12px; border: 1px solid var(--line); padding: 9px 10px; background: #0f1d31; color: var(--text); font: inherit; }
-      button { cursor: pointer; }
+      button { cursor: pointer; transition: transform 120ms ease, filter 120ms ease, border-color 120ms ease; }
       button.primary { background: #163a56; border-color: #4b7eb3; }
+      button:hover, button:focus-visible { outline: none; filter: brightness(1.03); }
+      button:active { transform: translateY(1px); }
       .fold-grid, .meta-strip, .grid-2 { display: grid; gap: 10px; }
       .fold-grid { grid-template-columns: 2fr 1fr; }
       .meta-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -73,9 +94,16 @@
       <main class="shell">
         <section class="panel">
           <div class="panel-body">
-            <div class="kicker">Supplier intelligence</div>
-            <h1>supplier-v2 · V1 real</h1>
-            <p class="subtitle">Lectura operativa de proveedor sobre el contrato real de producto: identidad, estado registral, actividad visible, organismos frecuentes y adjudicaciones recientes.</p>
+            <div class="kicker">PliegoClaro Licitaciones</div>
+            <h1>Proveedor en contexto</h1>
+            <p class="subtitle">Vista ejecutiva del proveedor sobre el contrato real de producto: identidad, estado registral, actividad visible, organismos frecuentes y adjudicaciones recientes.</p>
+            <nav class="shell-nav">
+              <a href="/">Inicio</a>
+              <a href="/account">Cuenta</a>
+              <a href="/pricing">Planes</a>
+              <a href="/help">Ayuda</a>
+              <a href="/product-v2/">Producto</a>
+            </nav>
             <div class="toolbar">
               <label>Modo
                 <select id="mode-select">
@@ -86,9 +114,11 @@
               <label>RUT
                 <input id="taxid-input" value="219999990019" />
               </label>
-              <button class="primary" id="reload-btn" type="button">Cargar supplier-v2</button>
+              <button class="primary" id="reload-btn" type="button">Cargar perfil</button>
             </div>
             <div id="status" class="helper">Estado: listo</div>
+            <div id="workspace-status" class="helper">Espacio activo: local-dev</div>
+            <div id="return-context" class="helper"></div>
           </div>
         </section>
 
@@ -96,6 +126,7 @@
       </main>
     </div>
 
+    <script src="/shell-assets/session.js"></script>
     <script src="./mock_data.js"></script>
     <script src="./data_provider.js"></script>
     <script src="./adapters.js"></script>
@@ -103,8 +134,11 @@
       (function bootstrapSupplierV2() {
         const appEl = document.getElementById("app");
         const statusEl = document.getElementById("status");
+        const workspaceStatusEl = document.getElementById("workspace-status");
+        const returnContextEl = document.getElementById("return-context");
         const modeEl = document.getElementById("mode-select");
         const taxIdEl = document.getElementById("taxid-input");
+        const sessionApi = window.PliegoClaroSession;
 
         function escapeHtml(value) {
           return String(value ?? "")
@@ -113,6 +147,31 @@
             .replaceAll(">", "&gt;")
             .replaceAll('"', "&quot;")
             .replaceAll("'", "&#39;");
+        }
+
+        function resolveShellSession() {
+          if (sessionApi?.resolveSession) return sessionApi.resolveSession();
+          return {
+            workspace_name: "Local Dev",
+            workspace_slug: "local-dev",
+            auth_provider: "dev_local",
+            auth_subject: "local-dev-user",
+            auth_display_name: "Equipo piloto",
+          };
+        }
+
+        function syncShellChrome() {
+          const session = resolveShellSession();
+          if (workspaceStatusEl) {
+            workspaceStatusEl.textContent = `Espacio activo: ${session.workspace_name} - ${session.auth_display_name || session.auth_subject}`;
+          }
+          const returnTo = new URL(window.location.href).searchParams.get("return_to");
+          if (!returnContextEl) return;
+          if (returnTo) {
+            returnContextEl.innerHTML = `<a href="${escapeHtml(returnTo)}">Volver al producto</a>`;
+          } else {
+            returnContextEl.textContent = "Sin retorno contextual. Usa esta vista como profundidad del producto.";
+          }
         }
 
         function formatDate(value) {
@@ -134,7 +193,7 @@
 
         function activityText(activity) {
           if (activity.days_since === null) return activity.label;
-          return `${activity.label} · hace ${activity.days_since} día(s)`;
+          return `${activity.label} - hace ${activity.days_since} dia(s)`;
         }
 
         function coverageLabel(coverage) {
@@ -180,7 +239,7 @@
                     <span class="chip ${toneClass(model.header.dgi.tone)}">DGI ${escapeHtml(model.header.dgi.label)}</span>
                     <span class="chip ${toneClass(model.header.activity.tone)}">${escapeHtml(activityText(model.header.activity))}</span>
                   </div>
-                  <p class="helper">Vista V1 real: identidad, registración y actividad visible sin bloques editoriales ni señales inventadas.</p>
+                  <p class="helper">Vista real: identidad, registracion y actividad visible sin bloques editoriales ni senales inventadas.</p>
                 </article>
                 <article class="card">
                   <div class="kicker">Cobertura</div>
@@ -189,8 +248,8 @@
                     <span class="chip ${toneClass(model.coverage.tone)}">${escapeHtml(model.coverage.coverage)}</span>
                     <span class="chip watch">Modo ${escapeHtml(mode)}</span>
                   </div>
-                  <div class="helper" style="margin-top: 8px;">Último check RUPE: ${escapeHtml(formatDate(model.header.rupe.checked_at))}</div>
-                  <div class="helper">Último check DGI: ${escapeHtml(formatDate(model.header.dgi.checked_at))}</div>
+                  <div class="helper" style="margin-top: 8px;">Ultimo check RUPE: ${escapeHtml(formatDate(model.header.rupe.checked_at))}</div>
+                  <div class="helper">Ultimo check DGI: ${escapeHtml(formatDate(model.header.dgi.checked_at))}</div>
                   ${rupeNote}
                   ${dgiNote}
                 </article>
@@ -202,12 +261,12 @@
                 <div class="kicker">Snapshot comercial</div>
                 <div class="meta-strip">
                   <div class="metric"><small>Awards</small><strong>${escapeHtml(model.snapshot.awards_count)}</strong></div>
-                  <div class="metric"><small>Monto histórico</small><strong>${escapeHtml(formatMoneyUyu(model.snapshot.historical_amount_uyu))}</strong></div>
-                  <div class="metric"><small>Última actividad</small><strong>${escapeHtml(formatDate(model.snapshot.last_activity_at))}</strong></div>
-                  <div class="metric"><small>Recencia adjudicaciones</small><strong>${escapeHtml(formatDate(model.related_awards.recent_award_at))}</strong></div>
+                  <div class="metric"><small>Monto historico</small><strong>${escapeHtml(formatMoneyUyu(model.snapshot.historical_amount_uyu))}</strong></div>
+                  <div class="metric"><small>Ultima actividad</small><strong>${escapeHtml(formatDate(model.snapshot.last_activity_at))}</strong></div>
+                  <div class="metric"><small>Ultima adjudicacion</small><strong>${escapeHtml(formatDate(model.related_awards.recent_award_at))}</strong></div>
                 </div>
                 <p class="helper">${escapeHtml(model.snapshot.concentration)}</p>
-                ${model.snapshot.flags.low_coverage ? `<div class="empty" style="margin-top: 10px;">Cobertura comercial baja: se muestran solo señales visibles y no se infieren bloques no respaldados.</div>` : ""}
+                ${model.snapshot.flags.low_coverage ? `<div class="empty" style="margin-top: 10px;">Cobertura comercial baja: se muestran solo senales visibles y no se infieren bloques no respaldados.</div>` : ""}
               </div>
             </section>
 
@@ -215,7 +274,7 @@
               <div class="panel-body grid-2">
                 <article class="card">
                   <div class="kicker">Organismos frecuentes</div>
-                  <h3>Con quién aparece</h3>
+                  <h3>Con quien aparece</h3>
                   ${renderList(
                     model.snapshot.top_buyers,
                     "Sin organismos recurrentes visibles en la cobertura actual.",
@@ -231,8 +290,8 @@
                 </article>
 
                 <article class="card">
-                  <div class="kicker">Evidence summary</div>
-                  <h3>Lo que hoy sí sostiene el contrato</h3>
+                  <div class="kicker">Resumen de evidencia</div>
+                  <h3>Lo que hoy sostiene el contrato</h3>
                   ${renderList(
                     model.coverage.notes,
                     "Sin notas adicionales de cobertura.",
@@ -250,7 +309,7 @@
             <section class="panel">
               <div class="panel-body">
                 <div class="kicker">Adjudicaciones recientes</div>
-                <h3>Recencia y tamaño visible</h3>
+                <h3>Recencia y tamano visible</h3>
                 ${renderList(
                   model.related_awards.items,
                   "Sin adjudicaciones visibles en la cobertura actual.",
@@ -260,7 +319,7 @@
                         <strong>${escapeHtml(award.tender_title)}</strong>
                         <span>${escapeHtml(formatMoneyUyu(award.amount_uyu))}</span>
                       </div>
-                      <div class="helper">${escapeHtml(award.tender_id)} · ${escapeHtml(award.buyer_name || "Organismo no identificado")} · ${escapeHtml(formatDate(award.published_at))}</div>
+                      <div class="helper">${escapeHtml(award.tender_id)} - ${escapeHtml(award.buyer_name || "Organismo no identificado")} - ${escapeHtml(formatDate(award.published_at))}</div>
                       ${award.source_url ? `<div class="helper"><a href="${escapeHtml(award.source_url)}" target="_blank" rel="noreferrer">Abrir fuente</a></div>` : ""}
                     </div>
                   `
@@ -271,7 +330,7 @@
             <section class="panel">
               <div class="panel-body">
                 <div class="kicker">Siguientes acciones</div>
-                <h3>Entrada por RUT y exploración relacionada</h3>
+                <h3>Entrada por RUT y exploracion relacionada</h3>
                 <div class="links">
                   <a href="${escapeHtml(model.action_links.self_href)}">Recargar esta vista por RUT</a>
                   <a href="${escapeHtml(model.action_links.graph_v1_href)}" target="_blank" rel="noreferrer">Abrir en graph-v1</a>
@@ -290,8 +349,9 @@
           const mode = modeEl.value;
           const supplierTaxId = taxIdEl.value.trim();
           syncQueryParams(mode, supplierTaxId);
+          syncShellChrome();
           statusEl.textContent = `Estado: cargando (${mode})`;
-          appEl.innerHTML = `<section class="panel"><div class="panel-body"><div class="loading">Cargando supplier-v2...</div></div></section>`;
+          appEl.innerHTML = `<section class="panel"><div class="panel-body"><div class="loading">Cargando vista de proveedor...</div></div></section>`;
           try {
             const raw = await window.SupplierV2DataProvider.getSupplierV2Data({ mode, supplierTaxId });
             const model = window.SupplierV2Adapters.adaptSupplierV2(raw);
@@ -310,6 +370,7 @@
         });
 
         readInitialState();
+        syncShellChrome();
         load();
       })();
     </script>

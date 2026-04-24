@@ -59,16 +59,18 @@ def test_product_ui_v2_is_served_from_api_with_demo_toggle_off_by_default() -> N
     response = client.get("/product-v2/")
 
     assert response.status_code == 200
-    assert "Product v2" in response.text
-    assert "Product API v2: pendiente" in response.text
+    assert "PliegoClaro Licitaciones" in response.text
+    assert "Explorer comercial" in response.text
+    assert "Producto: iniciando" in response.text
+    assert "/shell-assets/session.js" in response.text
     assert "ENABLE_DEMO_DATA = false" in response.text
     assert "/api/v1/product/tenders" in response.text
     assert "/api/v1/product/filters/options" in response.text
     assert "/api/v1/product/intelligence-overview" in response.text
-    assert "Tender dossier / decision workspace" in response.text
+    assert "Dossier del tender / espacio de decision" in response.text
     assert "Resumen de inteligencia observable" in response.text
     assert "buildOverviewRiskHighlights" in response.text
-    assert "Señales rapidas de riesgo" in response.text
+    assert "Senales rapidas de riesgo" in response.text
     assert "Plazo corto" in response.text
     assert "Cobertura documental incompleta" in response.text
     assert "Sin cobertura documental" in response.text
@@ -77,9 +79,9 @@ def test_product_ui_v2_is_served_from_api_with_demo_toggle_off_by_default() -> N
     assert "Decision y cobertura" in response.text
     assert "Documentos clave para decidir" in response.text
     assert "Hallazgos clave" in response.text
-    assert "Dossier evidence-first" in response.text
-    assert "Contexto de proveedor / histórico" in response.text
-    assert "Siguiente acción sugerida" in response.text
+    assert "Dossier de evidencia" in response.text
+    assert "Contexto de proveedor / historico" in response.text
+    assert "Siguiente accion sugerida" in response.text
     assert "Copiar link" in response.text
     assert "data-key-document-focus" in response.text
     assert "data-key-document-evidence" in response.text
@@ -87,7 +89,7 @@ def test_product_ui_v2_is_served_from_api_with_demo_toggle_off_by_default() -> N
     assert "Abrir mejor evidencia" in response.text
     assert "Ver evidencia" in response.text
     assert "Mejor evidencia priorizada" in response.text
-    assert "Top corto de señales documentales" in response.text
+    assert "Top corto de senales documentales" in response.text
     assert "buildPricingIntelligenceHref" in response.text
     assert "buildImportCostEstimatorHref" in response.text
     assert "buildCompetitorConcentrationHref" in response.text
@@ -103,6 +105,27 @@ def test_product_ui_v2_is_served_from_api_with_demo_toggle_off_by_default() -> N
     assert response.headers["cache-control"] == "no-store, no-cache, must-revalidate"
     assert response.headers["pragma"] == "no-cache"
     assert response.headers["expires"] == "0"
+
+
+def test_marketing_shell_routes_are_served_from_api() -> None:
+    client = build_client()
+
+    route_expectations = {
+        "/": "PliegoClaro Licitaciones",
+        "/access": "Configura una sesion simple de piloto",
+        "/account": "Cuenta y espacio activos",
+        "/pricing": "Packaging honesto para piloto y operacion manual",
+        "/help": "Como usar el piloto en 4 pasos",
+    }
+
+    for route, marker in route_expectations.items():
+        response = client.get(route)
+        assert response.status_code == 200
+        assert marker in response.text
+
+    favicon = client.get("/favicon.ico")
+    assert favicon.status_code == 200
+    assert favicon.headers["content-type"].startswith("image/svg+xml")
 
 
 def test_product_ui_uses_only_product_contracts_and_not_legacy_operational_endpoints() -> None:

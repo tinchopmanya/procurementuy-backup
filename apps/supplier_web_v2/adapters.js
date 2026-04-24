@@ -40,7 +40,7 @@
   function registrationTone(status, note) {
     const normalized = String(status || "").toLowerCase();
     const noteText = String(note || "").toLowerCase();
-    if (["valid", "vigente", "active", "ok", "al_dia", "al día"].includes(normalized)) return "ok";
+    if (["valid", "vigente", "active", "ok", "al_dia", "al dia"].includes(normalized)) return "ok";
     if (!status || normalized === "not_available") return "watch";
     if (
       ["official_service_fault", "integration_blocked_signature_required", "lookup_failed", "response_unclassified"].includes(normalized)
@@ -105,7 +105,7 @@
     const items = asArray(raw?.recent_awards)
       .map((item) => ({
         tender_id: text(item?.tender_id, "sin-tender-id"),
-        tender_title: text(item?.tender_title, "Adjudicación sin título"),
+        tender_title: text(item?.tender_title, "Adjudicacion sin titulo"),
         buyer_name: nullableText(item?.org_name),
         amount_uyu: item?.amount_uyu ?? null,
         amount_reference: item?.amount_reference ?? null,
@@ -139,11 +139,16 @@
 
   function adaptActionLinks(raw) {
     const rut = encodeURIComponent(normalizeRut(raw?.rut));
+    const currentUrl = new URL(window.location.href);
+    const returnTo = currentUrl.searchParams.get("return_to");
+    const selfParams = new URLSearchParams({ rut, mode: "live" });
+    if (returnTo) selfParams.set("return_to", returnTo);
+
     return {
       graph_v1_href: `/graph-v1/?supplier_rut=${rut}`,
-      self_href: `/supplier_web_v2/?rut=${rut}&mode=live`,
+      self_href: `/supplier-v2/?${selfParams.toString()}`,
       notes: [
-        "Supplier-v2 V1 consume el contrato real de producto y degrada cobertura no disponible con honestidad.",
+        "Esta vista usa el contrato real de producto y degrada la cobertura no disponible con honestidad.",
       ],
     };
   }
